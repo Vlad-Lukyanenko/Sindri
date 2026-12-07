@@ -1,5 +1,6 @@
 import { Play, Square, RotateCw, Trash2, Terminal, Box, Loader2 } from "lucide-react";
 import type { ContainerAction, ContainerItem } from "../types";
+import { useConfirm } from "./ConfirmDialog";
 
 interface ContainersTableProps {
   containers: ContainerItem[];
@@ -60,6 +61,8 @@ export function ContainersTable({
   onOpenLogs,
   onInstallDocker,
 }: ContainersTableProps) {
+  const confirm = useConfirm();
+
   if (!dockerInstalled) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-subtle bg-card/30 p-12 text-center">
@@ -189,12 +192,15 @@ export function ContainersTable({
                           </button>
 
                           <button
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Force remove container "${c.names}" (${c.id.slice(0, 12)})?`
-                                )
-                              ) {
+                            onClick={async () => {
+                              const confirmed = await confirm({
+                                title: "Remove Container",
+                                description: `Force remove container "${c.names}" (${c.id.slice(0, 12)})? This action cannot be undone.`,
+                                confirmLabel: "Remove",
+                                cancelLabel: "Cancel",
+                                variant: "danger",
+                              });
+                              if (confirmed) {
                                 onAction(c.id, "remove");
                               }
                             }}

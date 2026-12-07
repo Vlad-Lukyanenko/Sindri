@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { Server, WebApp } from "../types";
+import { useConfirm } from "./ConfirmDialog";
 
 interface AppsSectionProps {
   server: Server;
@@ -75,6 +76,7 @@ export function AppsSection({
   onOpenHistory,
   onDeleteApp,
 }: AppsSectionProps) {
+  const confirm = useConfirm();
   const [rollbackCandidate, setRollbackCandidate] = useState<WebApp | null>(null);
 
   useEffect(() => {
@@ -247,12 +249,15 @@ export function AppsSection({
                       </button>
 
                       <button
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `Delete app "${app.name}"? This stops its container, removes the built image, and deletes /opt/devopstools/apps/${app.name}.`
-                            )
-                          ) {
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: "Delete Application",
+                            description: `Delete app "${app.name}"? This stops its container, removes the built image, and deletes /opt/devopstools/apps/${app.name}.`,
+                            confirmLabel: "Delete",
+                            cancelLabel: "Cancel",
+                            variant: "danger",
+                          });
+                          if (confirmed) {
                             onDeleteApp(app);
                           }
                         }}

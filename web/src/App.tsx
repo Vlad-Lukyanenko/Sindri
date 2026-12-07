@@ -21,6 +21,7 @@ import { ServerHardeningModal } from "./components/ServerHardeningModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
 import { WebTerminal } from "./components/WebTerminal";
 import { SettingsModal } from "./components/SettingsModal";
+import { useConfirm } from "./components/ConfirmDialog";
 import {
   applyTheme,
   getStoredTheme,
@@ -46,6 +47,7 @@ import type {
 type DashboardTab = "apps" | "services" | "containers" | "terminal";
 
 export default function App() {
+  const confirm = useConfirm();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -395,7 +397,14 @@ export default function App() {
 
   const handleDeleteServer = async () => {
     if (!selectedServer) return;
-    if (!window.confirm(`Delete server "${selectedServer.name}"?`)) return;
+    const confirmed = await confirm({
+      title: "Delete Server",
+      description: `Delete server "${selectedServer.name}"? This removes it from Sindri without touching the remote VM.`,
+      confirmLabel: "Delete Server",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     await serversApi.delete(selectedServer.id);
     await loadServers();
   };
