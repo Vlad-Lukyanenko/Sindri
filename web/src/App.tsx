@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Server as ServerIcon, Plus, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2 } from "lucide-react";
+import { Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2 } from "lucide-react";
 import { appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
+import { OverviewPage } from "./components/OverviewPage";
 import { ServerHeader } from "./components/ServerHeader";
 import { ServerMetricsBar } from "./components/ServerMetricsBar";
 import { ServerModal } from "./components/ServerModal";
@@ -24,6 +25,7 @@ import type {
   ContainerItem,
   CreateServerRequest,
   DeployedService,
+  OverviewServer,
   Server,
   ServerHardeningAudit,
   TerminalSession,
@@ -162,6 +164,8 @@ export default function App() {
   const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
   const [metricsRefreshTrigger, setMetricsRefreshTrigger] = useState(0);
+  const [overviewRefreshTrigger, setOverviewRefreshTrigger] = useState(0);
+  const pendingHardeningServerIdRef = useRef<string | null>(null);
 
   const selectedServer = servers.find((s) => s.id === selectedServerId) ?? null;
 
@@ -175,7 +179,7 @@ export default function App() {
       if (current && list.some((s) => s.id === current)) {
         return current;
       }
-      return list[0]?.id ?? null;
+      return null;
     });
   }, []);
 
@@ -264,7 +268,11 @@ export default function App() {
     setDeployedServices([]);
     setApps([]);
     setHardeningAudit(null);
-    setHardeningOpen(false);
+    const shouldOpenHardening =
+      selectedServer !== null &&
+      pendingHardeningServerIdRef.current === selectedServer.id;
+    pendingHardeningServerIdRef.current = null;
+    setHardeningOpen(shouldOpenHardening);
     setUninstallDockerOpen(false);
     if (selectedServer) {
       void loadApps(selectedServer.id);
@@ -299,7 +307,34 @@ export default function App() {
       const created = await serversApi.create(payload as CreateServerRequest);
       await loadServers(created.id);
     }
+    setOverviewRefreshTrigger((n) => n + 1);
   };
+
+  const handleSyncOnlineStatus = useCallback((overviewServers: OverviewServer[]) => {
+    setOnlineStatus((prev) => {
+      const next = { ...prev };
+      for (const srv of overviewServers) {
+        next[srv.id] = srv.isOnline ? "online" : "offline";
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectServer = useCallback((serverId: string) => {
+    setSelectedServerId(serverId);
+    setActiveTab("apps");
+  }, []);
+
+  const handleOpenTerminalForServer = useCallback((serverId: string) => {
+    setSelectedServerId(serverId);
+    setActiveTab("terminal");
+  }, []);
+
+  const handleOpenHardeningForServer = useCallback((serverId: string) => {
+    pendingHardeningServerIdRef.current = serverId;
+    setSelectedServerId(serverId);
+    setActiveTab("apps");
+  }, []);
 
   const handleDeleteServer = async () => {
     if (!selectedServer) return;
@@ -637,7 +672,8 @@ export default function App() {
         onlineStatus={onlineStatus}
         userEmail={authStatus.email ?? ""}
         loggingOut={loggingOut}
-        onSelect={(id) => setSelectedServerId(id)}
+        onSelectOverview={() => setSelectedServerId(null)}
+        onSelect={(id) => handleSelectServer(id)}
         onAddServer={() => {
           setEditingServer(null);
           setModalOpen(true);
@@ -791,27 +827,17 @@ export default function App() {
             </div>
           </>
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 ring-1 ring-slate-800">
-              <ServerIcon className="h-7 w-7 text-indigo-400" />
-            </div>
-            <h2 className="text-lg font-semibold text-slate-100">
-              No Server Selected
-            </h2>
-            <p className="mt-1 max-w-sm text-sm text-slate-400">
-              Register a Linux VM via SSH key to install Docker, enable Auto-HTTPS, deploy Git apps &amp; services, and manage containers.
-            </p>
-            <button
-              onClick={() => {
-                setEditingServer(null);
-                setModalOpen(true);
-              }}
-              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              Add Your First Server
-            </button>
-          </div>
+          <OverviewPage
+            refreshTrigger={overviewRefreshTrigger}
+            onSelectServer={handleSelectServer}
+            onOpenTerminal={handleOpenTerminalForServer}
+            onOpenHardening={handleOpenHardeningForServer}
+            onAddServer={() => {
+              setEditingServer(null);
+              setModalOpen(true);
+            }}
+            onSyncOnlineStatus={handleSyncOnlineStatus}
+          />
         )}
       </main>
 

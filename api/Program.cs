@@ -44,6 +44,7 @@ builder.Services.AddSingleton<IServiceLinkProvider, RedisServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, RabbitMqServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
+builder.Services.AddMemoryCache();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 

@@ -23,7 +23,7 @@ public class SshClientService(SecretProtector secretProtector)
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
-    public SshClient CreateClient(Server server)
+    public SshClient CreateClient(Server server, TimeSpan? connectTimeout = null)
     {
         var privateKeyText = secretProtector.Unprotect(server.EncryptedPrivateKey);
         var passphrase = secretProtector.UnprotectOptional(server.EncryptedPassphrase);
@@ -36,7 +36,7 @@ public class SshClientService(SecretProtector secretProtector)
         var authMethod = new PrivateKeyAuthenticationMethod(server.Username, keyFile);
         var connectionInfo = new Renci.SshNet.ConnectionInfo(server.Host, server.Port, server.Username, authMethod)
         {
-            Timeout = ConnectTimeout
+            Timeout = connectTimeout ?? ConnectTimeout
         };
 
         return new SshClient(connectionInfo);
@@ -45,9 +45,10 @@ public class SshClientService(SecretProtector secretProtector)
     public async Task<SshCommandResult> RunCommandAsync(
         Server server,
         string command,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TimeSpan? connectTimeout = null)
     {
-        using var client = CreateClient(server);
+        using var client = CreateClient(server, connectTimeout);
         await client.ConnectAsync(cancellationToken);
 
         using var cmd = client.CreateCommand(command);
@@ -61,7 +62,7 @@ public class SshClientService(SecretProtector secretProtector)
         {
             var stdOut = cmd.Execute();
             return new SshCommandResult(cmd.ExitStatus ?? -1, stdOut, cmd.Error);
-        }, cancellationToken);
+        }, cancellationToken).WaitAsync(cancellationToken);
 
         return result;
     }

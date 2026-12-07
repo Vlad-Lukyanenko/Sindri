@@ -12,6 +12,7 @@ import type {
   HardeningActionResult,
   LinkServiceRequest,
   LinkServiceResponse,
+  OverviewResponse,
   Server,
   ServerHardeningAudit,
   ServerMetrics,
@@ -257,4 +258,9 @@ export const deploymentsApi = {
       `/api/apps/${appId}/rollback`,
       { method: "POST" }
     ),
+};
+
+export const overviewApi = {
+  get: (refresh = false) =>
+    request<OverviewResponse>(refresh ? "/api/overview?refresh=true" : "/api/overview"),
 };

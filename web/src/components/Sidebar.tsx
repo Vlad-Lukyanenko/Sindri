@@ -1,4 +1,4 @@
-import { Plus, Server as ServerIcon, Container, LogOut } from "lucide-react";
+import { Plus, Server as ServerIcon, Container, LogOut, LayoutGrid } from "lucide-react";
 import type { Server } from "../types";
 
 interface SidebarProps {
@@ -7,6 +7,7 @@ interface SidebarProps {
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
   loggingOut?: boolean;
+  onSelectOverview: () => void;
   onSelect: (id: string) => void;
   onAddServer: () => void;
   onLogout: () => void;
@@ -18,14 +19,22 @@ export function Sidebar({
   onlineStatus,
   userEmail,
   loggingOut,
+  onSelectOverview,
   onSelect,
   onAddServer,
   onLogout,
 }: SidebarProps) {
+  const isOverviewActive = selectedServerId === null;
+
   return (
     <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-4">
-        <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onSelectOverview}
+          title="Go to Fleet Overview"
+          className="flex items-center gap-2.5 text-left transition hover:opacity-90 cursor-pointer"
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 32 32"
@@ -68,10 +77,27 @@ export function Sidebar({
             </h1>
             <p className="text-[11px] text-slate-400">Infrastructure Forge</p>
           </div>
-        </div>
+        </button>
       </div>
 
-      <div className="p-3">
+      <div className="space-y-2 p-3">
+        <button
+          type="button"
+          onClick={onSelectOverview}
+          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+            isOverviewActive
+              ? "bg-slate-800 text-slate-100 ring-1 ring-indigo-500/40"
+              : "text-slate-300 hover:bg-slate-800/50 hover:text-slate-100"
+          }`}
+        >
+          <LayoutGrid
+            className={`h-4 w-4 shrink-0 ${
+              isOverviewActive ? "text-indigo-400" : "text-slate-400"
+            }`}
+          />
+          <span>Overview</span>
+        </button>
+
         <button
           onClick={onAddServer}
           className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 active:bg-indigo-700 cursor-pointer"

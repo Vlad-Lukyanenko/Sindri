@@ -1,0 +1,220 @@
+using System.Globalization;
+using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Servers;
+using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace DevOpsTools.Api.Features.Overview;
+
+[Authorize]
+[ApiController]
+[Route("api/overview")]
+public class OverviewController(
+    AppDbContext db,
+    SshClientService ssh,
+    IMemoryCache cache) : ControllerBase
+{
+    private const string CacheKey = "fleet_overview_v1";
+    private const double BytesPerGb = 1024.0 * 1024.0 * 1024.0;
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan PerServerTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PerServerConnectTimeout = TimeSpan.FromSeconds(4);
+
+    [HttpGet]
+    public async Task<ActionResult<OverviewResponseDto>> GetOverview(
+        [FromQuery] bool refresh = false,
+        CancellationToken ct = default)
+    {
+        if (!refresh && cache.TryGetValue<OverviewResponseDto>(CacheKey, out var cached) && cached is not null)
+        {
+            return Ok(cached);
+        }
+
+        var servers = await db.Servers
+            .AsNoTracking()
+            .OrderBy(s => s.CreatedAt)
+            .ToListAsync(ct);
+
+        var appCounts = await db.WebApps
+            .AsNoTracking()
+            .GroupBy(a => a.ServerId)
+            .Select(g => new { ServerId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ServerId, x => x.Count, ct);
+
+        var serviceCounts = await db.DeployedServices
+            .AsNoTracking()
+            .GroupBy(s => s.ServerId)
+            .Select(g => new { ServerId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ServerId, x => x.Count, ct);
+
+        var recentActivity = await db.DeploymentRecords
+            .AsNoTracking()
+            .OrderByDescending(d => d.StartedAt)
+            .Take(6)
+            .Select(d => new OverviewActivityDto(
+                d.Id,
+                d.WebApp.ServerId,
+                d.WebApp.Server.Name,
+                d.WebAppId,
+                d.WebApp.Name,
+                d.Status,
+                d.Branch,
+                d.CommitHash,
+                d.StartedAt,
+                d.FinishedAt))
+            .ToListAsync(ct);
+
+        var pollTasks = servers.Select(server => PollServerAsync(
+            server,
+            appCounts.GetValueOrDefault(server.Id, 0),
+            serviceCounts.GetValueOrDefault(server.Id, 0),
+            ct));
+
+        var serverDtos = (await Task.WhenAll(pollTasks)).ToList();
+
+        var alerts = new List<OverviewAlertDto>();
+        foreach (var srv in serverDtos)
+        {
+            if (!srv.IsOnline)
+            {
+                alerts.Add(new OverviewAlertDto(
+                    srv.Id,
+                    srv.Name,
+                    "critical",
+                    "Server is offline / unreachable"));
+                continue;
+            }
+
+            if (!srv.IsDockerInstalled)
+            {
+                alerts.Add(new OverviewAlertDto(
+                    srv.Id,
+                    srv.Name,
+                    "warning",
+                    "Docker is not installed"));
+            }
+
+            if (srv.DiskPercent > 85)
+            {
+                var pct = srv.DiskPercent.ToString("0.0", CultureInfo.InvariantCulture);
+                alerts.Add(new OverviewAlertDto(
+                    srv.Id,
+                    srv.Name,
+                    srv.DiskPercent >= 95 ? "critical" : "warning",
+                    $"Disk usage is high ({pct}%)"));
+            }
+
+            if (srv.RamPercent > 85)
+            {
+                var pct = srv.RamPercent.ToString("0.0", CultureInfo.InvariantCulture);
+                alerts.Add(new OverviewAlertDto(
+                    srv.Id,
+                    srv.Name,
+                    srv.RamPercent >= 95 ? "critical" : "warning",
+                    $"RAM usage is high ({pct}%)"));
+            }
+        }
+
+        var onlineServers = serverDtos.Where(s => s.IsOnline).ToList();
+        var avgCpu = onlineServers.Count > 0
+            ? Math.Round(onlineServers.Average(s => s.CpuPercent), 1)
+            : 0;
+        var totalRamUsedGb = Math.Round(onlineServers.Sum(s => s.RamUsedGb), 2);
+        var totalRamTotalGb = Math.Round(onlineServers.Sum(s => s.RamTotalGb), 2);
+
+        var summary = new OverviewSummaryDto(
+            TotalServers: serverDtos.Count,
+            OnlineServers: onlineServers.Count,
+            TotalApps: appCounts.Values.Sum(),
+            TotalServices: serviceCounts.Values.Sum(),
+            AvgCpuPercent: avgCpu,
+            TotalRamUsedGb: totalRamUsedGb,
+            TotalRamTotalGb: totalRamTotalGb,
+            Alerts: alerts);
+
+        var response = new OverviewResponseDto(
+            summary,
+            serverDtos,
+            recentActivity,
+            DateTimeOffset.UtcNow);
+
+        cache.Set(CacheKey, response, CacheDuration);
+
+        return Ok(response);
+    }
+
+    private async Task<OverviewServerDto> PollServerAsync(
+        Server server,
+        int appsCount,
+        int servicesCount,
+        CancellationToken requestCt)
+    {
+        using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(requestCt);
+        serverCts.CancelAfter(PerServerTimeout);
+
+        try
+        {
+            var collected = await ServerMetricsCollector.CollectAsync(
+                ssh,
+                server,
+                serverCts.Token,
+                PerServerConnectTimeout);
+
+            var m = collected.Metrics;
+            return new OverviewServerDto(
+                Id: server.Id,
+                Name: server.Name,
+                Host: server.Host,
+                Port: server.Port,
+                Username: server.Username,
+                IsOnline: true,
+                IsDockerInstalled: collected.DockerInstalled,
+                Uptime: ServerMetricsCollector.FormatUptime(m.UptimeSeconds),
+                CpuPercent: m.CpuPercent,
+                RamPercent: m.RamPercent,
+                RamUsedGb: Math.Round(m.RamUsedBytes / BytesPerGb, 2),
+                RamTotalGb: Math.Round(m.RamTotalBytes / BytesPerGb, 2),
+                DiskPercent: m.DiskPercent,
+                DiskUsedGb: Math.Round(m.DiskUsedBytes / BytesPerGb, 2),
+                DiskTotalGb: Math.Round(m.DiskTotalBytes / BytesPerGb, 2),
+                AppsCount: appsCount,
+                ServicesCount: servicesCount,
+                ErrorMessage: null);
+        }
+        catch (OperationCanceledException) when (!requestCt.IsCancellationRequested)
+        {
+            return BuildOfflineDto(server, appsCount, servicesCount, "SSH connection timed out");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return BuildOfflineDto(server, appsCount, servicesCount, ex.Message);
+        }
+    }
+
+    private static OverviewServerDto BuildOfflineDto(
+        Server server,
+        int appsCount,
+        int servicesCount,
+        string errorMessage) => new(
+            Id: server.Id,
+            Name: server.Name,
+            Host: server.Host,
+            Port: server.Port,
+            Username: server.Username,
+            IsOnline: false,
+            IsDockerInstalled: server.DockerInstalled,
+            Uptime: null,
+            CpuPercent: 0,
+            RamPercent: 0,
+            RamUsedGb: 0,
+            RamTotalGb: 0,
+            DiskPercent: 0,
+            DiskUsedGb: 0,
+            DiskTotalGb: 0,
+            AppsCount: appsCount,
+            ServicesCount: servicesCount,
+            ErrorMessage: errorMessage);
+}

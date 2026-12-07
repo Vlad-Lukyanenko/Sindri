@@ -278,6 +278,65 @@ export interface DeploymentDetail extends DeploymentSummary {
   logs: string;
 }
 
+export interface OverviewAlert {
+  serverId: string;
+  serverName: string;
+  severity: "critical" | "warning" | string;
+  message: string;
+}
+
+export interface OverviewSummary {
+  totalServers: number;
+  onlineServers: number;
+  totalApps: number;
+  totalServices: number;
+  avgCpuPercent: number;
+  totalRamUsedGb: number;
+  totalRamTotalGb: number;
+  alerts: OverviewAlert[];
+}
+
+export interface OverviewServer {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  isOnline: boolean;
+  isDockerInstalled: boolean;
+  uptime: string | null;
+  cpuPercent: number;
+  ramPercent: number;
+  ramUsedGb: number;
+  ramTotalGb: number;
+  diskPercent: number;
+  diskUsedGb: number;
+  diskTotalGb: number;
+  appsCount: number;
+  servicesCount: number;
+  errorMessage?: string | null;
+}
+
+export interface OverviewActivity {
+  id: string;
+  serverId: string;
+  serverName: string;
+  appId: string;
+  appName: string;
+  status: "InProgress" | "Success" | "Failed" | string;
+  branch: string;
+  commitHash: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface OverviewResponse {
+  summary: OverviewSummary;
+  servers: OverviewServer[];
+  recentActivity: OverviewActivity[];
+  collectedAt: string;
+}
+
 export interface TerminalChunk {
   stream: "stdout" | "stderr" | "system";
   text: string;
