@@ -301,6 +301,8 @@ public partial class ServerSyncService(
         if (lower.Contains("minio")) return "minio";
         if (lower.Contains("datalust/seq") || lower.Contains("/seq")) return "seq";
         if (lower.Contains("mongo")) return "mongodb";
+        if (lower.Contains("mysql")) return "mysql";
+        if (lower.Contains("mssql/server") || lower.Contains("mssql")) return "mssql";
         return null;
     }
 
@@ -351,6 +353,18 @@ public partial class ServerSyncService(
                 if (ports.TryGetValue(27017, out var mongoPort)) p["HostPort"] = mongoPort.ToString();
                 if (env.TryGetValue("MONGO_INITDB_ROOT_USERNAME", out var mongoUser)) p["Username"] = mongoUser;
                 p["Password"] = env.TryGetValue("MONGO_INITDB_ROOT_PASSWORD", out var mongoPass) ? mongoPass : "(unknown)";
+                break;
+
+            case "mysql":
+                if (ports.TryGetValue(3306, out var mysqlPort)) p["HostPort"] = mysqlPort.ToString();
+                if (env.TryGetValue("MYSQL_DATABASE", out var mysqlDb)) p["Database"] = mysqlDb;
+                p["Password"] = env.TryGetValue("MYSQL_ROOT_PASSWORD", out var mysqlPass) ? mysqlPass : "(unknown)";
+                break;
+
+            case "mssql":
+                if (ports.TryGetValue(1433, out var mssqlPort)) p["HostPort"] = mssqlPort.ToString();
+                p["Database"] = "master";
+                p["Password"] = env.TryGetValue("MSSQL_SA_PASSWORD", out var mssqlPass) ? mssqlPass : "(unknown)";
                 break;
         }
 
@@ -479,7 +493,9 @@ public partial class ServerSyncService(
             "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD",
             "RABBITMQ_DEFAULT_USER", "RABBITMQ_DEFAULT_PASS",
             "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
-            "MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"
+            "MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD",
+            "MYSQL_ROOT_PASSWORD", "MYSQL_DATABASE",
+            "MSSQL_SA_PASSWORD"
         })
         {
             if (target.ContainsKey(key)) continue;

@@ -4,12 +4,14 @@ using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Hubs;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Apps;
 
+[Authorize]
 [ApiController]
 public class DeploymentsController(
     AppDbContext db,

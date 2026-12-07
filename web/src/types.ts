@@ -1,3 +1,10 @@
+export interface AuthStatus {
+  isAuthenticated: boolean;
+  email: string | null;
+  registrationAllowed: boolean;
+  hasUsers: boolean;
+}
+
 export interface Server {
   id: string;
   name: string;
@@ -141,6 +148,8 @@ export interface CatalogService {
   id: string;
   name: string;
   category: string;
+  group: string;
+  sortOrder: number;
   image: string;
   description: string;
   defaultInstanceName: string;
@@ -173,6 +182,37 @@ export interface ServiceConnectionInfo {
   connectionStrings: ConnectionEntry[];
   credentials: ConnectionEntry[];
   urls: ConnectionEntry[];
+}
+
+export interface ServiceLinkPresetOption {
+  id: string;
+  label: string;
+  envLines: string;
+}
+
+export interface ServiceLinkPreset {
+  serviceId: string;
+  serviceType: string;
+  serviceName: string;
+  instanceName: string;
+  supportsCustomDatabase: boolean;
+  autoCreatesDatabase: boolean;
+  supportsRedisDbIndex: boolean;
+  defaultDatabaseName: string | null;
+  presets: ServiceLinkPresetOption[];
+}
+
+export interface LinkServiceRequest {
+  presetId?: string;
+  databaseName?: string;
+  redisDbIndex?: number;
+  createDatabase?: boolean;
+}
+
+export interface LinkServiceResponse {
+  envLines: string;
+  databaseCreated: boolean;
+  message?: string | null;
 }
 
 export interface WebApp {
@@ -253,6 +293,13 @@ export type TerminalSession =
   | {
       mode: "install-docker";
       serverId: string;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      mode: "uninstall-docker";
+      serverId: string;
+      wipeData: boolean;
       title: string;
       subtitle: string;
     }

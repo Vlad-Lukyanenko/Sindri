@@ -16,6 +16,8 @@ public record CatalogServiceDto(
     string Id,
     string Name,
     string Category,
+    string Group,
+    int SortOrder,
     string Image,
     string Description,
     string DefaultInstanceName,
@@ -68,3 +70,40 @@ public static partial class InstanceNameValidator
         && !instanceName.EndsWith('-')
         && ValidNameRegex().IsMatch(instanceName);
 }
+
+public static partial class DatabaseNameValidator
+{
+    [GeneratedRegex(@"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$", RegexOptions.Compiled)]
+    private static partial Regex ValidDbNameRegex();
+
+    public static bool IsValid(string? databaseName) =>
+        !string.IsNullOrWhiteSpace(databaseName)
+        && ValidDbNameRegex().IsMatch(databaseName);
+}
+
+public record ServiceLinkPresetOptionDto(
+    string Id,
+    string Label,
+    string EnvLines);
+
+public record ServiceLinkPresetDto(
+    Guid ServiceId,
+    string ServiceType,
+    string ServiceName,
+    string InstanceName,
+    bool SupportsCustomDatabase,
+    bool AutoCreatesDatabase,
+    bool SupportsRedisDbIndex,
+    string? DefaultDatabaseName,
+    List<ServiceLinkPresetOptionDto> Presets);
+
+public record LinkServiceRequest(
+    string? PresetId = null,
+    string? DatabaseName = null,
+    int? RedisDbIndex = null,
+    bool CreateDatabase = true);
+
+public record LinkServiceResponse(
+    string EnvLines,
+    bool DatabaseCreated,
+    string? Message = null);

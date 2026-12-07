@@ -2,11 +2,13 @@ using System.Collections.Concurrent;
 using System.Text;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Renci.SshNet;
 
 namespace DevOpsTools.Api.Hubs;
 
+[Authorize]
 public class SshShellHub(
     AppDbContext db,
     SshClientService ssh,

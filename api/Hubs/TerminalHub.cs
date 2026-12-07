@@ -7,11 +7,13 @@ using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Services;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Hubs;
 
+[Authorize]
 public class TerminalHub(
     AppDbContext db,
     SecretProtector secretProtector,
@@ -147,6 +149,119 @@ public class TerminalHub(
         yield return new TerminalChunk(
             "system",
             $"Docker installation exited with code {exitCode}.",
+            DateTimeOffset.UtcNow,
+            IsCompleted: true,
+            ExitCode: exitCode,
+            DockerInstalled: server.DockerInstalled);
+    }
+
+    public async IAsyncEnumerable<TerminalChunk> StreamDockerUninstall(
+        Guid serverId,
+        bool wipeData = true,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var server = await db.Servers.FindAsync([serverId], cancellationToken);
+        if (server is null)
+        {
+            yield return new TerminalChunk("stderr", "Server not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        yield return new TerminalChunk(
+            "system",
+            $"Connecting to {server.Name} ({server.Username}@{server.Host}:{server.Port}) to uninstall Docker{(wipeData ? " and wipe /opt/devopstools" : "")}...",
+            DateTimeOffset.UtcNow);
+
+        var command = DockerCommandService.BuildUninstallDockerCommand(server, wipeData);
+        var exitCode = -1;
+        string? errorMessage = null;
+
+        await using var enumerator = ssh
+            .StreamCommandAsync(server, command, code => exitCode = code, cancellationToken)
+            .GetAsyncEnumerator(cancellationToken);
+
+        while (true)
+        {
+            bool hasNext;
+            try
+            {
+                hasNext = await enumerator.MoveNextAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                yield break;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                break;
+            }
+
+            if (!hasNext)
+            {
+                break;
+            }
+
+            yield return enumerator.Current;
+        }
+
+        if (errorMessage is not null)
+        {
+            yield return new TerminalChunk(
+                "stderr",
+                $"Uninstall failed: {errorMessage}",
+                DateTimeOffset.UtcNow,
+                IsCompleted: true,
+                ExitCode: -1,
+                DockerInstalled: server.DockerInstalled);
+            yield break;
+        }
+
+        if (exitCode == 0)
+        {
+            var apps = await db.WebApps
+                .Where(a => a.ServerId == server.Id)
+                .ToListAsync(cancellationToken);
+
+            if (apps.Count > 0)
+            {
+                var appIds = apps.Select(a => a.Id).ToList();
+                var deployments = await db.DeploymentRecords
+                    .Where(d => appIds.Contains(d.WebAppId))
+                    .ToListAsync(cancellationToken);
+                if (deployments.Count > 0)
+                {
+                    db.DeploymentRecords.RemoveRange(deployments);
+                }
+
+                db.WebApps.RemoveRange(apps);
+            }
+
+            var services = await db.DeployedServices
+                .Where(s => s.ServerId == server.Id)
+                .ToListAsync(cancellationToken);
+            if (services.Count > 0)
+            {
+                db.DeployedServices.RemoveRange(services);
+            }
+
+            server.DockerInstalled = false;
+            server.CaddyEnabled = false;
+            await db.SaveChangesAsync(cancellationToken);
+
+            yield return new TerminalChunk(
+                "system",
+                "Docker uninstalled successfully. Server applications, deployments, and managed services were cleared from Sindri.",
+                DateTimeOffset.UtcNow,
+                IsCompleted: true,
+                ExitCode: 0,
+                DockerInstalled: false);
+            yield break;
+        }
+
+        yield return new TerminalChunk(
+            "system",
+            $"Docker uninstall exited with code {exitCode}.",
             DateTimeOffset.UtcNow,
             IsCompleted: true,
             ExitCode: exitCode,
@@ -340,9 +455,26 @@ public class TerminalHub(
             {
                 var isRoot = string.Equals(server.Username, "root", StringComparison.Ordinal);
                 var safeUser = server.Username.Replace("'", "'\\''");
+                var dataPath = $"{installPath}/data";
+                var isMsSql = string.Equals(serviceType, "mssql", StringComparison.OrdinalIgnoreCase);
+
                 var mkdirCmd = isRoot
                     ? $"mkdir -p '{installPath}'"
                     : $"sudo -n mkdir -p '{installPath}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{installPath}'";
+
+                if (isMsSql)
+                {
+                    mkdirCmd += isRoot
+                        ? $" && mkdir -p '{dataPath}' && chown -R 10001:0 '{dataPath}'"
+                        : $" && sudo -n mkdir -p '{dataPath}' && sudo -n chown -R 10001:0 '{dataPath}'";
+                }
+                else if (string.Equals(serviceType, "mysql", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(serviceType, "mongodb", StringComparison.OrdinalIgnoreCase))
+                {
+                    mkdirCmd += isRoot
+                        ? $" && mkdir -p '{dataPath}'"
+                        : $" && sudo -n mkdir -p '{dataPath}'";
+                }
 
                 var mkdirResult = await ssh.RunCommandAsync(server, mkdirCmd, cancellationToken);
                 if (mkdirResult.ExitCode != 0)

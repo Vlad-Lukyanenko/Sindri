@@ -75,7 +75,7 @@ export function WebTerminal({ server }: WebTerminalProps) {
     fitAddonRef.current = fitAddon;
 
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl("/hubs/shell")
+      .withUrl("/hubs/shell", { withCredentials: true })
       .configureLogging(signalR.LogLevel.Warning)
       .build();
 

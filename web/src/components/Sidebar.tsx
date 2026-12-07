@@ -1,20 +1,26 @@
-import { Plus, Server as ServerIcon, Container } from "lucide-react";
+import { Plus, Server as ServerIcon, Container, LogOut } from "lucide-react";
 import type { Server } from "../types";
 
 interface SidebarProps {
   servers: Server[];
   selectedServerId: string | null;
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
+  userEmail: string;
+  loggingOut?: boolean;
   onSelect: (id: string) => void;
   onAddServer: () => void;
+  onLogout: () => void;
 }
 
 export function Sidebar({
   servers,
   selectedServerId,
   onlineStatus,
+  userEmail,
+  loggingOut,
   onSelect,
   onAddServer,
+  onLogout,
 }: SidebarProps) {
   return (
     <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
@@ -146,6 +152,32 @@ export function Sidebar({
           })
         )}
       </nav>
+
+      <div className="border-t border-slate-800 bg-slate-900/95 px-3 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              Signed in
+            </p>
+            <p
+              title={userEmail}
+              className="truncate text-xs font-medium text-slate-200"
+            >
+              {userEmail}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            disabled={loggingOut}
+            title="Logout"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Logout
+          </button>
+        </div>
+      </div>
     </aside>
   );
 }

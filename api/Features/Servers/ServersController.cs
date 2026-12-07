@@ -4,11 +4,13 @@ using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Servers;
 
+[Authorize]
 [ApiController]
 [Route("api/servers")]
 public class ServersController(

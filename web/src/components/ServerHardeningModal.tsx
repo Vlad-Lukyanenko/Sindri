@@ -12,6 +12,7 @@ import {
   Flame,
   Ban,
   Lock,
+  Trash2,
 } from "lucide-react";
 import { serversApi } from "../api";
 import type { Server, ServerHardeningAudit } from "../types";
@@ -22,6 +23,7 @@ interface ServerHardeningModalProps {
   onClose: () => void;
   onAuditUpdated: (audit: ServerHardeningAudit) => void;
   onMetricsRefresh: () => void;
+  onRequestUninstallDocker: () => void;
 }
 
 type ActionKey = "swap" | "ssh" | "ufw" | "fail2ban";
@@ -44,6 +46,7 @@ export function ServerHardeningModal({
   onClose,
   onAuditUpdated,
   onMetricsRefresh,
+  onRequestUninstallDocker,
 }: ServerHardeningModalProps) {
   const [audit, setAudit] = useState<ServerHardeningAudit | null>(initialAudit);
   const [loading, setLoading] = useState(!initialAudit);
@@ -478,6 +481,48 @@ export function ServerHardeningModal({
               </div>
             </>
           ) : null}
+
+          {/* Danger Zone */}
+          <div className="rounded-xl border border-rose-500/30 bg-rose-950/15 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+                  <Trash2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-medium text-rose-300">
+                      Danger Zone — Fresh Start
+                    </h3>
+                    {!server.dockerInstalled && (
+                      <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
+                        Docker is not installed
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Uninstall Docker Engine, stop and delete all containers, images,
+                    volumes, and reset this VM in Sindri.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onRequestUninstallDocker}
+                disabled={busy || !server.dockerInstalled}
+                title={
+                  server.dockerInstalled
+                    ? "Uninstall Docker from this server"
+                    : "Docker is not installed on this server"
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-600/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Uninstall Docker
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Footer */}

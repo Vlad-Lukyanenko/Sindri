@@ -19,6 +19,35 @@ public class DockerCommandService(SshClientService ssh)
             ? "curl -fsSL https://get.docker.com | sh"
             : "curl -fsSL https://get.docker.com | sudo -n sh";
 
+    public static string BuildUninstallDockerCommand(Server server, bool wipeData)
+    {
+        var sudo = DockerPrefix(server);
+        var lines = new List<string>
+        {
+            "set -e",
+            "echo '==> [1/5] Stopping and removing all Docker containers...'",
+            $"if command -v docker >/dev/null 2>&1; then ({sudo}docker ps -aq | xargs -r {sudo}docker rm -f) || true; else echo 'Docker CLI not found, skipping containers.'; fi",
+            "echo '==> [2/5] Stopping Docker and containerd services...'",
+            $"{sudo}systemctl stop docker docker.socket containerd 2>/dev/null || true",
+            "echo '==> [3/5] Purging Docker packages...'",
+            $"{sudo}DEBIAN_FRONTEND=noninteractive apt-get purge -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras docker.io || true",
+            $"{sudo}DEBIAN_FRONTEND=noninteractive apt-get autoremove -y || true",
+            "echo '==> [4/5] Removing Docker system directories...'",
+            $"{sudo}rm -rf /var/lib/docker /var/lib/containerd /etc/docker",
+            wipeData
+                ? "echo '==> [5/5] Wiping Sindri data directory (/opt/devopstools)...'"
+                : "echo '==> [5/5] Keeping /opt/devopstools (wipeData=false).'",
+        };
+
+        if (wipeData)
+        {
+            lines.Add($"{sudo}rm -rf /opt/devopstools");
+        }
+
+        lines.Add("echo '==> Docker uninstall completed.'");
+        return string.Join("\n", lines);
+    }
+
     public static string BuildContainerLogsCommand(Server server, string containerId, int tail)
     {
         if (!ContainerIdValidator.IsValid(containerId))

@@ -12,10 +12,13 @@ public static class ServiceCatalog
 {
     private static readonly List<CatalogServiceDto> Services =
     [
+        // Databases
         new(
             Id: "postgres",
             Name: "PostgreSQL 17",
-            Category: "Database",
+            Category: "Relational Database",
+            Group: "Databases",
+            SortOrder: 1,
             Image: "postgres:17-alpine",
             Description: "Reliable open-source relational database with persistent storage.",
             DefaultInstanceName: "pg-main",
@@ -28,9 +31,76 @@ public static class ServiceCatalog
                 new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
             ]),
         new(
+            Id: "mysql",
+            Name: "MySQL 8",
+            Category: "Relational Database",
+            Group: "Databases",
+            SortOrder: 2,
+            Image: "mysql:8.4",
+            Description: "Popular open-source relational database with persistent storage.",
+            DefaultInstanceName: "mysql-main",
+            DefaultPorts: [3306],
+            Fields:
+            [
+                new("HostPort", "Host Port", "number", "3306"),
+                new("Database", "Database Name", "text", "app_db"),
+                new("Password", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
+            ]),
+        new(
+            Id: "mssql",
+            Name: "MS SQL Server 2022",
+            Category: "Relational Database",
+            Group: "Databases",
+            SortOrder: 3,
+            Image: "mcr.microsoft.com/mssql/server:2022-latest",
+            Description: "Microsoft SQL Server 2022 Express with persistent storage (Min 2 GB RAM).",
+            DefaultInstanceName: "mssql-main",
+            DefaultPorts: [1433],
+            Fields:
+            [
+                new("HostPort", "Host Port", "number", "1433"),
+                new("Database", "Default Database", "text", "master"),
+                new("Password", "SA Password", "password", "", Required: true, AutoGeneratePassword: true, Placeholder: "Min 12 chars: A-Z, a-z, 0-9, !@#%^&*_-")
+            ]),
+        new(
+            Id: "mongodb",
+            Name: "MongoDB 8",
+            Category: "Document Database",
+            Group: "Databases",
+            SortOrder: 4,
+            Image: "mongo:8",
+            Description: "Flexible NoSQL document database with persistent storage and authentication.",
+            DefaultInstanceName: "mongo-main",
+            DefaultPorts: [27017],
+            Fields:
+            [
+                new("HostPort", "Host Port", "number", "27017"),
+                new("Username", "Root Username", "text", "admin"),
+                new("Password", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
+            ]),
+
+        // Cache & Messaging
+        new(
+            Id: "redis",
+            Name: "Redis 7",
+            Category: "Cache / Store",
+            Group: "Cache & Messaging",
+            SortOrder: 5,
+            Image: "redis:7-alpine",
+            Description: "In-memory data store with AOF persistence and password auth.",
+            DefaultInstanceName: "redis-main",
+            DefaultPorts: [6379],
+            Fields:
+            [
+                new("HostPort", "Host Port", "number", "6379"),
+                new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
+            ]),
+        new(
             Id: "rabbitmq",
             Name: "RabbitMQ 4 (Management)",
             Category: "Message Broker",
+            Group: "Cache & Messaging",
+            SortOrder: 6,
             Image: "rabbitmq:4-management-alpine",
             Description: "AMQP message broker with built-in Management Web UI.",
             DefaultInstanceName: "rmq-main",
@@ -42,23 +112,14 @@ public static class ServiceCatalog
                 new("Username", "Username", "text", "admin"),
                 new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
             ]),
-        new(
-            Id: "redis",
-            Name: "Redis 7",
-            Category: "Cache / Store",
-            Image: "redis:7-alpine",
-            Description: "In-memory data store with AOF persistence and password auth.",
-            DefaultInstanceName: "redis-main",
-            DefaultPorts: [6379],
-            Fields:
-            [
-                new("HostPort", "Host Port", "number", "6379"),
-                new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+
+        // Storage & Observability
         new(
             Id: "minio",
             Name: "MinIO (S3 Storage)",
             Category: "Object Storage",
+            Group: "Storage & Observability",
+            SortOrder: 7,
             Image: "minio/minio:latest",
             Description: "High-performance S3-compatible object storage with Web Console.",
             DefaultInstanceName: "minio-main",
@@ -74,6 +135,8 @@ public static class ServiceCatalog
             Id: "seq",
             Name: "Seq (Structured Logs)",
             Category: "Observability",
+            Group: "Storage & Observability",
+            SortOrder: 8,
             Image: "datalust/seq:latest",
             Description: "Centralized structured log server for .NET, Serilog, and OpenTelemetry.",
             DefaultInstanceName: "seq-main",
@@ -82,24 +145,11 @@ public static class ServiceCatalog
             [
                 new("HostPort", "HTTP / Ingestion Port", "number", "5341"),
                 new("AdminPassword", "Admin Password", "password", "", Required: false, AutoGeneratePassword: true, Placeholder: "Optional admin password")
-            ]),
-        new(
-            Id: "mongodb",
-            Name: "MongoDB 8",
-            Category: "Document Database",
-            Image: "mongo:8",
-            Description: "Flexible NoSQL document database with persistent storage and authentication.",
-            DefaultInstanceName: "mongo-main",
-            DefaultPorts: [27017],
-            Fields:
-            [
-                new("HostPort", "Host Port", "number", "27017"),
-                new("Username", "Root Username", "text", "admin"),
-                new("Password", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
             ])
     ];
 
-    public static IReadOnlyList<CatalogServiceDto> GetAll() => Services;
+    public static IReadOnlyList<CatalogServiceDto> GetAll() =>
+        Services.OrderBy(s => s.SortOrder).ToList();
 
     public static CatalogServiceDto? GetById(string serviceType) =>
         Services.FirstOrDefault(s => string.Equals(s.Id, serviceType, StringComparison.OrdinalIgnoreCase));
@@ -131,6 +181,8 @@ public static class ServiceCatalog
             "minio" => GenerateMinio(serviceId, template, instanceName, serverHost, volumeName, labels, parameters),
             "seq" => GenerateSeq(serviceId, template, instanceName, serverHost, volumeName, labels, parameters, seqPasswordHash),
             "mongodb" => GenerateMongoDb(serviceId, template, instanceName, serverHost, labels, parameters),
+            "mysql" => GenerateMySql(serviceId, template, instanceName, serverHost, labels, parameters),
+            "mssql" => GenerateMsSql(serviceId, template, instanceName, serverHost, labels, parameters),
             _ => throw new ArgumentException($"Unsupported service type '{serviceType}'.")
         };
     }
@@ -530,6 +582,134 @@ public static class ServiceCatalog
         return new GeneratedServiceDeployment(yaml, conn);
     }
 
+    private static GeneratedServiceDeployment GenerateMySql(
+        Guid serviceId,
+        CatalogServiceDto template,
+        string instanceName,
+        string host,
+        string labels,
+        Dictionary<string, string> p)
+    {
+        var port = ParsePort(p, "HostPort", 3306);
+        var db = GetRequired(p, "Database", "app_db");
+        var pass = p.TryGetValue("Password", out var rawPass) && !string.IsNullOrWhiteSpace(rawPass)
+            ? rawPass.Trim()
+            : GenerateRandomPassword(20);
+
+        var yaml = $"""
+            services:
+              {instanceName}:
+                image: {template.Image}
+                container_name: {instanceName}
+                restart: unless-stopped
+                ports:
+                  - "{port}:3306"
+                environment:
+                  MYSQL_ROOT_PASSWORD: {YamlQuote(pass)}
+                  MYSQL_DATABASE: {YamlQuote(db)}
+                volumes:
+                  - /opt/devopstools/services/{instanceName}/data:/var/lib/mysql
+                networks:
+                  - devopstools-net
+                labels:
+            {labels}
+
+            networks:
+              devopstools-net:
+                external: true
+            """;
+
+        var escapedPass = Uri.EscapeDataString(pass);
+        var escapedDb = Uri.EscapeDataString(db);
+
+        var conn = new ServiceConnectionInfoDto(
+            serviceId,
+            template.Id,
+            template.Name,
+            instanceName,
+            ConnectionStrings:
+            [
+                new("MySQL External URI", $"mysql://root:{escapedPass}@{host}:{port}/{escapedDb}", IsSecret: true),
+                new("MySQL Internal URI (Docker Network)", $"mysql://root:{escapedPass}@{instanceName}:3306/{escapedDb}", IsSecret: true),
+                new(".NET / MySqlConnector (External)", $"Server={host};Port={port};Database={db};Uid=root;Pwd={pass};", IsSecret: true),
+                new(".NET / MySqlConnector (Internal)", $"Server={instanceName};Port=3306;Database={db};Uid=root;Pwd={pass};", IsSecret: true)
+            ],
+            Credentials:
+            [
+                new("Host", host),
+                new("Port", port.ToString()),
+                new("Internal Host", instanceName),
+                new("Database", db),
+                new("Username", "root"),
+                new("Password", pass, IsSecret: true)
+            ],
+            Urls: []);
+
+        return new GeneratedServiceDeployment(yaml, conn);
+    }
+
+    private static GeneratedServiceDeployment GenerateMsSql(
+        Guid serviceId,
+        CatalogServiceDto template,
+        string instanceName,
+        string host,
+        string labels,
+        Dictionary<string, string> p)
+    {
+        var port = ParsePort(p, "HostPort", 1433);
+        var db = GetRequired(p, "Database", "master");
+        var pass = p.TryGetValue("Password", out var rawPass) && !string.IsNullOrWhiteSpace(rawPass)
+            ? rawPass.Trim()
+            : GenerateComplexPassword(16);
+
+        var yaml = $"""
+            services:
+              {instanceName}:
+                image: {template.Image}
+                container_name: {instanceName}
+                restart: unless-stopped
+                ports:
+                  - "{port}:1433"
+                environment:
+                  ACCEPT_EULA: "Y"
+                  MSSQL_SA_PASSWORD: {YamlQuote(pass)}
+                  MSSQL_PID: "Express"
+                volumes:
+                  - /opt/devopstools/services/{instanceName}/data:/var/opt/mssql
+                networks:
+                  - devopstools-net
+                labels:
+            {labels}
+
+            networks:
+              devopstools-net:
+                external: true
+            """;
+
+        var conn = new ServiceConnectionInfoDto(
+            serviceId,
+            template.Id,
+            template.Name,
+            instanceName,
+            ConnectionStrings:
+            [
+                new(".NET / SqlClient (External)", $"Server={host},{port};Database={db};User Id=sa;Password={pass};TrustServerCertificate=True;", IsSecret: true),
+                new(".NET / SqlClient (Internal)", $"Server={instanceName},1433;Database={db};User Id=sa;Password={pass};TrustServerCertificate=True;", IsSecret: true)
+            ],
+            Credentials:
+            [
+                new("Host", host),
+                new("Port", port.ToString()),
+                new("Internal Host", instanceName),
+                new("Database", db),
+                new("Username", "sa"),
+                new("Password", pass, IsSecret: true)
+            ],
+            Urls: []);
+
+        return new GeneratedServiceDeployment(yaml, conn);
+    }
+
     private static string GenerateRandomPassword(int length)
     {
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -539,6 +719,36 @@ public static class ServiceCatalog
             result[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
         }
         return new string(result);
+    }
+
+    public static string GenerateComplexPassword(int length = 16)
+    {
+        const string upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        const string lower = "abcdefghijklmnopqrstuvwxyz";
+        const string digits = "0123456789";
+        const string special = "!@#%^&*_-";
+        const string all = upper + lower + digits + special;
+
+        var finalLength = Math.Max(length, 12);
+        var chars = new char[finalLength];
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = special[RandomNumberGenerator.GetInt32(special.Length)];
+
+        for (var i = 4; i < finalLength; i++)
+        {
+            chars[i] = all[RandomNumberGenerator.GetInt32(all.Length)];
+        }
+
+        // Fisher-Yates shuffle
+        for (var i = finalLength - 1; i > 0; i--)
+        {
+            var j = RandomNumberGenerator.GetInt32(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+
+        return new string(chars);
     }
 
     private static string BuildLabelsBlock(string serviceType, string instanceName) =>

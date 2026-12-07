@@ -7,6 +7,7 @@ interface TerminalDrawerProps {
   session: TerminalSession;
   onClose: () => void;
   onDockerInstalled: (serverId: string) => void;
+  onDockerUninstalled: (serverId: string) => void;
   onServiceDeployed: (serverId: string) => void;
   onAppDeployed: (serverId: string) => void;
 }
@@ -34,10 +35,28 @@ function getChunkColorClass(chunk: TerminalChunk): string {
   return "text-slate-200";
 }
 
+function getSessionKey(session: TerminalSession): string {
+  switch (session.mode) {
+    case "install-docker":
+      return `install-docker:${session.serverId}`;
+    case "uninstall-docker":
+      return `uninstall-docker:${session.serverId}:${session.wipeData ? "wipe" : "keep"}`;
+    case "container-logs":
+      return `container-logs:${session.serverId}:${session.containerId}`;
+    case "deploy-service":
+      return `deploy-service:${session.serverId}:${session.serviceType}:${session.instanceName}`;
+    case "deploy-app":
+      return `deploy-app:${session.serverId}:${session.appId}`;
+    case "rollback-app":
+      return `rollback-app:${session.serverId}:${session.appId}`;
+  }
+}
+
 export function TerminalDrawer({
   session,
   onClose,
   onDockerInstalled,
+  onDockerUninstalled,
   onServiceDeployed,
   onAppDeployed,
 }: TerminalDrawerProps) {
@@ -47,7 +66,26 @@ export function TerminalDrawer({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<StreamHandle | null>(null);
 
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  const callbacksRef = useRef({
+    onDockerInstalled,
+    onDockerUninstalled,
+    onServiceDeployed,
+    onAppDeployed,
+  });
+  callbacksRef.current = {
+    onDockerInstalled,
+    onDockerUninstalled,
+    onServiceDeployed,
+    onAppDeployed,
+  };
+
+  const sessionKey = getSessionKey(session);
+
   useEffect(() => {
+    const activeSession = sessionRef.current;
     setChunks([]);
     setStreaming(true);
 
@@ -59,15 +97,21 @@ export function TerminalDrawer({
         setChunks((prev) => [...prev, chunk]);
         if (chunk.isCompleted) {
           setStreaming(false);
+          void handleRef.current?.stop();
         }
-        if (chunk.dockerInstalled) {
-          onDockerInstalled(session.serverId);
+        if (chunk.dockerInstalled === true) {
+          callbacksRef.current.onDockerInstalled(activeSession.serverId);
+        } else if (
+          chunk.dockerInstalled === false &&
+          activeSession.mode === "uninstall-docker"
+        ) {
+          callbacksRef.current.onDockerUninstalled(activeSession.serverId);
         }
         if (chunk.serviceDeployed) {
-          onServiceDeployed(session.serverId);
+          callbacksRef.current.onServiceDeployed(activeSession.serverId);
         }
         if (chunk.appDeployed !== undefined && chunk.appDeployed !== null) {
-          onAppDeployed(session.serverId);
+          callbacksRef.current.onAppDeployed(activeSession.serverId);
         }
       },
       onComplete: () => {
@@ -91,55 +135,50 @@ export function TerminalDrawer({
       },
     };
 
-    const start = async () => {
-      const handle =
-        session.mode === "install-docker"
-          ? await terminalHub.streamDockerInstall(session.serverId, callbacks)
-          : session.mode === "deploy-service"
-          ? await terminalHub.streamDeployService(
-              session.serverId,
-              session.serviceType,
-              session.instanceName,
-              session.parameters,
-              callbacks
-            )
-          : session.mode === "deploy-app"
-          ? await terminalHub.streamDeployApp(
-              session.serverId,
-              session.appId,
-              callbacks
-            )
-          : session.mode === "rollback-app"
-          ? await terminalHub.streamRollbackApp(
-              session.serverId,
-              session.appId,
-              callbacks
-            )
-          : await terminalHub.streamContainerLogs(
-              session.serverId,
-              session.containerId,
-              100,
-              callbacks
-            );
+    const handle =
+      activeSession.mode === "install-docker"
+        ? terminalHub.streamDockerInstall(activeSession.serverId, callbacks)
+        : activeSession.mode === "uninstall-docker"
+        ? terminalHub.streamDockerUninstall(
+            activeSession.serverId,
+            activeSession.wipeData,
+            callbacks
+          )
+        : activeSession.mode === "deploy-service"
+        ? terminalHub.streamDeployService(
+            activeSession.serverId,
+            activeSession.serviceType,
+            activeSession.instanceName,
+            activeSession.parameters,
+            callbacks
+          )
+        : activeSession.mode === "deploy-app"
+        ? terminalHub.streamDeployApp(
+            activeSession.serverId,
+            activeSession.appId,
+            callbacks
+          )
+        : activeSession.mode === "rollback-app"
+        ? terminalHub.streamRollbackApp(
+            activeSession.serverId,
+            activeSession.appId,
+            callbacks
+          )
+        : terminalHub.streamContainerLogs(
+            activeSession.serverId,
+            activeSession.containerId,
+            100,
+            callbacks
+          );
 
-      if (cancelled) {
-        await handle.stop();
-      } else {
-        handleRef.current = handle;
-      }
-    };
-
-    void start();
+    handleRef.current = handle;
 
     return () => {
       cancelled = true;
-      const handle = handleRef.current;
       handleRef.current = null;
-      if (handle) {
-        void handle.stop();
-      }
+      void handle.stop();
     };
-  }, [session, onDockerInstalled, onServiceDeployed, onAppDeployed]);
+  }, [sessionKey]);
 
   useEffect(() => {
     if (autoScroll) {

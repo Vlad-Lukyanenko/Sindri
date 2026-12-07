@@ -1,10 +1,14 @@
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Servers;
+using DevOpsTools.Api.Features.Services;
 using DevOpsTools.Api.Hubs;
+using DevOpsTools.Api.Infrastructure.Email;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -26,11 +30,48 @@ builder.Services.AddDataProtection()
     .SetApplicationName("DevOpsTools");
 
 builder.Services.AddSingleton<SecretProtector>();
+builder.Services.AddSingleton<PasswordHasher<AppUser>>();
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<SshClientService>();
 builder.Services.AddSingleton<DockerCommandService>();
 builder.Services.AddScoped<ServerSyncService>();
+builder.Services.AddSingleton<IServiceLinkProvider, PostgresServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, MySqlServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, MsSqlServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, MongoDbServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, RedisServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, RabbitMqServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
+builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
+
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "sindri.auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromDays(7);
+        options.SlidingExpiration = true;
+        options.Events = new CookieAuthenticationEvents
+        {
+            OnRedirectToLogin = ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            },
+            OnRedirectToAccessDenied = ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            }
+        };
+    });
+builder.Services.AddAuthorization();
 
 builder.Services.AddCors(options =>
 {
@@ -91,6 +132,8 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 app.MapHub<TerminalHub>("/hubs/terminal");
 app.MapHub<SshShellHub>("/hubs/shell");

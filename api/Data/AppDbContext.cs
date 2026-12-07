@@ -8,6 +8,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DeployedService> DeployedServices => Set<DeployedService>();
     public DbSet<WebApp> WebApps => Set<WebApp>();
     public DbSet<DeploymentRecord> DeploymentRecords => Set<DeploymentRecord>();
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,6 +81,33 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasOne(d => d.WebApp)
                 .WithMany()
                 .HasForeignKey(d => d.WebAppId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.HasKey(u => u.Id);
+            entity.Property(u => u.Email).IsRequired().HasMaxLength(255);
+            entity.Property(u => u.PasswordHash).IsRequired();
+            entity.Property(u => u.IsEmailConfirmed).HasDefaultValue(false);
+            entity.Property(u => u.CreatedAt).IsRequired();
+
+            entity.HasIndex(u => u.Email).IsUnique();
+        });
+
+        modelBuilder.Entity<AuthToken>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.TokenHash).IsRequired().HasMaxLength(128);
+            entity.Property(t => t.Type).IsRequired().HasMaxLength(64);
+            entity.Property(t => t.ExpiresAt).IsRequired();
+
+            entity.HasIndex(t => t.TokenHash);
+            entity.HasIndex(t => new { t.UserId, t.Type });
+
+            entity.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

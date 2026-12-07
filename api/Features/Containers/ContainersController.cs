@@ -1,8 +1,10 @@
 using DevOpsTools.Api.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DevOpsTools.Api.Features.Containers;
 
+[Authorize]
 [ApiController]
 [Route("api/servers/{serverId:guid}/containers")]
 public class ContainersController(

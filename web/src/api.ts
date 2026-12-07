@@ -1,4 +1,5 @@
 import type {
+  AuthStatus,
   CatalogService,
   ContainerAction,
   ContainerItem,
@@ -9,11 +10,14 @@ import type {
   DeploymentSummary,
   DockerPruneResult,
   HardeningActionResult,
+  LinkServiceRequest,
+  LinkServiceResponse,
   Server,
   ServerHardeningAudit,
   ServerMetrics,
   ServerSyncResult,
   ServiceConnectionInfo,
+  ServiceLinkPreset,
   TestConnectionResponse,
   UpdateServerRequest,
   UpdateWebAppRequest,
@@ -21,8 +25,27 @@ import type {
   WebAppDetail,
 } from "./types";
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
@@ -32,6 +55,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     let errorMessage = `Request failed (${res.status})`;
+    let errorCode: string | undefined;
     try {
       const body = await res.json();
       if (body?.error) {
@@ -39,10 +63,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       } else if (body?.title) {
         errorMessage = body.title;
       }
+      if (typeof body?.code === "string") {
+        errorCode = body.code;
+      }
     } catch {
       // ignore parse failure
     }
-    throw new Error(errorMessage);
+
+    if (res.status === 401 && !url.startsWith("/api/auth/")) {
+      unauthorizedHandler?.();
+    }
+
+    throw new ApiError(errorMessage, res.status, errorCode);
   }
 
   if (res.status === 204) {
@@ -51,6 +83,54 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
   return res.json() as Promise<T>;
 }
+
+export const authApi = {
+  status: async (): Promise<AuthStatus> => {
+    const raw = await request<Partial<AuthStatus>>("/api/auth/status", {
+      cache: "no-store",
+    });
+    return {
+      isAuthenticated: Boolean(raw.isAuthenticated),
+      email: typeof raw.email === "string" ? raw.email : null,
+      registrationAllowed: Boolean(raw.registrationAllowed),
+      hasUsers: Boolean(raw.hasUsers),
+    };
+  },
+  register: (email: string, password: string) =>
+    request<{ message: string }>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  verifyEmail: (token: string) =>
+    request<{ message: string }>("/api/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  resendVerification: (email: string) =>
+    request<{ message: string }>("/api/auth/resend-verification", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  login: (email: string, password: string) =>
+    request<{ email: string }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () =>
+    request<{ message: string }>("/api/auth/logout", {
+      method: "POST",
+    }),
+  forgotPassword: (email: string) =>
+    request<{ message: string }>("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, newPassword: string) =>
+    request<{ message: string }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, newPassword }),
+    }),
+};
 
 export const serversApi = {
   list: () => request<Server[]>("/api/servers"),
@@ -133,6 +213,16 @@ export const servicesApi = {
     request<void>(
       `/api/servers/${serverId}/services/${serviceId}?removeVolumes=${removeVolumes}`,
       { method: "DELETE" }
+    ),
+  getLinkPresets: (serverId: string) =>
+    request<ServiceLinkPreset[]>(`/api/servers/${serverId}/services/link-presets`),
+  linkService: (serverId: string, serviceId: string, data: LinkServiceRequest) =>
+    request<LinkServiceResponse>(
+      `/api/servers/${serverId}/services/${serviceId}/link`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      }
     ),
 };
 

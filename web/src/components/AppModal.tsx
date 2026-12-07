@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { X, GitBranch, Globe, Lock, Loader2, Rocket, Save } from "lucide-react";
-import { appsApi } from "../api";
+import { X, GitBranch, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database } from "lucide-react";
+import { appsApi, servicesApi } from "../api";
 import type {
   CreateWebAppRequest,
   Server,
+  ServiceLinkPreset,
   UpdateWebAppRequest,
   WebApp,
 } from "../types";
@@ -17,6 +18,47 @@ interface AppModalProps {
 }
 
 const APP_NAME_REGEX = /^[a-z0-9-]+$/;
+const DB_NAME_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
+
+function suggestDbName(appName: string, fallback: string | null): string {
+  const sanitized = appName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+/, "");
+  if (sanitized && DB_NAME_REGEX.test(sanitized)) {
+    return sanitized;
+  }
+  return fallback ?? "app_db";
+}
+
+function mergeEnvLines(existing: string, incoming: string): string {
+  const lines = existing ? existing.split(/\r?\n/) : [];
+  const incomingLines = incoming
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  for (const newLine of incomingLines) {
+    const eqIdx = newLine.indexOf("=");
+    if (eqIdx <= 0) {
+      lines.push(newLine);
+      continue;
+    }
+    const key = newLine.slice(0, eqIdx).trim();
+    const existingIdx = lines.findIndex((line) => {
+      const trimmed = line.trim();
+      return trimmed.startsWith(`${key}=`);
+    });
+    if (existingIdx >= 0) {
+      lines[existingIdx] = newLine;
+    } else {
+      lines.push(newLine);
+    }
+  }
+
+  return lines.join("\n").replace(/^\n+/, "");
+}
 
 export function AppModal({
   server,
@@ -46,6 +88,105 @@ export function AppModal({
   const [envVars, setEnvVars] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // + Link Service popover state (metadata-driven via GET /services/link-presets)
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkLoading, setLinkLoading] = useState(false);
+  const [linkPresets, setLinkPresets] = useState<ServiceLinkPreset[]>([]);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkSuccess, setLinkSuccess] = useState<string | null>(null);
+  const [selectedLinkServiceId, setSelectedLinkServiceId] = useState<string>("");
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("");
+  const [linkDbName, setLinkDbName] = useState<string>("");
+  const [linkCreateDb, setLinkCreateDb] = useState<boolean>(true);
+  const [linkRedisDbIndex, setLinkRedisDbIndex] = useState<string>("0");
+  const [linking, setLinking] = useState(false);
+
+  const selectedLinkService =
+    linkPresets.find((s) => s.serviceId === selectedLinkServiceId) ?? null;
+
+  const selectLinkService = (svc: ServiceLinkPreset) => {
+    setSelectedLinkServiceId(svc.serviceId);
+    setSelectedPresetId(svc.presets[0]?.id ?? "");
+    setLinkDbName(
+      svc.supportsCustomDatabase
+        ? suggestDbName(name, svc.defaultDatabaseName)
+        : ""
+    );
+    setLinkCreateDb(svc.autoCreatesDatabase);
+    setLinkRedisDbIndex("0");
+    setLinkError(null);
+  };
+
+  const handleToggleLinkPopover = async () => {
+    if (linkOpen) {
+      setLinkOpen(false);
+      return;
+    }
+    setLinkOpen(true);
+    setLinkError(null);
+    setLinkLoading(true);
+    try {
+      const list = await servicesApi.getLinkPresets(server.id);
+      setLinkPresets(list);
+      if (list.length > 0) {
+        const current = list.find((s) => s.serviceId === selectedLinkServiceId) ?? list[0];
+        selectLinkService(current);
+      } else {
+        setSelectedLinkServiceId("");
+        setSelectedPresetId("");
+      }
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "Failed to load deployed services.");
+    } finally {
+      setLinkLoading(false);
+    }
+  };
+
+  const handleLinkService = async () => {
+    if (!selectedLinkService) return;
+    setLinkError(null);
+
+    const trimmedDb = linkDbName.trim();
+    if (selectedLinkService.supportsCustomDatabase) {
+      if (!DB_NAME_REGEX.test(trimmedDb)) {
+        setLinkError(
+          "Database name must start with a letter or underscore and contain only letters, digits, and underscores (max 63 chars)."
+        );
+        return;
+      }
+    }
+
+    let parsedRedisIdx: number | undefined;
+    if (selectedLinkService.supportsRedisDbIndex) {
+      parsedRedisIdx = Number(linkRedisDbIndex);
+      if (!Number.isInteger(parsedRedisIdx) || parsedRedisIdx < 0 || parsedRedisIdx > 15) {
+        setLinkError("Redis DB index must be an integer between 0 and 15.");
+        return;
+      }
+    }
+
+    setLinking(true);
+    try {
+      const res = await servicesApi.linkService(server.id, selectedLinkService.serviceId, {
+        presetId: selectedPresetId || undefined,
+        databaseName: selectedLinkService.supportsCustomDatabase ? trimmedDb : undefined,
+        redisDbIndex: parsedRedisIdx,
+        createDatabase: selectedLinkService.autoCreatesDatabase ? linkCreateDb : false,
+      });
+
+      setEnvVars((prev) => mergeEnvLines(prev, res.envLines));
+      setLinkSuccess(
+        res.message ?? `Linked ${selectedLinkService.instanceName} to .env`
+      );
+      setLinkOpen(false);
+      setTimeout(() => setLinkSuccess(null), 4000);
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "Failed to link service.");
+    } finally {
+      setLinking(false);
+    }
+  };
 
   useEffect(() => {
     if (!editingApp) return;
@@ -349,9 +490,189 @@ export function AppModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Environment Variables (`.env`)
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-300">
+                    Environment Variables (`.env`)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleLinkPopover()}
+                    className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-indigo-500/20 cursor-pointer"
+                  >
+                    <Link2 className="h-3 w-3" />
+                    + Link Service
+                  </button>
+                </div>
+
+                {linkSuccess && (
+                  <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>{linkSuccess}</span>
+                  </div>
+                )}
+
+                {linkOpen && (
+                  <div className="mb-3 rounded-xl border border-indigo-500/30 bg-slate-950/90 p-3.5 shadow-lg space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                        <Database className="h-3.5 w-3.5 text-indigo-400" />
+                        Link Managed Service
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLinkOpen(false)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {linkLoading ? (
+                      <div className="flex items-center gap-2 py-4 text-xs text-slate-400">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                        Loading deployed services...
+                      </div>
+                    ) : linkPresets.length === 0 ? (
+                      <p className="py-2 text-xs text-slate-400">
+                        No managed services deployed on this server yet. Deploy a database or cache from the 1-Click Service Catalog first.
+                      </p>
+                    ) : (
+                      <>
+                        {linkError && (
+                          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300">
+                            {linkError}
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                            Service Instance
+                          </label>
+                          <select
+                            value={selectedLinkServiceId}
+                            onChange={(e) => {
+                              const found = linkPresets.find((s) => s.serviceId === e.target.value);
+                              if (found) selectLinkService(found);
+                            }}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                          >
+                            {linkPresets.map((svc) => (
+                              <option key={svc.serviceId} value={svc.serviceId}>
+                                {svc.instanceName} ({svc.serviceName})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {selectedLinkService && (
+                          <>
+                            {selectedLinkService.presets.length > 0 && (
+                              <div>
+                                <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                  Format Preset
+                                </label>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {selectedLinkService.presets.map((preset) => (
+                                    <button
+                                      key={preset.id}
+                                      type="button"
+                                      onClick={() => setSelectedPresetId(preset.id)}
+                                      className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                                        selectedPresetId === preset.id
+                                          ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
+                                          : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600"
+                                      }`}
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {selectedLinkService.supportsCustomDatabase && (
+                              <div className="space-y-2">
+                                <div>
+                                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                    Database Name
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={linkDbName}
+                                    onChange={(e) => setLinkDbName(e.target.value)}
+                                    placeholder={selectedLinkService.defaultDatabaseName ?? "app_db"}
+                                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                                  />
+                                </div>
+
+                                {selectedLinkService.autoCreatesDatabase ? (
+                                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={linkCreateDb}
+                                      onChange={(e) => setLinkCreateDb(e.target.checked)}
+                                      className="rounded border-slate-700 bg-slate-900"
+                                    />
+                                    Auto-create database on {selectedLinkService.instanceName} if it does not exist
+                                  </label>
+                                ) : (
+                                  <p className="text-[11px] text-slate-500">
+                                    This database is created automatically on first write.
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {selectedLinkService.supportsRedisDbIndex && (
+                              <div>
+                                <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                  Redis DB Index (0–15)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={15}
+                                  value={linkRedisDbIndex}
+                                  onChange={(e) => setLinkRedisDbIndex(e.target.value)}
+                                  className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                                />
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setLinkOpen(false)}
+                                className="rounded-md border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={linking}
+                                onClick={() => void handleLinkService()}
+                                className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+                              >
+                                {linking ? (
+                                  <>
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                    Linking...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Link2 className="h-3 w-3" />
+                                    Insert into .env
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <textarea
                   rows={6}
                   value={envVars}

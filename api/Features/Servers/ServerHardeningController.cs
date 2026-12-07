@@ -1,10 +1,12 @@
 using System.Globalization;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DevOpsTools.Api.Features.Servers;
 
+[Authorize]
 [ApiController]
 [Route("api/servers/{id:guid}/hardening")]
 public class ServerHardeningController(

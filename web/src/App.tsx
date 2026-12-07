@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Server as ServerIcon, Plus, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2 } from "lucide-react";
-import { appsApi, catalogApi, containersApi, serversApi, servicesApi } from "./api";
+import { Server as ServerIcon, Plus, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2 } from "lucide-react";
+import { appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
+import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { ServerHeader } from "./components/ServerHeader";
 import { ServerMetricsBar } from "./components/ServerMetricsBar";
@@ -14,8 +15,10 @@ import { AppsSection } from "./components/AppsSection";
 import { AppModal } from "./components/AppModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
 import { ServerHardeningModal } from "./components/ServerHardeningModal";
+import { UninstallDockerModal } from "./components/UninstallDockerModal";
 import { WebTerminal } from "./components/WebTerminal";
 import type {
+  AuthStatus,
   CatalogService,
   ContainerAction,
   ContainerItem,
@@ -32,6 +35,76 @@ import type {
 type DashboardTab = "apps" | "services" | "containers" | "terminal";
 
 export default function App() {
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [locationState, setLocationState] = useState(() => ({
+    pathname: window.location.pathname,
+    search: window.location.search,
+  }));
+
+  const navigate = useCallback((to: string, replace = false) => {
+    const url = new URL(to, window.location.origin);
+    const nextUrl = url.pathname + url.search;
+    if (replace) {
+      window.history.replaceState({}, "", nextUrl);
+    } else {
+      window.history.pushState({}, "", nextUrl);
+    }
+    setLocationState({ pathname: url.pathname, search: url.search });
+  }, []);
+
+  const refreshAuthStatus = useCallback(async () => {
+    setAuthError(null);
+    try {
+      const status = await authApi.status();
+      setAuthStatus(status);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : "Unable to connect to the Sindri API."
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setLocationState({
+        pathname: window.location.pathname,
+        search: window.location.search,
+      });
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    void refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuthStatus((prev) =>
+        prev
+          ? { ...prev, isAuthenticated: false, email: null }
+          : {
+              isAuthenticated: false,
+              email: null,
+              registrationAllowed: true,
+              hasUsers: true,
+            }
+      );
+      navigate("/login");
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [navigate]);
+
+  const isAuthenticated = authStatus?.isAuthenticated === true;
+
   const [servers, setServers] = useState<Server[]>([]);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>("apps");
@@ -86,6 +159,7 @@ export default function App() {
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
   const [hardeningOpen, setHardeningOpen] = useState(false);
+  const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
   const [metricsRefreshTrigger, setMetricsRefreshTrigger] = useState(0);
 
@@ -145,9 +219,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     void loadServers();
     catalogApi.list().then(setCatalog).catch(() => {});
-  }, [loadServers]);
+  }, [isAuthenticated, loadServers]);
+
+  const handleAuthenticated = useCallback(
+    (email: string) => {
+      setAuthStatus((prev) => ({
+        isAuthenticated: true,
+        email,
+        registrationAllowed: prev?.registrationAllowed ?? true,
+        hasUsers: true,
+      }));
+      navigate("/");
+    },
+    [navigate]
+  );
+
+  const handleLogout = useCallback(async () => {
+    setLoggingOut(true);
+    try {
+      await authApi.logout();
+    } catch {
+      // ignore logout error and clear local state anyway
+    } finally {
+      setServers([]);
+      setSelectedServerId(null);
+      setApps([]);
+      setDeployedServices([]);
+      setContainers([]);
+      setTerminalSession(null);
+      setLoggingOut(false);
+      await refreshAuthStatus();
+      navigate("/login");
+    }
+  }, [navigate, refreshAuthStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -158,6 +265,7 @@ export default function App() {
     setApps([]);
     setHardeningAudit(null);
     setHardeningOpen(false);
+    setUninstallDockerOpen(false);
     if (selectedServer) {
       void loadApps(selectedServer.id);
       void loadServices(selectedServer.id);
@@ -297,6 +405,35 @@ export default function App() {
   const handleDockerInstalled = useCallback(
     async (serverId: string) => {
       setOnlineStatus((prev) => ({ ...prev, [serverId]: "online" }));
+      await loadServers(serverId);
+    },
+    [loadServers]
+  );
+
+  const handleConfirmUninstallDocker = (wipeData: boolean) => {
+    if (!selectedServer) return;
+    setUninstallDockerOpen(false);
+    setTerminalSession({
+      mode: "uninstall-docker",
+      serverId: selectedServer.id,
+      wipeData,
+      title: `Uninstall Docker — ${selectedServer.name}`,
+      subtitle: `${selectedServer.username}@${selectedServer.host}:${selectedServer.port}${
+        wipeData ? " • wiping /opt/devopstools" : ""
+      }`,
+    });
+  };
+
+  const handleDockerUninstalled = useCallback(
+    async (serverId: string) => {
+      setContainers([]);
+      setContainersError(null);
+      setApps([]);
+      setDeployedServices([]);
+      setTestResult(null);
+      setHardeningOpen(false);
+      setHardeningAudit(null);
+      setMetricsRefreshTrigger((n) => n + 1);
       await loadServers(serverId);
     },
     [loadServers]
@@ -443,17 +580,69 @@ export default function App() {
     });
   };
 
+  if (authLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-300">
+        <div className="flex items-center gap-2.5 text-sm">
+          <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
+          <span>Loading Sindri...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authStatus) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-950 px-4 text-slate-100">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center shadow-2xl">
+          <h2 className="text-base font-semibold text-slate-100">
+            Unable to reach Sindri API
+          </h2>
+          <p className="mt-2 text-xs text-slate-400">
+            {authError ?? "Check that the backend server is running and try again."}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthLoading(true);
+              void refreshAuthStatus();
+            }}
+            className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authStatus.isAuthenticated) {
+    return (
+      <AuthScreen
+        authStatus={authStatus}
+        pathname={locationState.pathname}
+        search={locationState.search}
+        onNavigate={navigate}
+        onAuthenticated={handleAuthenticated}
+        onRefreshStatus={refreshAuthStatus}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
       <Sidebar
         servers={servers}
         selectedServerId={selectedServerId}
         onlineStatus={onlineStatus}
+        userEmail={authStatus.email ?? ""}
+        loggingOut={loggingOut}
         onSelect={(id) => setSelectedServerId(id)}
         onAddServer={() => {
           setEditingServer(null);
           setModalOpen(true);
         }}
+        onLogout={() => void handleLogout()}
       />
 
       <main className="flex flex-1 flex-col overflow-hidden">
@@ -685,6 +874,18 @@ export default function App() {
           onClose={() => setHardeningOpen(false)}
           onAuditUpdated={(audit) => setHardeningAudit(audit)}
           onMetricsRefresh={() => setMetricsRefreshTrigger((n) => n + 1)}
+          onRequestUninstallDocker={() => {
+            setHardeningOpen(false);
+            setUninstallDockerOpen(true);
+          }}
+        />
+      )}
+
+      {uninstallDockerOpen && selectedServer && (
+        <UninstallDockerModal
+          server={selectedServer}
+          onClose={() => setUninstallDockerOpen(false)}
+          onConfirm={handleConfirmUninstallDocker}
         />
       )}
 
@@ -693,6 +894,7 @@ export default function App() {
           session={terminalSession}
           onClose={() => setTerminalSession(null)}
           onDockerInstalled={handleDockerInstalled}
+          onDockerUninstalled={handleDockerUninstalled}
           onServiceDeployed={handleServiceDeployed}
           onAppDeployed={handleAppDeployed}
         />

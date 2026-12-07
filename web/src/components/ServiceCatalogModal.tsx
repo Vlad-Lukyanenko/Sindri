@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   X,
   ArrowLeft,
@@ -29,6 +29,17 @@ interface ServiceCatalogModalProps {
 }
 
 const ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const LOWER = "abcdefghijklmnopqrstuvwxyz";
+const DIGITS = "0123456789";
+const SAFE_SPECIAL = "!@#%^&*_-";
+const COMPLEX_ALL = UPPER + LOWER + DIGITS + SAFE_SPECIAL;
+
+function randomIndex(max: number): number {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return arr[0] % max;
+}
 
 function generatePassword(length = 16): string {
   const bytes = new Uint8Array(length);
@@ -40,10 +51,36 @@ function generatePassword(length = 16): string {
   return out;
 }
 
+function generateComplexPassword(length = 16): string {
+  const finalLength = Math.max(length, 12);
+  const chars: string[] = [
+    UPPER[randomIndex(UPPER.length)],
+    LOWER[randomIndex(LOWER.length)],
+    DIGITS[randomIndex(DIGITS.length)],
+    SAFE_SPECIAL[randomIndex(SAFE_SPECIAL.length)],
+  ];
+  for (let i = 4; i < finalLength; i++) {
+    chars.push(COMPLEX_ALL[randomIndex(COMPLEX_ALL.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
+function generatePasswordForService(serviceId: string): string {
+  return serviceId === "mssql" ? generateComplexPassword(16) : generatePassword(16);
+}
+
 function ServiceIcon({ serviceId }: { serviceId: string }) {
   switch (serviceId) {
     case "postgres":
       return <Database className="h-5 w-5 text-sky-400" />;
+    case "mysql":
+      return <Database className="h-5 w-5 text-cyan-400" />;
+    case "mssql":
+      return <Database className="h-5 w-5 text-rose-500" />;
     case "rabbitmq":
       return <Radio className="h-5 w-5 text-orange-400" />;
     case "redis":
@@ -59,6 +96,28 @@ function ServiceIcon({ serviceId }: { serviceId: string }) {
   }
 }
 
+function getCardAccentClass(serviceId: string): string {
+  switch (serviceId) {
+    case "mysql":
+      return "hover:border-cyan-500/50";
+    case "mssql":
+      return "hover:border-rose-500/50";
+    default:
+      return "hover:border-indigo-500/50";
+  }
+}
+
+function getIconRingClass(serviceId: string): string {
+  switch (serviceId) {
+    case "mysql":
+      return "bg-cyan-500/10 ring-cyan-500/30 group-hover:ring-cyan-400/50";
+    case "mssql":
+      return "bg-rose-500/10 ring-rose-500/30 group-hover:ring-rose-400/50";
+    default:
+      return "bg-slate-900 ring-slate-800 group-hover:ring-indigo-500/30";
+  }
+}
+
 const INSTANCE_REGEX = /^[a-z0-9-]+$/;
 
 export function ServiceCatalogModal({
@@ -69,10 +128,31 @@ export function ServiceCatalogModal({
   onDeploy,
 }: ServiceCatalogModalProps) {
   const [selectedService, setSelectedService] = useState<CatalogService | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<string>("All");
   const [instanceName, setInstanceName] = useState("");
   const [params, setParams] = useState<Record<string, string>>({});
   const [revealedFields, setRevealedFields] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+
+  const groupedCatalog = useMemo(() => {
+    const sorted = [...catalog].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+    const map = new Map<string, CatalogService[]>();
+    for (const svc of sorted) {
+      const groupName = svc.group || "Other";
+      const list = map.get(groupName);
+      if (list) {
+        list.push(svc);
+      } else {
+        map.set(groupName, [svc]);
+      }
+    }
+    return Array.from(map.entries()).map(([group, services]) => ({ group, services }));
+  }, [catalog]);
+
+  const visibleGroups = useMemo(() => {
+    if (selectedGroup === "All") return groupedCatalog;
+    return groupedCatalog.filter((g) => g.group === selectedGroup);
+  }, [groupedCatalog, selectedGroup]);
 
   const handleSelectService = (svc: CatalogService) => {
     setSelectedService(svc);
@@ -89,7 +169,7 @@ export function ServiceCatalogModal({
     const initialParams: Record<string, string> = {};
     for (const field of svc.fields) {
       if (field.autoGeneratePassword) {
-        initialParams[field.name] = generatePassword(16);
+        initialParams[field.name] = generatePasswordForService(svc.id);
       } else {
         initialParams[field.name] = field.defaultValue;
       }
@@ -127,6 +207,21 @@ export function ServiceCatalogModal({
           return;
         }
       }
+      if (selectedService.id === "mssql" && field.name === "Password" && val) {
+        const hasUpper = /[A-Z]/.test(val);
+        const hasLower = /[a-z]/.test(val);
+        const hasDigit = /[0-9]/.test(val);
+        const hasSpecial = /[^A-Za-z0-9]/.test(val);
+        const hasUnsafe = /['";$\\]/.test(val);
+        if (val.length < 12 || !hasUpper || !hasLower || !hasDigit || !hasSpecial) {
+          setError("SQL Server SA password must be at least 12 characters and include uppercase, lowercase, digits, and a special character.");
+          return;
+        }
+        if (hasUnsafe) {
+          setError("Avoid quotes, semicolons, $, or backslashes in the SA password. Use safe symbols like !@#%^&*_-");
+          return;
+        }
+      }
     }
 
     onDeploy(selectedService, trimmed, params);
@@ -134,81 +229,133 @@ export function ServiceCatalogModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            {selectedService && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedService(null);
-                  setError(null);
-                }}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            )}
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">
-                {selectedService
-                  ? `Configure ${selectedService.name}`
-                  : "1-Click Service Catalog"}
-              </h2>
-              <p className="text-xs text-slate-400">
-                Target VM: <span className="font-mono text-slate-300">{server.name}</span> ({server.host})
-              </p>
+      <div className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+        <div className="border-b border-slate-800 px-5 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              {selectedService && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedService(null);
+                    setError(null);
+                  }}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+              )}
+              <div>
+                <h2 className="text-base font-semibold text-slate-100">
+                  {selectedService
+                    ? `Configure ${selectedService.name}`
+                    : "1-Click Service Catalog"}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Target VM: <span className="font-mono text-slate-300">{server.name}</span> ({server.host})
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!selectedService && groupedCatalog.length > 0 && (
+            <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedGroup("All")}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                  selectedGroup === "All"
+                    ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
+                    : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                }`}
+              >
+                All ({catalog.length})
+              </button>
+              {groupedCatalog.map(({ group, services }) => (
+                <button
+                  key={group}
+                  type="button"
+                  onClick={() => setSelectedGroup(group)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                    selectedGroup === group
+                      ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
+                      : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                  }`}
+                >
+                  {group} ({services.length})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="max-h-[75vh] flex-1 overflow-y-auto p-5">
           {!selectedService ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {catalog.map((svc) => (
-                <button
-                  key={svc.id}
-                  type="button"
-                  onClick={() => handleSelectService(svc)}
-                  className="group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-left transition hover:border-indigo-500/50 hover:bg-slate-800/60 cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 ring-1 ring-slate-800 group-hover:ring-indigo-500/30">
-                          <ServiceIcon serviceId={svc.id} />
-                        </div>
+            <div className="space-y-6">
+              {visibleGroups.map(({ group, services }) => (
+                <section key={group}>
+                  <div className="mb-3 flex items-center gap-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      {group}
+                    </h3>
+                    <div className="h-px flex-1 bg-slate-800/80" />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {services.map((svc) => (
+                      <button
+                        key={svc.id}
+                        type="button"
+                        onClick={() => handleSelectService(svc)}
+                        className={`group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-left transition hover:bg-slate-800/60 cursor-pointer ${getCardAccentClass(svc.id)}`}
+                      >
                         <div>
-                          <div className="text-sm font-semibold text-slate-100">
-                            {svc.name}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                              <div className={`flex h-10 w-10 items-center justify-center rounded-lg ring-1 ${getIconRingClass(svc.id)}`}>
+                                <ServiceIcon serviceId={svc.id} />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm font-semibold text-slate-100">
+                                    {svc.name}
+                                  </span>
+                                  {svc.id === "mssql" && (
+                                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300 ring-1 ring-rose-500/30">
+                                      Min 2 GB RAM
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  {svc.category}
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-400">
-                            {svc.category}
-                          </div>
+
+                          <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                            {svc.description}
+                          </p>
                         </div>
-                      </div>
-                    </div>
 
-                    <p className="mt-3 text-xs leading-relaxed text-slate-400">
-                      {svc.description}
-                    </p>
+                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
+                          <span className="truncate font-mono text-slate-500">{svc.image}</span>
+                          <span className="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-300">
+                            {svc.defaultPorts.map((p) => `:${p}`).join(", ")}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
                   </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-[11px]">
-                    <span className="font-mono text-slate-500">{svc.image}</span>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-300">
-                      {svc.defaultPorts.map((p) => `:${p}`).join(", ")}
-                    </span>
-                  </div>
-                </button>
+                </section>
               ))}
             </div>
           ) : (
@@ -262,7 +409,7 @@ export function ServiceCatalogModal({
                             onClick={() =>
                               setParams((prev) => ({
                                 ...prev,
-                                [field.name]: generatePassword(16),
+                                [field.name]: generatePasswordForService(selectedService.id),
                               }))
                             }
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"

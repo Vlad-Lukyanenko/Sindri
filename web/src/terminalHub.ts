@@ -11,13 +11,13 @@ export interface StreamCallbacks {
   onError: (error: string) => void;
 }
 
-async function startStream(
+function startStream(
   methodName: string,
   args: unknown[],
   callbacks: StreamCallbacks
-): Promise<StreamHandle> {
+): StreamHandle {
   const connection = new signalR.HubConnectionBuilder()
-    .withUrl("/hubs/terminal")
+    .withUrl("/hubs/terminal", { withCredentials: true })
     .configureLogging(signalR.LogLevel.Warning)
     .build();
 
@@ -32,6 +32,7 @@ async function startStream(
     } catch {
       // ignore
     }
+    subscription = null;
     try {
       if (connection.state !== signalR.HubConnectionState.Disconnected) {
         await connection.stop();
@@ -41,31 +42,42 @@ async function startStream(
     }
   };
 
-  try {
-    await connection.start();
-    subscription = connection.stream<TerminalChunk>(methodName, ...args).subscribe({
-      next: (chunk) => {
-        if (!stopped) {
-          callbacks.onChunk(chunk);
+  void (async () => {
+    try {
+      await connection.start();
+      if (stopped) {
+        if (connection.state !== signalR.HubConnectionState.Disconnected) {
+          await connection.stop().catch(() => {});
         }
-      },
-      complete: () => {
-        if (!stopped) {
-          callbacks.onComplete();
-        }
-        void stop();
-      },
-      error: (err) => {
-        if (!stopped) {
-          callbacks.onError(err instanceof Error ? err.message : String(err));
-        }
-        void stop();
-      },
-    });
-  } catch (err) {
-    callbacks.onError(err instanceof Error ? err.message : String(err));
-    await stop();
-  }
+        return;
+      }
+
+      subscription = connection.stream<TerminalChunk>(methodName, ...args).subscribe({
+        next: (chunk) => {
+          if (!stopped) {
+            callbacks.onChunk(chunk);
+          }
+        },
+        complete: () => {
+          if (!stopped) {
+            callbacks.onComplete();
+          }
+          void stop();
+        },
+        error: (err) => {
+          if (!stopped) {
+            callbacks.onError(err instanceof Error ? err.message : String(err));
+          }
+          void stop();
+        },
+      });
+    } catch (err) {
+      if (!stopped) {
+        callbacks.onError(err instanceof Error ? err.message : String(err));
+      }
+      await stop();
+    }
+  })();
 
   return { stop };
 }
@@ -73,6 +85,12 @@ async function startStream(
 export const terminalHub = {
   streamDockerInstall: (serverId: string, callbacks: StreamCallbacks) =>
     startStream("StreamDockerInstall", [serverId], callbacks),
+
+  streamDockerUninstall: (
+    serverId: string,
+    wipeData: boolean,
+    callbacks: StreamCallbacks
+  ) => startStream("StreamDockerUninstall", [serverId, wipeData], callbacks),
 
   streamContainerLogs: (
     serverId: string,
