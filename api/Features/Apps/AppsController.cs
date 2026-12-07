@@ -57,6 +57,8 @@ public class AppsController(
             app.HostPort,
             envVars,
             app.LastDeployStatus,
+            app.CurrentCommitHash,
+            app.PreviousCommitHash,
             app.LastDeployedAt,
             app.CreatedAt));
     }
@@ -200,6 +202,9 @@ public class AppsController(
                     : downResult.StdErr.Trim();
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
             }
+
+            var imageName = AppComposeGenerator.GetAppImageName(app.Name);
+            await ssh.RunCommandAsync(app.Server, $"{prefix}docker rmi -f '{imageName}:previous' 2>/dev/null || true", ct);
 
             var rmCmd = $"{prefix}rm -rf '{appPath}'";
             await ssh.RunCommandAsync(app.Server, rmCmd, ct);

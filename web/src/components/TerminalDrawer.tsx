@@ -109,6 +109,12 @@ export function TerminalDrawer({
               session.appId,
               callbacks
             )
+          : session.mode === "rollback-app"
+          ? await terminalHub.streamRollbackApp(
+              session.serverId,
+              session.appId,
+              callbacks
+            )
           : await terminalHub.streamContainerLogs(
               session.serverId,
               session.containerId,

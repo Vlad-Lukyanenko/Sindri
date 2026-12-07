@@ -5,6 +5,9 @@ import type {
   CreateServerRequest,
   CreateWebAppRequest,
   DeployedService,
+  DeploymentDetail,
+  DeploymentSummary,
+  DockerPruneResult,
   Server,
   ServerMetrics,
   ServerSyncResult,
@@ -73,6 +76,10 @@ export const serversApi = {
     }),
   getMetrics: (id: string) =>
     request<ServerMetrics>(`/api/servers/${id}/metrics`),
+  pruneDocker: (id: string) =>
+    request<DockerPruneResult>(`/api/servers/${id}/docker/prune`, {
+      method: "POST",
+    }),
   sync: (id: string) =>
     request<ServerSyncResult>(`/api/servers/${id}/sync`, {
       method: "POST",
@@ -126,4 +133,16 @@ export const appsApi = {
     request<void>(`/api/servers/${serverId}/apps/${appId}`, {
       method: "DELETE",
     }),
+};
+
+export const deploymentsApi = {
+  listByApp: (appId: string) =>
+    request<DeploymentSummary[]>(`/api/apps/${appId}/deployments`),
+  getById: (id: string) =>
+    request<DeploymentDetail>(`/api/deployments/${id}`),
+  rollback: (appId: string) =>
+    request<{ app: WebApp; deploymentId: string; status: string }>(
+      `/api/apps/${appId}/rollback`,
+      { method: "POST" }
+    ),
 };

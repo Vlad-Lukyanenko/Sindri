@@ -300,6 +300,7 @@ public partial class ServerSyncService(
         if (lower.Contains("redis")) return "redis";
         if (lower.Contains("minio")) return "minio";
         if (lower.Contains("datalust/seq") || lower.Contains("/seq")) return "seq";
+        if (lower.Contains("mongo")) return "mongodb";
         return null;
     }
 
@@ -344,6 +345,12 @@ public partial class ServerSyncService(
 
             case "seq":
                 if (ports.TryGetValue(80, out var seqPort)) p["HostPort"] = seqPort.ToString();
+                break;
+
+            case "mongodb":
+                if (ports.TryGetValue(27017, out var mongoPort)) p["HostPort"] = mongoPort.ToString();
+                if (env.TryGetValue("MONGO_INITDB_ROOT_USERNAME", out var mongoUser)) p["Username"] = mongoUser;
+                p["Password"] = env.TryGetValue("MONGO_INITDB_ROOT_PASSWORD", out var mongoPass) ? mongoPass : "(unknown)";
                 break;
         }
 
@@ -471,7 +478,8 @@ public partial class ServerSyncService(
         {
             "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD",
             "RABBITMQ_DEFAULT_USER", "RABBITMQ_DEFAULT_PASS",
-            "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"
+            "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
+            "MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"
         })
         {
             if (target.ContainsKey(key)) continue;

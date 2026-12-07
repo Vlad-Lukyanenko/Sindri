@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 
 namespace DevOpsTools.Api.Features.Services;
@@ -81,6 +82,20 @@ public static class ServiceCatalog
             [
                 new("HostPort", "HTTP / Ingestion Port", "number", "5341"),
                 new("AdminPassword", "Admin Password", "password", "", Required: false, AutoGeneratePassword: true, Placeholder: "Optional admin password")
+            ]),
+        new(
+            Id: "mongodb",
+            Name: "MongoDB 8",
+            Category: "Document Database",
+            Image: "mongo:8",
+            Description: "Flexible NoSQL document database with persistent storage and authentication.",
+            DefaultInstanceName: "mongo-main",
+            DefaultPorts: [27017],
+            Fields:
+            [
+                new("HostPort", "Host Port", "number", "27017"),
+                new("Username", "Root Username", "text", "admin"),
+                new("Password", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
             ])
     ];
 
@@ -115,6 +130,7 @@ public static class ServiceCatalog
             "redis" => GenerateRedis(serviceId, template, instanceName, serverHost, volumeName, labels, parameters),
             "minio" => GenerateMinio(serviceId, template, instanceName, serverHost, volumeName, labels, parameters),
             "seq" => GenerateSeq(serviceId, template, instanceName, serverHost, volumeName, labels, parameters, seqPasswordHash),
+            "mongodb" => GenerateMongoDb(serviceId, template, instanceName, serverHost, labels, parameters),
             _ => throw new ArgumentException($"Unsupported service type '{serviceType}'.")
         };
     }
@@ -449,6 +465,80 @@ public static class ServiceCatalog
             ]);
 
         return new GeneratedServiceDeployment(yaml, conn, SeqRawAdminPassword: adminPassword);
+    }
+
+    private static GeneratedServiceDeployment GenerateMongoDb(
+        Guid serviceId,
+        CatalogServiceDto template,
+        string instanceName,
+        string host,
+        string labels,
+        Dictionary<string, string> p)
+    {
+        var port = ParsePort(p, "HostPort", 27017);
+        var user = GetRequired(p, "Username", "admin");
+        var pass = p.TryGetValue("Password", out var rawPass) && !string.IsNullOrWhiteSpace(rawPass)
+            ? rawPass.Trim()
+            : GenerateRandomPassword(20);
+
+        var yaml = $"""
+            services:
+              {instanceName}:
+                image: {template.Image}
+                container_name: {instanceName}
+                restart: unless-stopped
+                ports:
+                  - "{port}:27017"
+                environment:
+                  MONGO_INITDB_ROOT_USERNAME: {YamlQuote(user)}
+                  MONGO_INITDB_ROOT_PASSWORD: {YamlQuote(pass)}
+                volumes:
+                  - /opt/devopstools/services/{instanceName}/data:/data/db
+                networks:
+                  - devopstools-net
+                labels:
+            {labels}
+
+            networks:
+              devopstools-net:
+                external: true
+            """;
+
+        var escapedUser = Uri.EscapeDataString(user);
+        var escapedPass = Uri.EscapeDataString(pass);
+
+        var conn = new ServiceConnectionInfoDto(
+            serviceId,
+            template.Id,
+            template.Name,
+            instanceName,
+            ConnectionStrings:
+            [
+                new("MongoDB External URI", $"mongodb://{escapedUser}:{escapedPass}@{host}:{port}/?authSource=admin", IsSecret: true),
+                new("MongoDB Internal URI (Docker Network)", $"mongodb://{escapedUser}:{escapedPass}@{instanceName}:27017/?authSource=admin", IsSecret: true)
+            ],
+            Credentials:
+            [
+                new("Host", host),
+                new("Port", port.ToString()),
+                new("Internal Host", instanceName),
+                new("Root Username", user),
+                new("Root Password", pass, IsSecret: true)
+            ],
+            Urls: []);
+
+        return new GeneratedServiceDeployment(yaml, conn);
+    }
+
+    private static string GenerateRandomPassword(int length)
+    {
+        const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        var result = new char[length];
+        for (var i = 0; i < length; i++)
+        {
+            result[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
+        }
+        return new string(result);
     }
 
     private static string BuildLabelsBlock(string serviceType, string instanceName) =>

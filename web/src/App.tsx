@@ -12,6 +12,7 @@ import { DeployedServicesSection } from "./components/DeployedServicesSection";
 import { ConnectionInfoModal } from "./components/ConnectionInfoModal";
 import { AppsSection } from "./components/AppsSection";
 import { AppModal } from "./components/AppModal";
+import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
 import { WebTerminal } from "./components/WebTerminal";
 import type {
   CatalogService,
@@ -78,6 +79,7 @@ export default function App() {
   const [editingServer, setEditingServer] = useState<Server | null>(null);
   const [appModalOpen, setAppModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<WebApp | null>(null);
+  const [historyApp, setHistoryApp] = useState<WebApp | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
@@ -340,6 +342,17 @@ export default function App() {
     });
   };
 
+  const startAppRollback = (app: WebApp) => {
+    if (!selectedServer) return;
+    setTerminalSession({
+      mode: "rollback-app",
+      serverId: selectedServer.id,
+      appId: app.id,
+      title: `Rollback App — ${app.name}`,
+      subtitle: `${selectedServer.name} • Rollback to ${app.previousCommitHash ?? "previous release"}`,
+    });
+  };
+
   const handleAppDeployed = useCallback(
     async (serverId: string) => {
       await loadApps(serverId);
@@ -434,7 +447,6 @@ export default function App() {
               onTestConnection={handleTestConnection}
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
-              onDeployService={() => setCatalogOpen(true)}
               onRefresh={() => void handleRefreshServer()}
               onEdit={() => {
                 setEditingServer(selectedServer);
@@ -519,41 +531,22 @@ export default function App() {
                     setAppModalOpen(true);
                   }}
                   onDeployApp={startAppDeploy}
+                  onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
+                  onOpenHistory={(app) => setHistoryApp(app)}
                   onDeleteApp={(app) => void handleDeleteApp(app)}
                 />
               )}
 
               {activeTab === "services" && (
-                <>
-                  {deployedServices.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-12 text-center">
-                      <Layers className="mb-3 h-10 w-10 text-slate-600" />
-                      <h3 className="text-base font-medium text-slate-200">
-                        No managed services deployed yet
-                      </h3>
-                      <p className="mt-1 max-w-md text-xs text-slate-400">
-                        Deploy PostgreSQL, RabbitMQ, Redis, MinIO, or Seq in one click with ready-to-copy connection strings.
-                      </p>
-                      {selectedServer.dockerInstalled && (
-                        <button
-                          onClick={() => setCatalogOpen(true)}
-                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Deploy Service
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <DeployedServicesSection
-                      services={deployedServices}
-                      removingId={removingServiceId}
-                      onOpenConnection={(svc) => setConnectionService(svc)}
-                      onRemove={(svc, removeVols) => void handleRemoveService(svc, removeVols)}
-                    />
-                  )}
-                </>
+                <DeployedServicesSection
+                  server={selectedServer}
+                  services={deployedServices}
+                  removingId={removingServiceId}
+                  onDeployService={() => setCatalogOpen(true)}
+                  onOpenConnection={(svc) => setConnectionService(svc)}
+                  onRemove={(svc, removeVols) => void handleRemoveService(svc, removeVols)}
+                />
               )}
 
               {activeTab === "containers" && (
@@ -649,6 +642,13 @@ export default function App() {
           serverId={selectedServer.id}
           service={connectionService}
           onClose={() => setConnectionService(null)}
+        />
+      )}
+
+      {historyApp && (
+        <DeploymentHistoryModal
+          app={historyApp}
+          onClose={() => setHistoryApp(null)}
         />
       )}
 

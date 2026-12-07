@@ -59,6 +59,11 @@ export interface ServerMetrics {
   collectedAt: string;
 }
 
+export interface DockerPruneResult {
+  reclaimedBytes: number;
+  details: string;
+}
+
 export interface ContainerItem {
   id: string;
   names: string;
@@ -132,6 +137,8 @@ export interface WebApp {
   hostPort: number | null;
   hasEnvVars: boolean;
   lastDeployStatus: "Pending" | "Building" | "Running" | "Failed" | string;
+  currentCommitHash: string | null;
+  previousCommitHash: string | null;
   lastDeployedAt: string | null;
   createdAt: string;
 }
@@ -162,6 +169,22 @@ export interface UpdateWebAppRequest {
   domain?: string;
   hostPort?: number | null;
   envVars?: string;
+}
+
+export interface DeploymentSummary {
+  id: string;
+  status: "InProgress" | "Success" | "Failed" | string;
+  commitHash: string | null;
+  commitMessage: string | null;
+  branch: string;
+  startedAt: string;
+  finishedAt: string | null;
+  durationSeconds: number | null;
+}
+
+export interface DeploymentDetail extends DeploymentSummary {
+  webAppId: string;
+  logs: string;
 }
 
 export interface TerminalChunk {
@@ -200,6 +223,13 @@ export type TerminalSession =
     }
   | {
       mode: "deploy-app";
+      serverId: string;
+      appId: string;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      mode: "rollback-app";
       serverId: string;
       appId: string;
       title: string;

@@ -1,7 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Cpu, MemoryStick, HardDrive, Clock, RefreshCw, AlertCircle } from "lucide-react";
+import {
+  Cpu,
+  MemoryStick,
+  HardDrive,
+  Clock,
+  RefreshCw,
+  AlertCircle,
+  Trash2,
+  Loader2,
+  CheckCircle2,
+  XCircle,
+} from "lucide-react";
 import { serversApi } from "../api";
 import type { ServerMetrics } from "../types";
+
+type PruneNotice = {
+  kind: "freed" | "empty" | "error";
+  text: string;
+  detail?: string;
+};
 
 interface ServerMetricsBarProps {
   serverId: string;
@@ -48,8 +65,14 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmPruneOpen, setConfirmPruneOpen] = useState(false);
+  const [pruning, setPruning] = useState(false);
+  const [pruneNotice, setPruneNotice] = useState<PruneNotice | null>(null);
   const activeServerRef = useRef(serverId);
   const inFlightRef = useRef(false);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const pruneBtnRef = useRef<HTMLButtonElement | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
   const fetchMetrics = useCallback(
     async (isManual = false) => {
@@ -76,11 +99,95 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
     [serverId]
   );
 
+  const showPruneNotice = useCallback((notice: PruneNotice) => {
+    setPruneNotice(notice);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setPruneNotice(null);
+      noticeTimerRef.current = null;
+    }, 5000);
+  }, []);
+
+  const handlePruneDocker = useCallback(async () => {
+    const targetServerId = serverId;
+    setConfirmPruneOpen(false);
+    setPruning(true);
+
+    try {
+      const res = await serversApi.pruneDocker(targetServerId);
+      if (activeServerRef.current !== targetServerId) return;
+
+      await fetchMetrics(true);
+      if (activeServerRef.current !== targetServerId) return;
+
+      if (res.reclaimedBytes > 0) {
+        showPruneNotice({
+          kind: "freed",
+          text: `Freed ${formatBytes(res.reclaimedBytes)}`,
+          detail: res.details || undefined,
+        });
+      } else {
+        showPruneNotice({
+          kind: "empty",
+          text: "Nothing to prune",
+          detail: res.details || undefined,
+        });
+      }
+    } catch (err) {
+      if (activeServerRef.current !== targetServerId) return;
+      showPruneNotice({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Docker prune failed",
+      });
+    } finally {
+      if (activeServerRef.current === targetServerId) {
+        setPruning(false);
+      }
+    }
+  }, [serverId, fetchMetrics, showPruneNotice]);
+
+  useEffect(() => {
+    if (!confirmPruneOpen) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        popoverRef.current?.contains(target) ||
+        pruneBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setConfirmPruneOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setConfirmPruneOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [confirmPruneOpen]);
+
   useEffect(() => {
     activeServerRef.current = serverId;
     setMetrics(null);
     setError(null);
     setInitialLoading(true);
+    setConfirmPruneOpen(false);
+    setPruning(false);
+    setPruneNotice(null);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
     inFlightRef.current = false;
 
     void fetchMetrics(false);
@@ -101,6 +208,10 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
     };
   }, [serverId, fetchMetrics]);
 
@@ -205,20 +316,51 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
         </div>
 
         {/* Disk / */}
-        <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
+        <div className="relative rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
           <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <HardDrive className="h-3.5 w-3.5 text-violet-400" />
               Disk /
             </span>
-            <span className="font-mono text-[11px] text-slate-500">
-              {formatBytes(metrics.diskUsedBytes)} / {formatBytes(metrics.diskTotalBytes)}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-[11px] text-slate-500">
+                {formatBytes(metrics.diskUsedBytes)} / {formatBytes(metrics.diskTotalBytes)}
+              </span>
+              <button
+                ref={pruneBtnRef}
+                type="button"
+                onClick={() => setConfirmPruneOpen((open) => !open)}
+                disabled={pruning}
+                title="Prune unused Docker images & build cache"
+                aria-label="Prune unused Docker images & build cache"
+                className="rounded p-0.5 text-slate-400 transition hover:bg-slate-800 hover:text-violet-300 disabled:opacity-50 cursor-pointer"
+              >
+                {pruning ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-violet-400" />
+                ) : (
+                  <Trash2 className="h-3 w-3" />
+                )}
+              </button>
+            </div>
           </div>
-          <div className="mt-1 flex items-baseline justify-between">
+          <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className={`text-lg font-semibold tabular-nums ${getPercentTextColor(metrics.diskPercent)}`}>
               {metrics.diskPercent.toFixed(1)}%
             </span>
+            {pruneNotice && (
+              <span
+                title={pruneNotice.detail ?? pruneNotice.text}
+                className={`truncate rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                  pruneNotice.kind === "freed"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : pruneNotice.kind === "empty"
+                      ? "bg-slate-800 text-slate-400"
+                      : "bg-rose-500/15 text-rose-300"
+                }`}
+              >
+                {pruneNotice.text}
+              </span>
+            )}
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
             <div
@@ -226,6 +368,35 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
               style={{ width: `${Math.min(100, Math.max(0, metrics.diskPercent))}%` }}
             />
           </div>
+
+          {confirmPruneOpen && (
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label="Confirm Docker prune"
+              className="absolute right-0 top-9 z-40 w-72 rounded-xl border border-slate-700/90 bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur-sm"
+            >
+              <p className="text-xs leading-relaxed text-slate-300">
+                Remove dangling Docker images and build cache? Running containers and volumes will not be affected.
+              </p>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmPruneOpen(false)}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handlePruneDocker()}
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+                >
+                  Prune
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Uptime */}
@@ -262,6 +433,29 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
           </div>
         </div>
       </div>
+
+      {pruneNotice && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2 rounded-lg border bg-slate-900/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
+            pruneNotice.kind === "freed"
+              ? "border-emerald-500/40 text-emerald-300"
+              : pruneNotice.kind === "empty"
+                ? "border-slate-700 text-slate-300"
+                : "border-rose-500/40 text-rose-300"
+          }`}
+        >
+          {pruneNotice.kind === "error" ? (
+            <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+          ) : (
+            <CheckCircle2
+              className={`h-4 w-4 shrink-0 ${
+                pruneNotice.kind === "freed" ? "text-emerald-400" : "text-slate-400"
+              }`}
+            />
+          )}
+          <span className="break-words">{pruneNotice.text}</span>
+        </div>
+      )}
     </div>
   );
 }

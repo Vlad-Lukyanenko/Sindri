@@ -56,6 +56,54 @@ namespace DevOpsTools.Api.Migrations
                     b.ToTable("DeployedServices");
                 });
 
+            modelBuilder.Entity("DevOpsTools.Api.Data.DeploymentRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Branch")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CommitHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CommitMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Logs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("InProgress");
+
+                    b.Property<Guid>("WebAppId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WebAppId", "StartedAt");
+
+                    b.ToTable("DeploymentRecords");
+                });
+
             modelBuilder.Entity("DevOpsTools.Api.Data.Server", b =>
                 {
                     b.Property<Guid>("Id")
@@ -127,6 +175,10 @@ namespace DevOpsTools.Api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CurrentCommitHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DockerfilePath")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -167,6 +219,10 @@ namespace DevOpsTools.Api.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PreviousCommitHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RepoUrl")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -192,6 +248,17 @@ namespace DevOpsTools.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Server");
+                });
+
+            modelBuilder.Entity("DevOpsTools.Api.Data.DeploymentRecord", b =>
+                {
+                    b.HasOne("DevOpsTools.Api.Data.WebApp", "WebApp")
+                        .WithMany()
+                        .HasForeignKey("WebAppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WebApp");
                 });
 
             modelBuilder.Entity("DevOpsTools.Api.Data.WebApp", b =>

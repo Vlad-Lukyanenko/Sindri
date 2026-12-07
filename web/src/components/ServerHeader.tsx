@@ -8,7 +8,6 @@ import {
   XCircle,
   Container,
   Cpu,
-  Plus,
   ShieldCheck,
   Loader2,
 } from "lucide-react";
@@ -23,7 +22,6 @@ interface ServerHeaderProps {
   onTestConnection: () => void;
   onInstallDocker: () => void;
   onEnableCaddy: () => void;
-  onDeployService: () => void;
   onRefresh: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -38,7 +36,6 @@ export function ServerHeader({
   onTestConnection,
   onInstallDocker,
   onEnableCaddy,
-  onDeployService,
   onRefresh,
   onEdit,
   onDelete,
@@ -105,15 +102,7 @@ export function ServerHeader({
             </button>
           )}
 
-          {server.dockerInstalled ? (
-            <button
-              onClick={onDeployService}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Deploy Service
-            </button>
-          ) : (
+          {!server.dockerInstalled && (
             <button
               onClick={onInstallDocker}
               className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer"

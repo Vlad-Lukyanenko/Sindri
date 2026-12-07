@@ -66,3 +66,7 @@ public record ServerMetricsDto(
     double DiskPercent,
     long UptimeSeconds,
     DateTimeOffset CollectedAt);
+
+public record DockerPruneResultDto(
+    long ReclaimedBytes,
+    string Details);

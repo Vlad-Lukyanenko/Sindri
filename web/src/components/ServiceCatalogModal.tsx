@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Leaf,
 } from "lucide-react";
 import type { CatalogService, Server } from "../types";
 
@@ -51,6 +52,8 @@ function ServiceIcon({ serviceId }: { serviceId: string }) {
       return <HardDrive className="h-5 w-5 text-amber-400" />;
     case "seq":
       return <ScrollText className="h-5 w-5 text-emerald-400" />;
+    case "mongodb":
+      return <Leaf className="h-5 w-5 text-emerald-400" />;
     default:
       return <Layers className="h-5 w-5 text-indigo-400" />;
   }

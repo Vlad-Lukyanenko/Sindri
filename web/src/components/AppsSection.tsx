@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import {
   Plus,
   Rocket,
+  RotateCcw,
   Terminal,
   Settings,
   Trash2,
@@ -9,6 +11,8 @@ import {
   Clock,
   Loader2,
   Code2,
+  History,
+  X,
 } from "lucide-react";
 import type { Server, WebApp } from "../types";
 
@@ -19,7 +23,9 @@ interface AppsSectionProps {
   onCreateApp: () => void;
   onEditApp: (app: WebApp) => void;
   onDeployApp: (app: WebApp) => void;
+  onRollbackApp: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
+  onOpenHistory: (app: WebApp) => void;
   onDeleteApp: (app: WebApp) => void;
 }
 
@@ -64,9 +70,21 @@ export function AppsSection({
   onCreateApp,
   onEditApp,
   onDeployApp,
+  onRollbackApp,
   onOpenLogs,
+  onOpenHistory,
   onDeleteApp,
 }: AppsSectionProps) {
+  const [rollbackCandidate, setRollbackCandidate] = useState<WebApp | null>(null);
+
+  useEffect(() => {
+    if (!rollbackCandidate) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRollbackCandidate(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [rollbackCandidate]);
   if (!server.dockerInstalled) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-12 text-center">
@@ -190,11 +208,34 @@ export function AppsSection({
                       </button>
 
                       <button
+                        type="button"
+                        disabled={!app.previousCommitHash}
+                        onClick={() => setRollbackCandidate(app)}
+                        title={
+                          app.previousCommitHash
+                            ? `Rollback to ${app.previousCommitHash}`
+                            : "No previous release available"
+                        }
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:text-amber-200 disabled:cursor-not-allowed disabled:text-slate-500 disabled:ring-slate-700/50 disabled:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Rollback
+                      </button>
+
+                      <button
                         onClick={() => onOpenLogs(app)}
                         className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
                       >
                         <Terminal className="h-3.5 w-3.5" />
                         Logs
+                      </button>
+
+                      <button
+                        onClick={() => onOpenHistory(app)}
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        History
                       </button>
 
                       <button
@@ -226,6 +267,70 @@ export function AppsSection({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {rollbackCandidate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRollbackCandidate(null);
+          }}
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+                  <RotateCcw className="h-4 w-4" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Rollback {rollbackCandidate.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRollbackCandidate(null)}
+                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-4 space-y-2">
+              <p className="text-sm text-slate-200">
+                Roll back to previous release (
+                <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-amber-300">
+                  {rollbackCandidate.previousCommitHash}
+                </code>
+                ) without rebuilding?
+              </p>
+              <p className="text-xs text-slate-400">
+                This restores the cached previous Docker image and restarts the container immediately using the current environment settings.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-800 bg-slate-900/60 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setRollbackCandidate(null)}
+                className="rounded-lg bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = rollbackCandidate;
+                  setRollbackCandidate(null);
+                  onRollbackApp(target);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-amber-500 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Rollback
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

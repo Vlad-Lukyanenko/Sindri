@@ -40,6 +40,12 @@ public class WebApp
     [MaxLength(32)]
     public string LastDeployStatus { get; set; } = "Pending";
 
+    [MaxLength(64)]
+    public string? CurrentCommitHash { get; set; }
+
+    [MaxLength(64)]
+    public string? PreviousCommitHash { get; set; }
+
     public DateTime? LastDeployedAt { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

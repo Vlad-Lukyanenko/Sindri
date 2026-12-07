@@ -342,6 +342,113 @@ public class ServersController(
         }
     }
 
+    [HttpPost("{id:guid}/docker/prune")]
+    public async Task<ActionResult<DockerPruneResultDto>> PruneDocker(Guid id, CancellationToken ct)
+    {
+        var server = await db.Servers.FindAsync([id], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        const string pruneScript = """
+            export LC_ALL=C
+            if docker ps -q >/dev/null 2>&1; then
+              DOCKER="docker"
+            elif sudo -n docker ps -q >/dev/null 2>&1; then
+              DOCKER="sudo -n docker"
+            else
+              echo "Docker is not available or permission denied (tried 'docker' and 'sudo -n docker')." >&2
+              exit 1
+            fi
+
+            FREE_BEFORE=$(df -P -B1 / | tail -1 | awk '{print $(NF-2)}')
+            echo "===FREE_BEFORE==="
+            echo "$FREE_BEFORE"
+
+            echo "===DETAILS_START==="
+            echo "$ $DOCKER image prune -f"
+            $DOCKER image prune -f 2>&1
+            IMG_EXIT=$?
+            if [ "$IMG_EXIT" -ne 0 ]; then
+              exit "$IMG_EXIT"
+            fi
+
+            echo ""
+            echo "$ $DOCKER builder prune -f"
+            $DOCKER builder prune -f 2>&1
+            BLD_EXIT=$?
+            if [ "$BLD_EXIT" -ne 0 ]; then
+              exit "$BLD_EXIT"
+            fi
+            echo "===DETAILS_END==="
+
+            FREE_AFTER=$(df -P -B1 / | tail -1 | awk '{print $(NF-2)}')
+            echo "===FREE_AFTER==="
+            echo "$FREE_AFTER"
+            """;
+
+        try
+        {
+            var result = await ssh.RunCommandAsync(server, pruneScript, ct);
+            if (result.ExitCode != 0)
+            {
+                var err = !string.IsNullOrWhiteSpace(result.StdErr)
+                    ? result.StdErr.Trim()
+                    : !string.IsNullOrWhiteSpace(result.StdOut)
+                        ? ExtractSection(result.StdOut, "===DETAILS_START===", "===DETAILS_END===") ?? result.StdOut.Trim()
+                        : $"Docker prune failed (exit {result.ExitCode}).";
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            var freeBefore = ParseMarkerLong(result.StdOut, "===FREE_BEFORE===");
+            var freeAfter = ParseMarkerLong(result.StdOut, "===FREE_AFTER===");
+            var reclaimedBytes = Math.Max(0, freeAfter - freeBefore);
+            var details = ExtractSection(result.StdOut, "===DETAILS_START===", "===DETAILS_END===") ?? string.Empty;
+
+            return Ok(new DockerPruneResultDto(reclaimedBytes, details));
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private static long ParseMarkerLong(string output, string marker)
+    {
+        using var reader = new StringReader(output);
+        string? line;
+        while ((line = reader.ReadLine()) is not null)
+        {
+            if (line.Trim() == marker)
+            {
+                var valueLine = reader.ReadLine()?.Trim();
+                if (long.TryParse(valueLine, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+                {
+                    return value;
+                }
+
+                break;
+            }
+        }
+
+        return 0;
+    }
+
+    private static string? ExtractSection(string output, string startMarker, string endMarker)
+    {
+        var startIdx = output.IndexOf(startMarker, StringComparison.Ordinal);
+        if (startIdx < 0)
+        {
+            return null;
+        }
+
+        startIdx += startMarker.Length;
+        var endIdx = output.IndexOf(endMarker, startIdx, StringComparison.Ordinal);
+        var slice = endIdx >= 0 ? output[startIdx..endIdx] : output[startIdx..];
+        return slice.Trim();
+    }
+
     private static double ParseDouble(Dictionary<string, string> dict, string key) =>
         dict.TryGetValue(key, out var raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
             ? v

@@ -7,6 +7,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Server> Servers => Set<Server>();
     public DbSet<DeployedService> DeployedServices => Set<DeployedService>();
     public DbSet<WebApp> WebApps => Set<WebApp>();
+    public DbSet<DeploymentRecord> DeploymentRecords => Set<DeploymentRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -51,6 +52,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(a => a.InternalPort).HasDefaultValue(8080);
             entity.Property(a => a.Domain).HasMaxLength(255);
             entity.Property(a => a.LastDeployStatus).IsRequired().HasMaxLength(32).HasDefaultValue("Pending");
+            entity.Property(a => a.CurrentCommitHash).HasMaxLength(64);
+            entity.Property(a => a.PreviousCommitHash).HasMaxLength(64);
             entity.Property(a => a.CreatedAt).IsRequired();
 
             entity.HasIndex(a => new { a.ServerId, a.Name }).IsUnique();
@@ -58,6 +61,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasOne(a => a.Server)
                 .WithMany()
                 .HasForeignKey(a => a.ServerId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeploymentRecord>(entity =>
+        {
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.Status).IsRequired().HasMaxLength(32).HasDefaultValue("InProgress");
+            entity.Property(d => d.CommitHash).HasMaxLength(64);
+            entity.Property(d => d.CommitMessage).HasMaxLength(500);
+            entity.Property(d => d.Branch).IsRequired().HasMaxLength(120);
+            entity.Property(d => d.Logs).IsRequired().HasDefaultValue(string.Empty);
+            entity.Property(d => d.StartedAt).IsRequired();
+
+            entity.HasIndex(d => new { d.WebAppId, d.StartedAt });
+
+            entity.HasOne(d => d.WebApp)
+                .WithMany()
+                .HasForeignKey(d => d.WebAppId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

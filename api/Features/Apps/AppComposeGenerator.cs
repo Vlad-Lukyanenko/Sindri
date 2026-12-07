@@ -9,6 +9,8 @@ public static class AppComposeGenerator
     public const string CaddyContainerName = "devopstools-caddy";
     public const string CaddyInstallPath = "/opt/devopstools/system/caddy";
 
+    public static string GetAppImageName(string appName) => $"sindri-app-{appName}";
+
     public static string BuildEnsureNetworkCommand(string dockerPrefix) =>
         $"{dockerPrefix}docker network inspect {SharedNetworkName} >/dev/null 2>&1 || {dockerPrefix}docker network create {SharedNetworkName}";
 
@@ -44,6 +46,7 @@ public static class AppComposeGenerator
         var sb = new StringBuilder();
         sb.AppendLine("services:");
         sb.AppendLine($"  {app.Name}:");
+        sb.AppendLine($"    image: {GetAppImageName(app.Name)}:latest");
         sb.AppendLine("    build:");
         sb.AppendLine("      context: .");
         sb.AppendLine($"      dockerfile: {YamlQuote(app.DockerfilePath)}");

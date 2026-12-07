@@ -17,6 +17,8 @@ public record WebAppSummaryDto(
     int? HostPort,
     bool HasEnvVars,
     string LastDeployStatus,
+    string? CurrentCommitHash,
+    string? PreviousCommitHash,
     DateTime? LastDeployedAt,
     DateTime CreatedAt)
 {
@@ -33,6 +35,8 @@ public record WebAppSummaryDto(
         app.HostPort,
         !string.IsNullOrEmpty(app.EncryptedEnvVars),
         app.LastDeployStatus,
+        app.CurrentCommitHash,
+        app.PreviousCommitHash,
         app.LastDeployedAt,
         app.CreatedAt);
 }
@@ -50,6 +54,8 @@ public record WebAppDetailDto(
     int? HostPort,
     string EnvVars,
     string LastDeployStatus,
+    string? CurrentCommitHash,
+    string? PreviousCommitHash,
     DateTime? LastDeployedAt,
     DateTime CreatedAt);
 
@@ -117,3 +123,25 @@ public static partial class WebAppValidators
     public static bool IsValidDomain(string? domain) =>
         string.IsNullOrWhiteSpace(domain) || DomainRegex().IsMatch(domain.Trim());
 }
+
+public record DeploymentSummaryDto(
+    Guid Id,
+    string Status,
+    string? CommitHash,
+    string? CommitMessage,
+    string Branch,
+    DateTime StartedAt,
+    DateTime? FinishedAt,
+    int? DurationSeconds);
+
+public record DeploymentDetailDto(
+    Guid Id,
+    Guid WebAppId,
+    string Status,
+    string? CommitHash,
+    string? CommitMessage,
+    string Branch,
+    DateTime StartedAt,
+    DateTime? FinishedAt,
+    int? DurationSeconds,
+    string Logs);
