@@ -1,0 +1,207 @@
+export interface Server {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  hasPassphrase: boolean;
+  dockerInstalled: boolean;
+  caddyEnabled: boolean;
+  osInfo: string | null;
+  createdAt: string;
+}
+
+export interface CreateServerRequest {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  privateKey: string;
+  passphrase?: string;
+}
+
+export interface UpdateServerRequest {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  privateKey?: string;
+  passphrase?: string;
+  clearPassphrase?: boolean;
+}
+
+export interface TestConnectionResponse {
+  success: boolean;
+  message: string;
+  osInfo: string | null;
+  dockerInstalled: boolean;
+  caddyEnabled: boolean;
+  importedServicesCount?: number;
+  importedAppsCount?: number;
+}
+
+export interface ServerSyncResult {
+  importedServicesCount: number;
+  importedAppsCount: number;
+}
+
+export interface ServerMetrics {
+  cpuPercent: number;
+  cpuCores: number;
+  loadAverage: string;
+  ramUsedBytes: number;
+  ramTotalBytes: number;
+  ramPercent: number;
+  diskUsedBytes: number;
+  diskTotalBytes: number;
+  diskPercent: number;
+  uptimeSeconds: number;
+  collectedAt: string;
+}
+
+export interface ContainerItem {
+  id: string;
+  names: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+  createdAt: string;
+}
+
+export type ContainerAction = "start" | "stop" | "restart" | "remove";
+
+export interface CatalogField {
+  name: string;
+  label: string;
+  type: "text" | "number" | "password";
+  defaultValue: string;
+  required: boolean;
+  autoGeneratePassword: boolean;
+  placeholder?: string | null;
+}
+
+export interface CatalogService {
+  id: string;
+  name: string;
+  category: string;
+  image: string;
+  description: string;
+  defaultInstanceName: string;
+  defaultPorts: number[];
+  fields: CatalogField[];
+}
+
+export interface DeployedService {
+  id: string;
+  serverId: string;
+  serviceType: string;
+  serviceName: string;
+  instanceName: string;
+  installPath: string;
+  createdAt: string;
+}
+
+export interface ConnectionEntry {
+  label: string;
+  value: string;
+  isSecret: boolean;
+  isUrl: boolean;
+}
+
+export interface ServiceConnectionInfo {
+  serviceId: string;
+  serviceType: string;
+  serviceName: string;
+  instanceName: string;
+  connectionStrings: ConnectionEntry[];
+  credentials: ConnectionEntry[];
+  urls: ConnectionEntry[];
+}
+
+export interface WebApp {
+  id: string;
+  serverId: string;
+  name: string;
+  repoUrl: string;
+  branch: string;
+  hasGitToken: boolean;
+  dockerfilePath: string;
+  internalPort: number;
+  domain: string | null;
+  hostPort: number | null;
+  hasEnvVars: boolean;
+  lastDeployStatus: "Pending" | "Building" | "Running" | "Failed" | string;
+  lastDeployedAt: string | null;
+  createdAt: string;
+}
+
+export interface WebAppDetail extends Omit<WebApp, "hasEnvVars"> {
+  envVars: string;
+}
+
+export interface CreateWebAppRequest {
+  name: string;
+  repoUrl: string;
+  branch?: string;
+  gitToken?: string;
+  dockerfilePath?: string;
+  internalPort: number;
+  domain?: string;
+  hostPort?: number | null;
+  envVars?: string;
+}
+
+export interface UpdateWebAppRequest {
+  repoUrl: string;
+  branch?: string;
+  gitToken?: string;
+  clearGitToken?: boolean;
+  dockerfilePath?: string;
+  internalPort: number;
+  domain?: string;
+  hostPort?: number | null;
+  envVars?: string;
+}
+
+export interface TerminalChunk {
+  stream: "stdout" | "stderr" | "system";
+  text: string;
+  timestamp: string;
+  isCompleted?: boolean;
+  exitCode?: number | null;
+  dockerInstalled?: boolean | null;
+  serviceDeployed?: boolean | null;
+  appDeployed?: boolean | null;
+}
+
+export type TerminalSession =
+  | {
+      mode: "install-docker";
+      serverId: string;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      mode: "container-logs";
+      serverId: string;
+      containerId: string;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      mode: "deploy-service";
+      serverId: string;
+      serviceType: string;
+      instanceName: string;
+      parameters: Record<string, string>;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      mode: "deploy-app";
+      serverId: string;
+      appId: string;
+      title: string;
+      subtitle: string;
+    };

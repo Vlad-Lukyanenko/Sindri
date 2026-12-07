@@ -1,0 +1,46 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace DevOpsTools.Api.Data;
+
+public class WebApp
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ServerId { get; set; }
+    public Server Server { get; set; } = null!;
+
+    [Required]
+    [MaxLength(64)]
+    public string Name { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(500)]
+    public string RepoUrl { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(120)]
+    public string Branch { get; set; } = "main";
+
+    public string? EncryptedGitToken { get; set; }
+
+    [Required]
+    [MaxLength(255)]
+    public string DockerfilePath { get; set; } = "Dockerfile";
+
+    public int InternalPort { get; set; } = 8080;
+
+    [MaxLength(255)]
+    public string? Domain { get; set; }
+
+    public int? HostPort { get; set; }
+
+    public string? EncryptedEnvVars { get; set; }
+
+    [Required]
+    [MaxLength(32)]
+    public string LastDeployStatus { get; set; } = "Pending";
+
+    public DateTime? LastDeployedAt { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

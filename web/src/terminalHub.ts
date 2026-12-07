@@ -1,0 +1,102 @@
+import * as signalR from "@microsoft/signalr";
+import type { TerminalChunk } from "./types";
+
+export interface StreamHandle {
+  stop: () => Promise<void>;
+}
+
+export interface StreamCallbacks {
+  onChunk: (chunk: TerminalChunk) => void;
+  onComplete: () => void;
+  onError: (error: string) => void;
+}
+
+async function startStream(
+  methodName: string,
+  args: unknown[],
+  callbacks: StreamCallbacks
+): Promise<StreamHandle> {
+  const connection = new signalR.HubConnectionBuilder()
+    .withUrl("/hubs/terminal")
+    .configureLogging(signalR.LogLevel.Warning)
+    .build();
+
+  let subscription: signalR.ISubscription<TerminalChunk> | null = null;
+  let stopped = false;
+
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      subscription?.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      if (connection.state !== signalR.HubConnectionState.Disconnected) {
+        await connection.stop();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  try {
+    await connection.start();
+    subscription = connection.stream<TerminalChunk>(methodName, ...args).subscribe({
+      next: (chunk) => {
+        if (!stopped) {
+          callbacks.onChunk(chunk);
+        }
+      },
+      complete: () => {
+        if (!stopped) {
+          callbacks.onComplete();
+        }
+        void stop();
+      },
+      error: (err) => {
+        if (!stopped) {
+          callbacks.onError(err instanceof Error ? err.message : String(err));
+        }
+        void stop();
+      },
+    });
+  } catch (err) {
+    callbacks.onError(err instanceof Error ? err.message : String(err));
+    await stop();
+  }
+
+  return { stop };
+}
+
+export const terminalHub = {
+  streamDockerInstall: (serverId: string, callbacks: StreamCallbacks) =>
+    startStream("StreamDockerInstall", [serverId], callbacks),
+
+  streamContainerLogs: (
+    serverId: string,
+    containerId: string,
+    tail: number,
+    callbacks: StreamCallbacks
+  ) => startStream("StreamContainerLogs", [serverId, containerId, tail], callbacks),
+
+  streamDeployService: (
+    serverId: string,
+    serviceType: string,
+    instanceName: string,
+    parameters: Record<string, string>,
+    callbacks: StreamCallbacks
+  ) =>
+    startStream(
+      "StreamDeployService",
+      [serverId, serviceType, instanceName, parameters],
+      callbacks
+    ),
+
+  streamDeployApp: (
+    serverId: string,
+    appId: string,
+    callbacks: StreamCallbacks
+  ) => startStream("StreamDeployApp", [serverId, appId], callbacks),
+};

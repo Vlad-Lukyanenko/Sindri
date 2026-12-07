@@ -1,0 +1,673 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Server as ServerIcon, Plus, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2 } from "lucide-react";
+import { appsApi, catalogApi, containersApi, serversApi, servicesApi } from "./api";
+import { Sidebar } from "./components/Sidebar";
+import { ServerHeader } from "./components/ServerHeader";
+import { ServerMetricsBar } from "./components/ServerMetricsBar";
+import { ServerModal } from "./components/ServerModal";
+import { ContainersTable } from "./components/ContainersTable";
+import { TerminalDrawer } from "./components/TerminalDrawer";
+import { ServiceCatalogModal } from "./components/ServiceCatalogModal";
+import { DeployedServicesSection } from "./components/DeployedServicesSection";
+import { ConnectionInfoModal } from "./components/ConnectionInfoModal";
+import { AppsSection } from "./components/AppsSection";
+import { AppModal } from "./components/AppModal";
+import { WebTerminal } from "./components/WebTerminal";
+import type {
+  CatalogService,
+  ContainerAction,
+  ContainerItem,
+  CreateServerRequest,
+  DeployedService,
+  Server,
+  TerminalSession,
+  TestConnectionResponse,
+  UpdateServerRequest,
+  WebApp,
+} from "./types";
+
+type DashboardTab = "apps" | "services" | "containers" | "terminal";
+
+export default function App() {
+  const [servers, setServers] = useState<Server[]>([]);
+  const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<DashboardTab>("apps");
+  const [onlineStatus, setOnlineStatus] = useState<
+    Record<string, "online" | "offline" | "unknown">
+  >({});
+
+  const [catalog, setCatalog] = useState<CatalogService[]>([]);
+  const [apps, setApps] = useState<WebApp[]>([]);
+  const [deletingAppId, setDeletingAppId] = useState<string | null>(null);
+  const [deployedServices, setDeployedServices] = useState<DeployedService[]>([]);
+  const [removingServiceId, setRemovingServiceId] = useState<string | null>(null);
+
+  const [containers, setContainers] = useState<ContainerItem[]>([]);
+  const [loadingContainers, setLoadingContainers] = useState(false);
+  const [containersError, setContainersError] = useState<string | null>(null);
+  const [busyContainerId, setBusyContainerId] = useState<string | null>(null);
+
+  const [testing, setTesting] = useState(false);
+  const [enablingCaddy, setEnablingCaddy] = useState(false);
+  const [refreshingServer, setRefreshingServer] = useState(false);
+  const [testResult, setTestResult] = useState<TestConnectionResponse | null>(null);
+  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showSyncToast = useCallback((servicesCount: number, appsCount: number) => {
+    if (servicesCount <= 0 && appsCount <= 0) return;
+
+    const parts: string[] = [];
+    if (servicesCount > 0) {
+      parts.push(`${servicesCount} ${servicesCount === 1 ? "service" : "services"}`);
+    }
+    if (appsCount > 0) {
+      parts.push(`${appsCount} ${appsCount === 1 ? "app" : "apps"}`);
+    }
+
+    setSyncToast(`Synced ${parts.join(" and ")} from VM`);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSyncToast(null);
+    }, 5000);
+  }, []);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingServer, setEditingServer] = useState<Server | null>(null);
+  const [appModalOpen, setAppModalOpen] = useState(false);
+  const [editingApp, setEditingApp] = useState<WebApp | null>(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
+  const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
+
+  const selectedServer = servers.find((s) => s.id === selectedServerId) ?? null;
+
+  const loadServers = useCallback(async (preferredId?: string) => {
+    const list = await serversApi.list();
+    setServers(list);
+    setSelectedServerId((current) => {
+      if (preferredId && list.some((s) => s.id === preferredId)) {
+        return preferredId;
+      }
+      if (current && list.some((s) => s.id === current)) {
+        return current;
+      }
+      return list[0]?.id ?? null;
+    });
+  }, []);
+
+  const loadApps = useCallback(async (serverId: string) => {
+    try {
+      const list = await appsApi.list(serverId);
+      setApps(list);
+    } catch {
+      setApps([]);
+    }
+  }, []);
+
+  const loadServices = useCallback(async (serverId: string) => {
+    try {
+      const list = await servicesApi.list(serverId);
+      setDeployedServices(list);
+    } catch {
+      setDeployedServices([]);
+    }
+  }, []);
+
+  const loadContainers = useCallback(async (server: Server) => {
+    if (!server.dockerInstalled) {
+      setContainers([]);
+      setContainersError(null);
+      return;
+    }
+
+    setLoadingContainers(true);
+    setContainersError(null);
+    try {
+      const list = await containersApi.list(server.id);
+      setContainers(list);
+      setOnlineStatus((prev) => ({ ...prev, [server.id]: "online" }));
+    } catch (err) {
+      setContainersError(err instanceof Error ? err.message : "Failed to list containers.");
+      setOnlineStatus((prev) => ({ ...prev, [server.id]: "offline" }));
+    } finally {
+      setLoadingContainers(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadServers();
+    catalogApi.list().then(setCatalog).catch(() => {});
+  }, [loadServers]);
+
+  useEffect(() => {
+    setTestResult(null);
+    setContainers([]);
+    setContainersError(null);
+    setDeployedServices([]);
+    setApps([]);
+    if (selectedServer) {
+      void loadApps(selectedServer.id);
+      void loadServices(selectedServer.id);
+      if (selectedServer.dockerInstalled) {
+        void loadContainers(selectedServer);
+      }
+    }
+  }, [selectedServer?.id, selectedServer?.dockerInstalled, loadApps, loadServices, loadContainers]);
+
+  const handleSaveServer = async (
+    payload: CreateServerRequest | UpdateServerRequest,
+    existingId?: string
+  ) => {
+    if (existingId) {
+      await serversApi.update(existingId, payload as UpdateServerRequest);
+      await loadServers(existingId);
+    } else {
+      const created = await serversApi.create(payload as CreateServerRequest);
+      await loadServers(created.id);
+    }
+  };
+
+  const handleDeleteServer = async () => {
+    if (!selectedServer) return;
+    if (!window.confirm(`Delete server "${selectedServer.name}"?`)) return;
+    await serversApi.delete(selectedServer.id);
+    await loadServers();
+  };
+
+  const handleTestConnection = async () => {
+    if (!selectedServer) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await serversApi.testConnection(selectedServer.id);
+      setTestResult(res);
+      setOnlineStatus((prev) => ({
+        ...prev,
+        [selectedServer.id]: res.success ? "online" : "offline",
+      }));
+      await loadServers(selectedServer.id);
+      if (res.success) {
+        showSyncToast(res.importedServicesCount ?? 0, res.importedAppsCount ?? 0);
+        await Promise.all([
+          loadApps(selectedServer.id),
+          loadServices(selectedServer.id),
+          res.dockerInstalled
+            ? loadContainers({ ...selectedServer, dockerInstalled: true })
+            : Promise.resolve(),
+        ]);
+      }
+    } catch (err) {
+      setTestResult({
+        success: false,
+        message: err instanceof Error ? err.message : "Connection test failed.",
+        osInfo: selectedServer.osInfo,
+        dockerInstalled: selectedServer.dockerInstalled,
+        caddyEnabled: selectedServer.caddyEnabled,
+      });
+      setOnlineStatus((prev) => ({ ...prev, [selectedServer.id]: "offline" }));
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleRefreshServer = async () => {
+    if (!selectedServer) return;
+    setRefreshingServer(true);
+    try {
+      try {
+        const syncRes = await serversApi.sync(selectedServer.id);
+        showSyncToast(syncRes.importedServicesCount, syncRes.importedAppsCount);
+      } catch {
+        // Ignore sync errors so container refresh still reports connectivity status
+      }
+      await Promise.all([
+        loadApps(selectedServer.id),
+        loadServices(selectedServer.id),
+        loadContainers(selectedServer),
+      ]);
+    } finally {
+      setRefreshingServer(false);
+    }
+  };
+
+  const handleEnableCaddy = async () => {
+    if (!selectedServer) return;
+    setEnablingCaddy(true);
+    setTestResult(null);
+    try {
+      const updated = await serversApi.enableCaddy(selectedServer.id);
+      await loadServers(updated.id);
+      await loadContainers(updated);
+      setTestResult({
+        success: true,
+        message: "Caddy Auto-HTTPS proxy is active on ports 80/443.",
+        osInfo: updated.osInfo,
+        dockerInstalled: updated.dockerInstalled,
+        caddyEnabled: updated.caddyEnabled,
+      });
+    } catch (err) {
+      setTestResult({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to enable Caddy Auto-HTTPS.",
+        osInfo: selectedServer.osInfo,
+        dockerInstalled: selectedServer.dockerInstalled,
+        caddyEnabled: selectedServer.caddyEnabled,
+      });
+    } finally {
+      setEnablingCaddy(false);
+    }
+  };
+
+  const handleInstallDocker = () => {
+    if (!selectedServer) return;
+    setTerminalSession({
+      mode: "install-docker",
+      serverId: selectedServer.id,
+      title: `Install Docker — ${selectedServer.name}`,
+      subtitle: `${selectedServer.username}@${selectedServer.host}:${selectedServer.port}`,
+    });
+  };
+
+  const handleDockerInstalled = useCallback(
+    async (serverId: string) => {
+      setOnlineStatus((prev) => ({ ...prev, [serverId]: "online" }));
+      await loadServers(serverId);
+    },
+    [loadServers]
+  );
+
+  const handleDeployService = (
+    service: CatalogService,
+    instanceName: string,
+    parameters: Record<string, string>
+  ) => {
+    if (!selectedServer) return;
+    setCatalogOpen(false);
+    setActiveTab("services");
+    setTerminalSession({
+      mode: "deploy-service",
+      serverId: selectedServer.id,
+      serviceType: service.id,
+      instanceName,
+      parameters,
+      title: `Deploy ${service.name} — ${instanceName}`,
+      subtitle: `${selectedServer.name} • /opt/devopstools/services/${instanceName}`,
+    });
+  };
+
+  const handleServiceDeployed = useCallback(
+    async (serverId: string) => {
+      await loadServices(serverId);
+      const srv = servers.find((s) => s.id === serverId);
+      if (srv) {
+        await loadContainers(srv);
+      }
+    },
+    [loadServices, loadContainers, servers]
+  );
+
+  const handleRemoveService = async (
+    service: DeployedService,
+    removeVolumes: boolean
+  ) => {
+    if (!selectedServer) return;
+    setRemovingServiceId(service.id);
+    setContainersError(null);
+    try {
+      await servicesApi.remove(selectedServer.id, service.id, removeVolumes);
+      await loadServices(selectedServer.id);
+      await loadContainers(selectedServer);
+    } catch (err) {
+      setContainersError(
+        err instanceof Error ? err.message : `Failed to remove service "${service.instanceName}".`
+      );
+    } finally {
+      setRemovingServiceId(null);
+    }
+  };
+
+  const startAppDeploy = (app: WebApp) => {
+    if (!selectedServer) return;
+    setTerminalSession({
+      mode: "deploy-app",
+      serverId: selectedServer.id,
+      appId: app.id,
+      title: `Deploy App — ${app.name}`,
+      subtitle: `${selectedServer.name} • ${app.repoUrl} (${app.branch})`,
+    });
+  };
+
+  const handleAppDeployed = useCallback(
+    async (serverId: string) => {
+      await loadApps(serverId);
+      const srv = servers.find((s) => s.id === serverId);
+      if (srv) {
+        await loadContainers(srv);
+      }
+    },
+    [loadApps, loadContainers, servers]
+  );
+
+  const handleDeleteApp = async (app: WebApp) => {
+    if (!selectedServer) return;
+    setDeletingAppId(app.id);
+    setContainersError(null);
+    try {
+      await appsApi.delete(selectedServer.id, app.id);
+      await loadApps(selectedServer.id);
+      await loadContainers(selectedServer);
+    } catch (err) {
+      setContainersError(
+        err instanceof Error ? err.message : `Failed to delete app "${app.name}".`
+      );
+    } finally {
+      setDeletingAppId(null);
+    }
+  };
+
+  const handleContainerAction = async (
+    containerId: string,
+    action: ContainerAction
+  ) => {
+    if (!selectedServer) return;
+    setBusyContainerId(containerId);
+    setContainersError(null);
+    try {
+      await containersApi.action(selectedServer.id, containerId, action);
+      await loadContainers(selectedServer);
+    } catch (err) {
+      setContainersError(
+        err instanceof Error ? err.message : `Failed to ${action} container.`
+      );
+    } finally {
+      setBusyContainerId(null);
+    }
+  };
+
+  const handleOpenLogs = (container: ContainerItem) => {
+    if (!selectedServer) return;
+    setTerminalSession({
+      mode: "container-logs",
+      serverId: selectedServer.id,
+      containerId: container.id,
+      title: `Logs — ${container.names}`,
+      subtitle: `${selectedServer.name} • ${container.id.slice(0, 12)} (${container.image})`,
+    });
+  };
+
+  const handleOpenAppLogs = (app: WebApp) => {
+    if (!selectedServer) return;
+    setTerminalSession({
+      mode: "container-logs",
+      serverId: selectedServer.id,
+      containerId: app.name,
+      title: `Logs — ${app.name}`,
+      subtitle: `${selectedServer.name} • container ${app.name}`,
+    });
+  };
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
+      <Sidebar
+        servers={servers}
+        selectedServerId={selectedServerId}
+        onlineStatus={onlineStatus}
+        onSelect={(id) => setSelectedServerId(id)}
+        onAddServer={() => {
+          setEditingServer(null);
+          setModalOpen(true);
+        }}
+      />
+
+      <main className="flex flex-1 flex-col overflow-hidden">
+        {selectedServer ? (
+          <>
+            <ServerHeader
+              server={selectedServer}
+              testing={testing}
+              enablingCaddy={enablingCaddy}
+              refreshing={loadingContainers || refreshingServer}
+              testResult={testResult}
+              onTestConnection={handleTestConnection}
+              onInstallDocker={handleInstallDocker}
+              onEnableCaddy={() => void handleEnableCaddy()}
+              onDeployService={() => setCatalogOpen(true)}
+              onRefresh={() => void handleRefreshServer()}
+              onEdit={() => {
+                setEditingServer(selectedServer);
+                setModalOpen(true);
+              }}
+              onDelete={() => void handleDeleteServer()}
+            />
+
+            <ServerMetricsBar serverId={selectedServer.id} />
+
+            <div className="flex items-center gap-1 border-b border-slate-800 bg-slate-900/30 px-6">
+              <button
+                onClick={() => setActiveTab("apps")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                  activeTab === "apps"
+                    ? "border-indigo-500 text-indigo-400"
+                    : "border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                Applications
+                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  {apps.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("services")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                  activeTab === "services"
+                    ? "border-indigo-500 text-indigo-400"
+                    : "border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                Services
+                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  {deployedServices.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("containers")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                  activeTab === "containers"
+                    ? "border-indigo-500 text-indigo-400"
+                    : "border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Box className="h-3.5 w-3.5" />
+                Containers
+                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  {containers.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("terminal")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                  activeTab === "terminal"
+                    ? "border-indigo-500 text-indigo-400"
+                    : "border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <TerminalIcon className="h-3.5 w-3.5" />
+                Terminal
+              </button>
+            </div>
+
+            <div className={`flex-1 ${activeTab === "terminal" ? "flex flex-col overflow-hidden p-4" : "overflow-y-auto p-6"}`}>
+              {activeTab === "apps" && (
+                <AppsSection
+                  server={selectedServer}
+                  apps={apps}
+                  deletingId={deletingAppId}
+                  onCreateApp={() => {
+                    setEditingApp(null);
+                    setAppModalOpen(true);
+                  }}
+                  onEditApp={(app) => {
+                    setEditingApp(app);
+                    setAppModalOpen(true);
+                  }}
+                  onDeployApp={startAppDeploy}
+                  onOpenLogs={handleOpenAppLogs}
+                  onDeleteApp={(app) => void handleDeleteApp(app)}
+                />
+              )}
+
+              {activeTab === "services" && (
+                <>
+                  {deployedServices.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-12 text-center">
+                      <Layers className="mb-3 h-10 w-10 text-slate-600" />
+                      <h3 className="text-base font-medium text-slate-200">
+                        No managed services deployed yet
+                      </h3>
+                      <p className="mt-1 max-w-md text-xs text-slate-400">
+                        Deploy PostgreSQL, RabbitMQ, Redis, MinIO, or Seq in one click with ready-to-copy connection strings.
+                      </p>
+                      {selectedServer.dockerInstalled && (
+                        <button
+                          onClick={() => setCatalogOpen(true)}
+                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Deploy Service
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <DeployedServicesSection
+                      services={deployedServices}
+                      removingId={removingServiceId}
+                      onOpenConnection={(svc) => setConnectionService(svc)}
+                      onRemove={(svc, removeVols) => void handleRemoveService(svc, removeVols)}
+                    />
+                  )}
+                </>
+              )}
+
+              {activeTab === "containers" && (
+                <>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Containers ({containers.length})
+                    </h3>
+                  </div>
+
+                  <ContainersTable
+                    containers={containers}
+                    loading={loadingContainers}
+                    dockerInstalled={selectedServer.dockerInstalled}
+                    error={containersError}
+                    busyContainerId={busyContainerId}
+                    onAction={(id, action) => void handleContainerAction(id, action)}
+                    onOpenLogs={handleOpenLogs}
+                    onInstallDocker={handleInstallDocker}
+                  />
+                </>
+              )}
+
+              {activeTab === "terminal" && (
+                <WebTerminal key={selectedServer.id} server={selectedServer} />
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 ring-1 ring-slate-800">
+              <ServerIcon className="h-7 w-7 text-indigo-400" />
+            </div>
+            <h2 className="text-lg font-semibold text-slate-100">
+              No Server Selected
+            </h2>
+            <p className="mt-1 max-w-sm text-sm text-slate-400">
+              Register a Linux VM via SSH key to install Docker, enable Auto-HTTPS, deploy Git apps &amp; services, and manage containers.
+            </p>
+            <button
+              onClick={() => {
+                setEditingServer(null);
+                setModalOpen(true);
+              }}
+              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              Add Your First Server
+            </button>
+          </div>
+        )}
+      </main>
+
+      {modalOpen && (
+        <ServerModal
+          server={editingServer}
+          onClose={() => setModalOpen(false)}
+          onSave={handleSaveServer}
+        />
+      )}
+
+      {appModalOpen && selectedServer && (
+        <AppModal
+          server={selectedServer}
+          editingApp={editingApp}
+          onClose={() => setAppModalOpen(false)}
+          onCreated={(app, deployNow) => {
+            setAppModalOpen(false);
+            void loadApps(selectedServer.id);
+            if (deployNow) {
+              startAppDeploy(app);
+            }
+          }}
+          onUpdated={() => {
+            setAppModalOpen(false);
+            void loadApps(selectedServer.id);
+          }}
+        />
+      )}
+
+      {catalogOpen && selectedServer && (
+        <ServiceCatalogModal
+          server={selectedServer}
+          catalog={catalog}
+          existingInstanceNames={deployedServices.map((s) => s.instanceName)}
+          onClose={() => setCatalogOpen(false)}
+          onDeploy={handleDeployService}
+        />
+      )}
+
+      {connectionService && selectedServer && (
+        <ConnectionInfoModal
+          serverId={selectedServer.id}
+          service={connectionService}
+          onClose={() => setConnectionService(null)}
+        />
+      )}
+
+      {terminalSession && (
+        <TerminalDrawer
+          session={terminalSession}
+          onClose={() => setTerminalSession(null)}
+          onDockerInstalled={handleDockerInstalled}
+          onServiceDeployed={handleServiceDeployed}
+          onAppDeployed={handleAppDeployed}
+        />
+      )}
+
+      {syncToast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-2xl backdrop-blur-xs">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>{syncToast}</span>
+        </div>
+      )}
+    </div>
+  );
+}

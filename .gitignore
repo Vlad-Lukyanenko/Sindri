@@ -1,0 +1,32 @@
+# .NET
+api/bin/
+api/obj/
+api/data/
+*.db
+*.db-shm
+*.db-wal
+*.user
+*.suo
+
+# Node / Vite
+web/node_modules/
+web/dist/
+web/.vite/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# .NET & SQLite
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+appsettings.Development.json
+
+# Frontend
+node_modules/
+dist/
+.env

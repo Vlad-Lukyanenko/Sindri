@@ -1,0 +1,36 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace DevOpsTools.Api.Data;
+
+public class Server
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    [Required]
+    [MaxLength(120)]
+    public string Name { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(255)]
+    public string Host { get; set; } = string.Empty;
+
+    public int Port { get; set; } = 22;
+
+    [Required]
+    [MaxLength(120)]
+    public string Username { get; set; } = string.Empty;
+
+    [Required]
+    public string EncryptedPrivateKey { get; set; } = string.Empty;
+
+    public string? EncryptedPassphrase { get; set; }
+
+    public bool DockerInstalled { get; set; } = false;
+
+    public bool CaddyEnabled { get; set; } = false;
+
+    [MaxLength(255)]
+    public string? OsInfo { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

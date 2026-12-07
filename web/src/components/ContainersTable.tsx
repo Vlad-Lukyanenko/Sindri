@@ -1,0 +1,218 @@
+import { Play, Square, RotateCw, Trash2, Terminal, Box, Loader2 } from "lucide-react";
+import type { ContainerAction, ContainerItem } from "../types";
+
+interface ContainersTableProps {
+  containers: ContainerItem[];
+  loading: boolean;
+  dockerInstalled: boolean;
+  error: string | null;
+  busyContainerId: string | null;
+  onAction: (containerId: string, action: ContainerAction) => void;
+  onOpenLogs: (container: ContainerItem) => void;
+  onInstallDocker: () => void;
+}
+
+function StateBadge({ state }: { state: string }) {
+  const normalized = state.toLowerCase();
+
+  if (normalized === "running") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+        running
+      </span>
+    );
+  }
+
+  if (normalized === "restarting" || normalized === "paused") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30">
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+        {normalized}
+      </span>
+    );
+  }
+
+  if (normalized === "dead") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-400 ring-1 ring-rose-500/30">
+        <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+        dead
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-700/50 px-2.5 py-0.5 text-xs font-medium text-slate-400 ring-1 ring-slate-600/50">
+      <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+      {normalized || "exited"}
+    </span>
+  );
+}
+
+export function ContainersTable({
+  containers,
+  loading,
+  dockerInstalled,
+  error,
+  busyContainerId,
+  onAction,
+  onOpenLogs,
+  onInstallDocker,
+}: ContainersTableProps) {
+  if (!dockerInstalled) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-12 text-center">
+        <Box className="mb-3 h-10 w-10 text-slate-600" />
+        <h3 className="text-base font-medium text-slate-200">
+          Docker is not installed on this VM
+        </h3>
+        <p className="mt-1 max-w-md text-xs text-slate-400">
+          Run &ldquo;Test Connection&rdquo; if Docker is already installed, or click below to install Docker with one click over SSH.
+        </p>
+        <button
+          onClick={onInstallDocker}
+          className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 cursor-pointer"
+        >
+          Install Docker Now
+        </button>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
+        <div className="font-medium text-rose-200">Failed to load containers</div>
+        <div className="mt-1 font-mono text-xs">{error}</div>
+      </div>
+    );
+  }
+
+  if (loading && containers.length === 0) {
+    return (
+      <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900/40 p-12 text-sm text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+        Fetching containers over SSH...
+      </div>
+    );
+  }
+
+  if (containers.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-12 text-center">
+        <Box className="mb-3 h-10 w-10 text-slate-600" />
+        <h3 className="text-sm font-medium text-slate-300">No containers found</h3>
+        <p className="mt-1 text-xs text-slate-500">
+          Docker is installed and reachable, but there are no running or stopped containers on this host.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-slate-800 bg-slate-900 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <th className="px-4 py-3">Container</th>
+              <th className="px-4 py-3">Image</th>
+              <th className="px-4 py-3">State</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Ports</th>
+              <th className="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/80">
+            {containers.map((c) => {
+              const isRunning = c.state.toLowerCase() === "running";
+              const isBusy = busyContainerId === c.id;
+
+              return (
+                <tr key={c.id} className="transition hover:bg-slate-800/40">
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-slate-100">{c.names}</div>
+                    <div className="font-mono text-[11px] text-slate-500">
+                      {c.id.slice(0, 12)}
+                    </div>
+                  </td>
+                  <td className="max-w-xs truncate px-4 py-3 font-mono text-xs text-slate-300">
+                    {c.image}
+                  </td>
+                  <td className="px-4 py-3">
+                    <StateBadge state={c.state} />
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-400">{c.status}</td>
+                  <td className="max-w-xs truncate px-4 py-3 font-mono text-xs text-slate-400">
+                    {c.ports || "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {isBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                      ) : (
+                        <>
+                          {!isRunning ? (
+                            <button
+                              onClick={() => onAction(c.id, "start")}
+                              title="Start"
+                              className="rounded-md bg-emerald-500/15 p-1.5 text-emerald-400 transition hover:bg-emerald-500/25 cursor-pointer"
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => onAction(c.id, "stop")}
+                              title="Stop"
+                              className="rounded-md bg-amber-500/15 p-1.5 text-amber-400 transition hover:bg-amber-500/25 cursor-pointer"
+                            >
+                              <Square className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+
+                          <button
+                            onClick={() => onAction(c.id, "restart")}
+                            title="Restart"
+                            className="rounded-md bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
+                          >
+                            <RotateCw className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => onOpenLogs(c)}
+                            title="Live Logs"
+                            className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/25 cursor-pointer"
+                          >
+                            <Terminal className="h-3.5 w-3.5" />
+                            Logs
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Force remove container "${c.names}" (${c.id.slice(0, 12)})?`
+                                )
+                              ) {
+                                onAction(c.id, "remove");
+                              }
+                            }}
+                            title="Force Remove"
+                            className="rounded-md bg-slate-800 p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

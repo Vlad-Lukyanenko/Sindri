@@ -1,0 +1,68 @@
+using System.ComponentModel.DataAnnotations;
+using DevOpsTools.Api.Data;
+
+namespace DevOpsTools.Api.Features.Servers;
+
+public record ServerDto(
+    Guid Id,
+    string Name,
+    string Host,
+    int Port,
+    string Username,
+    bool HasPassphrase,
+    bool DockerInstalled,
+    bool CaddyEnabled,
+    string? OsInfo,
+    DateTime CreatedAt)
+{
+    public static ServerDto FromEntity(Server server) => new(
+        server.Id,
+        server.Name,
+        server.Host,
+        server.Port,
+        server.Username,
+        !string.IsNullOrEmpty(server.EncryptedPassphrase),
+        server.DockerInstalled,
+        server.CaddyEnabled,
+        server.OsInfo,
+        server.CreatedAt);
+}
+
+public record CreateServerRequest(
+    [Required, MaxLength(120)] string Name,
+    [Required, MaxLength(255)] string Host,
+    [Range(1, 65535)] int Port,
+    [Required, MaxLength(120)] string Username,
+    [Required] string PrivateKey,
+    string? Passphrase);
+
+public record UpdateServerRequest(
+    [Required, MaxLength(120)] string Name,
+    [Required, MaxLength(255)] string Host,
+    [Range(1, 65535)] int Port,
+    [Required, MaxLength(120)] string Username,
+    string? PrivateKey,
+    string? Passphrase,
+    bool ClearPassphrase = false);
+
+public record TestConnectionResponse(
+    bool Success,
+    string Message,
+    string? OsInfo,
+    bool DockerInstalled,
+    bool CaddyEnabled,
+    int ImportedServicesCount = 0,
+    int ImportedAppsCount = 0);
+
+public record ServerMetricsDto(
+    double CpuPercent,
+    int CpuCores,
+    string LoadAverage,
+    long RamUsedBytes,
+    long RamTotalBytes,
+    double RamPercent,
+    long DiskUsedBytes,
+    long DiskTotalBytes,
+    double DiskPercent,
+    long UptimeSeconds,
+    DateTimeOffset CollectedAt);

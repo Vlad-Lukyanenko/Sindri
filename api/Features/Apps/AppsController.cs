@@ -1,0 +1,242 @@
+using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Containers;
+using DevOpsTools.Api.Infrastructure.Security;
+using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevOpsTools.Api.Features.Apps;
+
+[ApiController]
+[Route("api/servers/{serverId:guid}/apps")]
+public class AppsController(
+    AppDbContext db,
+    SecretProtector secretProtector,
+    SshClientService ssh) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<List<WebAppSummaryDto>>> List(Guid serverId, CancellationToken ct)
+    {
+        var serverExists = await db.Servers.AnyAsync(s => s.Id == serverId, ct);
+        if (!serverExists)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        var apps = await db.WebApps
+            .Where(a => a.ServerId == serverId)
+            .OrderByDescending(a => a.CreatedAt)
+            .ToListAsync(ct);
+
+        return Ok(apps.Select(WebAppSummaryDto.FromEntity).ToList());
+    }
+
+    [HttpGet("{appId:guid}")]
+    public async Task<ActionResult<WebAppDetailDto>> GetById(Guid serverId, Guid appId, CancellationToken ct)
+    {
+        var app = await db.WebApps
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+
+        if (app is null)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
+        var envVars = secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
+
+        return Ok(new WebAppDetailDto(
+            app.Id,
+            app.ServerId,
+            app.Name,
+            app.RepoUrl,
+            app.Branch,
+            !string.IsNullOrEmpty(app.EncryptedGitToken),
+            app.DockerfilePath,
+            app.InternalPort,
+            app.Domain,
+            app.HostPort,
+            envVars,
+            app.LastDeployStatus,
+            app.LastDeployedAt,
+            app.CreatedAt));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<WebAppSummaryDto>> Create(
+        Guid serverId,
+        [FromBody] CreateWebAppRequest request,
+        CancellationToken ct)
+    {
+        var server = await db.Servers.FindAsync([serverId], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        var name = request.Name.Trim().ToLowerInvariant();
+        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
+        var dockerfile = string.IsNullOrWhiteSpace(request.DockerfilePath) ? "Dockerfile" : request.DockerfilePath.Trim();
+        var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
+        var hostPort = string.IsNullOrEmpty(domain) ? request.HostPort : null;
+
+        var validationError = ValidateFields(name, request.RepoUrl, branch, dockerfile, domain, request.InternalPort, hostPort);
+        if (validationError is not null)
+        {
+            return BadRequest(new { error = validationError });
+        }
+
+        var exists = await db.WebApps.AnyAsync(a => a.ServerId == serverId && a.Name == name, ct);
+        if (exists)
+        {
+            return Conflict(new { error = $"An application named '{name}' already exists on this server." });
+        }
+
+        var app = new WebApp
+        {
+            Id = Guid.NewGuid(),
+            ServerId = serverId,
+            Name = name,
+            RepoUrl = request.RepoUrl.Trim(),
+            Branch = branch,
+            EncryptedGitToken = secretProtector.ProtectOptional(request.GitToken?.Trim()),
+            DockerfilePath = dockerfile,
+            InternalPort = request.InternalPort,
+            Domain = domain,
+            HostPort = hostPort,
+            EncryptedEnvVars = secretProtector.ProtectOptional(request.EnvVars),
+            LastDeployStatus = "Pending",
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.WebApps.Add(app);
+        await db.SaveChangesAsync(ct);
+
+        var dto = WebAppSummaryDto.FromEntity(app);
+        return CreatedAtAction(nameof(GetById), new { serverId, appId = app.Id }, dto);
+    }
+
+    [HttpPut("{appId:guid}")]
+    public async Task<ActionResult<WebAppSummaryDto>> Update(
+        Guid serverId,
+        Guid appId,
+        [FromBody] UpdateWebAppRequest request,
+        CancellationToken ct)
+    {
+        var app = await db.WebApps
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+
+        if (app is null)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
+        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
+        var dockerfile = string.IsNullOrWhiteSpace(request.DockerfilePath) ? "Dockerfile" : request.DockerfilePath.Trim();
+        var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
+        var hostPort = string.IsNullOrEmpty(domain) ? request.HostPort : null;
+
+        var validationError = ValidateFields(app.Name, request.RepoUrl, branch, dockerfile, domain, request.InternalPort, hostPort);
+        if (validationError is not null)
+        {
+            return BadRequest(new { error = validationError });
+        }
+
+        app.RepoUrl = request.RepoUrl.Trim();
+        app.Branch = branch;
+        app.DockerfilePath = dockerfile;
+        app.InternalPort = request.InternalPort;
+        app.Domain = domain;
+        app.HostPort = hostPort;
+
+        if (request.ClearGitToken)
+        {
+            app.EncryptedGitToken = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.GitToken))
+        {
+            app.EncryptedGitToken = secretProtector.Protect(request.GitToken.Trim());
+        }
+
+        if (request.EnvVars is not null)
+        {
+            app.EncryptedEnvVars = string.IsNullOrEmpty(request.EnvVars)
+                ? null
+                : secretProtector.Protect(request.EnvVars);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Ok(WebAppSummaryDto.FromEntity(app));
+    }
+
+    [HttpDelete("{appId:guid}")]
+    public async Task<IActionResult> Delete(Guid serverId, Guid appId, CancellationToken ct)
+    {
+        var app = await db.WebApps
+            .Include(a => a.Server)
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+
+        if (app is null)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
+        if (!WebAppValidators.IsValidName(app.Name))
+        {
+            return BadRequest(new { error = "Invalid application name." });
+        }
+
+        var prefix = DockerCommandService.DockerPrefix(app.Server);
+        var appPath = $"/opt/devopstools/apps/{app.Name}";
+        var composeFile = $"{appPath}/docker-compose.devopstools.yml";
+
+        try
+        {
+            var downCmd = $"if [ -f '{composeFile}' ]; then {prefix}docker compose --progress plain -f '{composeFile}' down --rmi local; fi";
+            var downResult = await ssh.RunCommandAsync(app.Server, downCmd, ct);
+            if (downResult.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(downResult.StdErr)
+                    ? $"docker compose down failed (exit {downResult.ExitCode})"
+                    : downResult.StdErr.Trim();
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            var rmCmd = $"{prefix}rm -rf '{appPath}'";
+            await ssh.RunCommandAsync(app.Server, rmCmd, ct);
+
+            db.WebApps.Remove(app);
+            await db.SaveChangesAsync(ct);
+            return NoContent();
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private static string? ValidateFields(
+        string name,
+        string repoUrl,
+        string branch,
+        string dockerfile,
+        string? domain,
+        int internalPort,
+        int? hostPort)
+    {
+        if (!WebAppValidators.IsValidName(name))
+            return "App name must contain only lowercase letters, digits, and hyphens (^[a-z0-9-]+$).";
+        if (!WebAppValidators.IsValidRepoUrl(repoUrl))
+            return "Repository URL must be a valid HTTP/HTTPS Git URL.";
+        if (!WebAppValidators.IsValidBranch(branch))
+            return "Branch name contains invalid characters.";
+        if (!WebAppValidators.IsValidDockerfilePath(dockerfile))
+            return "Dockerfile path must be a valid relative path without '..'.";
+        if (!WebAppValidators.IsValidDomain(domain))
+            return "Domain must be a valid hostname (e.g. app.example.com).";
+        if (internalPort is < 1 or > 65535)
+            return "Internal port must be between 1 and 65535.";
+        if (hostPort.HasValue && hostPort.Value is < 1 or > 65535)
+            return "Host port must be between 1 and 65535.";
+        return null;
+    }
+}
