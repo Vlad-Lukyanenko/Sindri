@@ -95,6 +95,15 @@ public class AppsController(
             return Conflict(new { error = $"An application named '{name}' already exists on this server." });
         }
 
+        var portConflict = await FindConflictingHostPortAppAsync(serverId, hostPort, null, ct);
+        if (portConflict is not null)
+        {
+            return Conflict(new
+            {
+                error = $"Host port {hostPort} is already assigned to application '{portConflict}' on this server."
+            });
+        }
+
         var app = new WebApp
         {
             Id = Guid.NewGuid(),
@@ -145,31 +154,125 @@ public class AppsController(
             return BadRequest(new { error = validationError });
         }
 
-        app.RepoUrl = request.RepoUrl.Trim();
-        app.Branch = branch;
-        app.DockerfilePath = dockerfile;
-        app.InternalPort = request.InternalPort;
-        app.Domain = domain;
-        app.HostPort = hostPort;
-
-        if (request.ClearGitToken)
+        var portConflict = await FindConflictingHostPortAppAsync(serverId, hostPort, appId, ct);
+        if (portConflict is not null)
         {
-            app.EncryptedGitToken = null;
-        }
-        else if (!string.IsNullOrWhiteSpace(request.GitToken))
-        {
-            app.EncryptedGitToken = secretProtector.Protect(request.GitToken.Trim());
+            return Conflict(new
+            {
+                error = $"Host port {hostPort} is already assigned to application '{portConflict}' on this server."
+            });
         }
 
-        if (request.EnvVars is not null)
-        {
-            app.EncryptedEnvVars = string.IsNullOrEmpty(request.EnvVars)
-                ? null
-                : secretProtector.Protect(request.EnvVars);
-        }
+        ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort);
 
         await db.SaveChangesAsync(ct);
         return Ok(WebAppSummaryDto.FromEntity(app));
+    }
+
+    [HttpPost("{appId:guid}/apply-config")]
+    public async Task<ActionResult<WebAppSummaryDto>> ApplyConfig(
+        Guid serverId,
+        Guid appId,
+        [FromBody] UpdateWebAppRequest request,
+        CancellationToken ct)
+    {
+        var app = await db.WebApps
+            .Include(a => a.Server)
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+
+        if (app is null)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
+        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
+        var dockerfile = string.IsNullOrWhiteSpace(request.DockerfilePath) ? "Dockerfile" : request.DockerfilePath.Trim();
+        var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
+        var hostPort = string.IsNullOrEmpty(domain) ? request.HostPort : null;
+
+        var validationError = ValidateFields(app.Name, request.RepoUrl, branch, dockerfile, domain, request.InternalPort, hostPort);
+        if (validationError is not null)
+        {
+            return BadRequest(new { error = validationError });
+        }
+
+        var portConflict = await FindConflictingHostPortAppAsync(serverId, hostPort, appId, ct);
+        if (portConflict is not null)
+        {
+            return Conflict(new
+            {
+                error = $"Host port {hostPort} is already assigned to application '{portConflict}' on this server."
+            });
+        }
+
+        ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort);
+        await db.SaveChangesAsync(ct);
+
+        var server = app.Server;
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var imageName = $"{AppComposeGenerator.GetAppImageName(app.Name)}:latest";
+        var appPath = $"/opt/devopstools/apps/{app.Name}";
+        var envPath = $"{appPath}/.env";
+        var composePath = $"{appPath}/docker-compose.devopstools.yml";
+
+        try
+        {
+            var inspectResult = await ssh.RunCommandAsync(
+                server,
+                $"{prefix}docker image inspect '{imageName}' >/dev/null 2>&1",
+                ct);
+
+            if (inspectResult.ExitCode != 0)
+            {
+                return BadRequest(new
+                {
+                    error = "Local Docker image not found. Please run a full Redeploy."
+                });
+            }
+
+            var mkdirResult = await ssh.RunCommandAsync(
+                server,
+                $"if [ ! -d '{appPath}' ]; then {prefix}mkdir -p '{appPath}' && {prefix}chown -R \"$(id -u):$(id -g)\" '{appPath}'; fi",
+                ct);
+            if (mkdirResult.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(mkdirResult.StdErr)
+                    ? $"Failed to prepare app directory '{appPath}' (exit {mkdirResult.ExitCode})."
+                    : mkdirResult.StdErr.Trim();
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            var envVars = secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
+            await ssh.WriteFileAsync(server, envPath, envVars, ct);
+            await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
+
+            var composeYaml = AppComposeGenerator.GenerateAppCompose(app);
+            await ssh.WriteFileAsync(server, composePath, composeYaml, ct);
+
+            await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(prefix), ct);
+
+            // Recreate container from existing local image with updated ports, labels (picked up automatically by caddy-docker-proxy), and .env
+            var upCmd = $"{prefix}docker compose --progress plain -f '{composePath}' up -d --no-build --force-recreate";
+            var upResult = await ssh.RunCommandAsync(server, upCmd, ct);
+            if (upResult.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(upResult.StdErr)
+                    ? (string.IsNullOrWhiteSpace(upResult.StdOut)
+                        ? $"Failed to recreate container (exit {upResult.ExitCode})."
+                        : upResult.StdOut.Trim())
+                    : upResult.StdErr.Trim();
+                return BadRequest(new { error = err });
+            }
+
+            app.LastDeployStatus = "Running";
+            await db.SaveChangesAsync(ct);
+
+            return Ok(WebAppSummaryDto.FromEntity(app));
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
     }
 
     [HttpDelete("{appId:guid}")]
@@ -218,6 +321,59 @@ public class AppsController(
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private async Task<string?> FindConflictingHostPortAppAsync(
+        Guid serverId,
+        int? hostPort,
+        Guid? excludeAppId,
+        CancellationToken ct)
+    {
+        if (!hostPort.HasValue)
+        {
+            return null;
+        }
+
+        return await db.WebApps
+            .AsNoTracking()
+            .Where(a => a.ServerId == serverId
+                && a.HostPort == hostPort.Value
+                && (a.Domain == null || a.Domain == "")
+                && (!excludeAppId.HasValue || a.Id != excludeAppId.Value))
+            .Select(a => a.Name)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    private void ApplyUpdateToEntity(
+        WebApp app,
+        UpdateWebAppRequest request,
+        string branch,
+        string dockerfile,
+        string? domain,
+        int? hostPort)
+    {
+        app.RepoUrl = request.RepoUrl.Trim();
+        app.Branch = branch;
+        app.DockerfilePath = dockerfile;
+        app.InternalPort = request.InternalPort;
+        app.Domain = domain;
+        app.HostPort = hostPort;
+
+        if (request.ClearGitToken)
+        {
+            app.EncryptedGitToken = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.GitToken))
+        {
+            app.EncryptedGitToken = secretProtector.Protect(request.GitToken.Trim());
+        }
+
+        if (request.EnvVars is not null)
+        {
+            app.EncryptedEnvVars = string.IsNullOrEmpty(request.EnvVars)
+                ? null
+                : secretProtector.Protect(request.EnvVars);
         }
     }
 

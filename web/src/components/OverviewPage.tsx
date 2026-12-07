@@ -81,18 +81,18 @@ function ResourceRow({
   return (
     <div>
       <div className="mb-1 flex items-center justify-between text-[11px]">
-        <span className="inline-flex items-center gap-1.5 font-medium text-slate-400">
+        <span className="inline-flex items-center gap-1.5 font-medium text-secondary">
           {icon}
           {label}
         </span>
         <div className="flex items-center gap-2 font-mono tabular-nums">
-          {detail && <span className="text-slate-500">{detail}</span>}
+          {detail && <span className="text-muted">{detail}</span>}
           <span className={`font-semibold ${getPercentTextColor(percent)}`}>
             {percent.toFixed(1)}%
           </span>
         </div>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
         <div
           className={`h-full rounded-full transition-all duration-300 ${getBarColor(percent)}`}
           style={{ width: `${clamped}%` }}
@@ -121,7 +121,7 @@ function DeploymentStatusBadge({ status }: { status: string }) {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+    <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-accent/30">
       <Loader2 className="h-3 w-3 animate-spin" />
       {status}
     </span>
@@ -239,12 +239,12 @@ export function OverviewPage({
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       {/* Page Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/50 px-6 py-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-card/50 px-6 py-4">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-slate-100">
+          <h2 className="text-lg font-semibold tracking-tight text-primary">
             Fleet Overview
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-secondary">
             {data
               ? `Updated ${new Date(data.collectedAt).toLocaleTimeString()}`
               : "Live status, resources, and recent deployments across your servers"}
@@ -256,16 +256,16 @@ export function OverviewPage({
             type="button"
             onClick={() => void fetchOverview(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated/80 px-3 py-1.5 text-xs font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-indigo-400" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
             Refresh
           </button>
 
           <button
             type="button"
             onClick={onAddServer}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 active:bg-indigo-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover active:bg-accent cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Server
@@ -297,21 +297,21 @@ export function OverviewPage({
               {[0, 1, 2, 3].map((idx) => (
                 <div
                   key={idx}
-                  className="animate-pulse rounded-xl border border-slate-800 bg-slate-900/70 p-4"
+                  className="animate-pulse rounded-xl border border-subtle bg-card/70 p-4"
                 >
-                  <div className="h-3 w-20 rounded bg-slate-800" />
-                  <div className="mt-3 h-6 w-28 rounded bg-slate-800" />
-                  <div className="mt-2 h-3 w-24 rounded bg-slate-800" />
+                  <div className="h-3 w-20 rounded bg-elevated" />
+                  <div className="mt-3 h-6 w-28 rounded bg-elevated" />
+                  <div className="mt-2 h-3 w-24 rounded bg-elevated" />
                 </div>
               ))}
             </div>
           ) : (
             <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {/* 1. Servers */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+              <div className="rounded-xl border border-subtle bg-card/70 p-4">
+                <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                   <span className="inline-flex items-center gap-1.5">
-                    <ServerIcon className="h-3.5 w-3.5 text-indigo-400" />
+                    <ServerIcon className="h-3.5 w-3.5 text-accent-text" />
                     Servers
                   </span>
                   <span
@@ -331,14 +331,14 @@ export function OverviewPage({
                         ? "text-emerald-400"
                         : someOffline
                         ? "text-rose-400"
-                        : "text-slate-200"
+                        : "text-primary"
                     }`}
                   >
                     {summary?.onlineServers ?? 0} / {summary?.totalServers ?? 0}
                   </span>
-                  <span className="text-xs font-medium text-slate-400">Online</span>
+                  <span className="text-xs font-medium text-secondary">Online</span>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-[11px] text-muted">
                   {summary?.totalServers === 0
                     ? "No servers registered"
                     : allOnline
@@ -348,36 +348,36 @@ export function OverviewPage({
               </div>
 
               {/* 2. Workloads */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+              <div className="rounded-xl border border-subtle bg-card/70 p-4">
+                <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                   <span className="inline-flex items-center gap-1.5">
                     <Layers className="h-3.5 w-3.5 text-sky-400" />
                     Workloads
                   </span>
                 </div>
                 <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-                  <span className="text-xl font-semibold text-slate-100">
+                  <span className="text-xl font-semibold text-primary">
                     {summary?.totalApps ?? 0}
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-secondary">
                     {summary?.totalApps === 1 ? "App" : "Apps"}
                   </span>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-xl font-semibold text-slate-100">
+                  <span className="text-muted">·</span>
+                  <span className="text-xl font-semibold text-primary">
                     {summary?.totalServices ?? 0}
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-secondary">
                     {summary?.totalServices === 1 ? "Service" : "Services"}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-[11px] text-muted">
                   Managed across all registered VMs
                 </p>
               </div>
 
               {/* 3. Cluster Resources */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+              <div className="rounded-xl border border-subtle bg-card/70 p-4">
+                <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                   <span className="inline-flex items-center gap-1.5">
                     <Cpu className="h-3.5 w-3.5 text-violet-400" />
                     Cluster Resources
@@ -388,16 +388,16 @@ export function OverviewPage({
                     className={`text-xl font-semibold ${
                       (summary?.onlineServers ?? 0) > 0
                         ? getPercentTextColor(summary?.avgCpuPercent ?? 0)
-                        : "text-slate-400"
+                        : "text-secondary"
                     }`}
                   >
                     {(summary?.onlineServers ?? 0) > 0
                       ? `${(summary?.avgCpuPercent ?? 0).toFixed(1)}%`
                       : "—"}
                   </span>
-                  <span className="text-xs text-slate-400">Avg CPU</span>
+                  <span className="text-xs text-secondary">Avg CPU</span>
                 </div>
-                <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
+                <p className="mt-1 font-mono text-[11px] text-secondary tabular-nums">
                   RAM:{" "}
                   {(summary?.totalRamTotalGb ?? 0) > 0
                     ? `${formatGb(summary!.totalRamUsedGb)} / ${formatGb(summary!.totalRamTotalGb)} GB`
@@ -417,13 +417,13 @@ export function OverviewPage({
                   }
                   className={`flex h-full w-full flex-col justify-between rounded-xl border p-4 text-left transition ${
                     alerts.length === 0
-                      ? "border-slate-800 bg-slate-900/70 cursor-default"
+                      ? "border-subtle bg-card/70 cursor-default"
                       : hasCriticalAlert
                       ? "border-rose-500/40 bg-rose-500/5 hover:border-rose-500/60 cursor-pointer"
                       : "border-amber-500/40 bg-amber-500/5 hover:border-amber-500/60 cursor-pointer"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                     <span className="inline-flex items-center gap-1.5">
                       {alerts.length === 0 ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -437,7 +437,7 @@ export function OverviewPage({
                       Attention / Alerts
                     </span>
                     {alerts.length > 0 && (
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-secondary">
                         {alertsOpen ? "Hide" : "View"}
                       </span>
                     )}
@@ -448,7 +448,7 @@ export function OverviewPage({
                       <div className="mt-2 text-base font-semibold text-emerald-400">
                         All systems nominal
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">
+                      <p className="mt-1 text-[11px] text-muted">
                         0 active alerts across fleet
                       </p>
                     </>
@@ -462,11 +462,11 @@ export function OverviewPage({
                         >
                           {alerts.length}
                         </span>
-                        <span className="text-xs font-medium text-slate-300">
+                        <span className="text-xs font-medium text-secondary">
                           {alerts.length === 1 ? "Alert" : "Alerts"}
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-[11px] text-slate-400">
+                      <p className="mt-1 truncate text-[11px] text-secondary">
                         {alerts[0].serverName}: {alerts[0].message}
                       </p>
                     </>
@@ -474,8 +474,8 @@ export function OverviewPage({
                 </button>
 
                 {alertsOpen && alerts.length > 0 && (
-                  <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-xl border border-slate-700 bg-slate-900/95 p-2 shadow-2xl backdrop-blur-sm">
-                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-xl border border-strong bg-card/95 p-2 shadow-2xl backdrop-blur-sm">
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-secondary">
                       Active Alerts ({alerts.length})
                     </div>
                     <div className="max-h-64 space-y-1 overflow-y-auto">
@@ -487,7 +487,7 @@ export function OverviewPage({
                             setAlertsOpen(false);
                             onSelectServer(alert.serverId);
                           }}
-                          className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800 cursor-pointer"
+                          className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-elevated cursor-pointer"
                         >
                           <span
                             className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
@@ -497,10 +497,10 @@ export function OverviewPage({
                             }`}
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-slate-200">
+                            <p className="truncate text-xs font-medium text-primary">
                               {alert.serverName}
                             </p>
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-[11px] text-secondary">
                               {alert.message}
                             </p>
                           </div>
@@ -516,7 +516,7 @@ export function OverviewPage({
           {/* Layer 2 — Server Cards Grid */}
           <section>
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
                 Servers ({servers.length})
               </h3>
             </div>
@@ -526,35 +526,35 @@ export function OverviewPage({
                 {[0, 1].map((idx) => (
                   <div
                     key={idx}
-                    className="animate-pulse rounded-xl border border-slate-800 bg-slate-900/70 p-4"
+                    className="animate-pulse rounded-xl border border-subtle bg-card/70 p-4"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="h-4 w-36 rounded bg-slate-800" />
-                      <div className="h-5 w-20 rounded bg-slate-800" />
+                      <div className="h-4 w-36 rounded bg-elevated" />
+                      <div className="h-5 w-20 rounded bg-elevated" />
                     </div>
                     <div className="mt-4 space-y-3">
-                      <div className="h-3 w-full rounded bg-slate-800" />
-                      <div className="h-3 w-full rounded bg-slate-800" />
-                      <div className="h-3 w-full rounded bg-slate-800" />
+                      <div className="h-3 w-full rounded bg-elevated" />
+                      <div className="h-3 w-full rounded bg-elevated" />
+                      <div className="h-3 w-full rounded bg-elevated" />
                     </div>
                   </div>
                 ))}
               </div>
             ) : servers.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 ring-1 ring-slate-800">
-                  <ServerIcon className="h-6 w-6 text-indigo-400" />
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-subtle bg-card/40 px-6 py-12 text-center">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-card ring-1 ring-subtle">
+                  <ServerIcon className="h-6 w-6 text-accent-text" />
                 </div>
-                <h4 className="text-sm font-semibold text-slate-200">
+                <h4 className="text-sm font-semibold text-primary">
                   No servers registered yet
                 </h4>
-                <p className="mt-1 max-w-sm text-xs text-slate-400">
+                <p className="mt-1 max-w-sm text-xs text-secondary">
                   Add your first Linux VM via SSH key to monitor resources, deploy applications, and manage Docker containers.
                 </p>
                 <button
                   type="button"
                   onClick={onAddServer}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add Your First Server
@@ -574,7 +574,7 @@ export function OverviewPage({
                         onSelectServer(server.id);
                       }
                     }}
-                    className="group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-slate-700 hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 cursor-pointer"
+                    className="group flex flex-col justify-between rounded-xl border border-subtle bg-card/70 p-4 transition hover:border-strong hover:bg-card focus:outline-none focus:ring-2 focus:ring-accent/50 cursor-pointer"
                   >
                     {/* Card Header */}
                     <div className="flex items-start justify-between gap-3">
@@ -588,17 +588,17 @@ export function OverviewPage({
                                 : "bg-rose-500 shadow-[0_0_7px_rgba(244,63,94,0.6)]"
                             }`}
                           />
-                          <h4 className="truncate text-sm font-semibold text-slate-100 group-hover:text-indigo-300 transition">
+                          <h4 className="truncate text-sm font-semibold text-primary group-hover:text-indigo-300 transition">
                             {server.name}
                           </h4>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-4.5 text-[11px] text-slate-400">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-4.5 text-[11px] text-secondary">
                           <span className="font-mono">
                             {server.host}
                             {server.port !== 22 ? `:${server.port}` : ""}
                           </span>
                           {server.isOnline && server.uptime && (
-                            <span className="inline-flex items-center gap-1 text-slate-500">
+                            <span className="inline-flex items-center gap-1 text-muted">
                               <Clock className="h-3 w-3" />
                               up {server.uptime}
                             </span>
@@ -623,7 +623,7 @@ export function OverviewPage({
                       {server.isOnline ? (
                         <div className="space-y-2.5">
                           <ResourceRow
-                            icon={<Cpu className="h-3 w-3 text-indigo-400" />}
+                            icon={<Cpu className="h-3 w-3 text-accent-text" />}
                             label="CPU"
                             percent={server.cpuPercent}
                           />
@@ -649,7 +649,7 @@ export function OverviewPage({
                           {server.errorMessage && (
                             <p
                               title={server.errorMessage}
-                              className="mt-0.5 max-w-full truncate text-[11px] text-slate-500"
+                              className="mt-0.5 max-w-full truncate text-[11px] text-muted"
                             >
                               {server.errorMessage}
                             </p>
@@ -659,19 +659,19 @@ export function OverviewPage({
                     </div>
 
                     {/* Card Footer */}
-                    <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
-                      <div className="flex items-center gap-3 text-xs text-slate-400">
+                    <div className="flex items-center justify-between border-t border-subtle/80 pt-3">
+                      <div className="flex items-center gap-3 text-xs text-secondary">
                         <span className="inline-flex items-center gap-1">
-                          <Code2 className="h-3.5 w-3.5 text-slate-500" />
-                          <span className="font-medium text-slate-200 tabular-nums">
+                          <Code2 className="h-3.5 w-3.5 text-muted" />
+                          <span className="font-medium text-primary tabular-nums">
                             {server.appsCount}
                           </span>{" "}
                           {server.appsCount === 1 ? "App" : "Apps"}
                         </span>
-                        <span className="text-slate-700">·</span>
+                        <span className="text-muted">·</span>
                         <span className="inline-flex items-center gap-1">
-                          <Layers className="h-3.5 w-3.5 text-slate-500" />
-                          <span className="font-medium text-slate-200 tabular-nums">
+                          <Layers className="h-3.5 w-3.5 text-muted" />
+                          <span className="font-medium text-primary tabular-nums">
                             {server.servicesCount}
                           </span>{" "}
                           {server.servicesCount === 1 ? "Service" : "Services"}
@@ -687,7 +687,7 @@ export function OverviewPage({
                           }}
                           title="Open Web Terminal"
                           aria-label={`Open Web Terminal for ${server.name}`}
-                          className="rounded-lg border border-slate-800 bg-slate-800/60 p-1.5 text-slate-400 transition hover:border-slate-700 hover:bg-slate-800 hover:text-indigo-300 cursor-pointer"
+                          className="rounded-lg border border-subtle bg-elevated/60 p-1.5 text-secondary transition hover:border-strong hover:bg-elevated hover:text-indigo-300 cursor-pointer"
                         >
                           <Terminal className="h-3.5 w-3.5" />
                         </button>
@@ -699,7 +699,7 @@ export function OverviewPage({
                           }}
                           title="Server Hardening & Health"
                           aria-label={`Open Server Hardening & Health for ${server.name}`}
-                          className="rounded-lg border border-slate-800 bg-slate-800/60 p-1.5 text-slate-400 transition hover:border-slate-700 hover:bg-slate-800 hover:text-emerald-300 cursor-pointer"
+                          className="rounded-lg border border-subtle bg-elevated/60 p-1.5 text-secondary transition hover:border-strong hover:bg-elevated hover:text-emerald-300 cursor-pointer"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
                         </button>
@@ -714,31 +714,31 @@ export function OverviewPage({
           {/* Layer 3 — Recent Activity */}
           <section>
             <div className="mb-3 flex items-center gap-2">
-              <Activity className="h-3.5 w-3.5 text-indigo-400" />
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <Activity className="h-3.5 w-3.5 text-accent-text" />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
                 Recent Activity
               </h3>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70">
+            <div className="overflow-hidden rounded-xl border border-subtle bg-card/70">
               {initialLoading ? (
                 <div className="space-y-2 p-4">
                   {[0, 1, 2].map((idx) => (
                     <div
                       key={idx}
-                      className="h-9 animate-pulse rounded-lg bg-slate-800/60"
+                      className="h-9 animate-pulse rounded-lg bg-elevated/60"
                     />
                   ))}
                 </div>
               ) : recentActivity.length === 0 ? (
-                <div className="px-4 py-8 text-center text-xs text-slate-500">
+                <div className="px-4 py-8 text-center text-xs text-muted">
                   No deployments yet. Deploy an application from any server to see activity here.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-800 bg-slate-900/90 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                      <tr className="border-b border-subtle bg-card/90 text-[11px] font-medium uppercase tracking-wider text-muted">
                         <th className="px-4 py-2.5">Status</th>
                         <th className="px-4 py-2.5">Application</th>
                         <th className="px-4 py-2.5">Server</th>
@@ -746,31 +746,31 @@ export function OverviewPage({
                         <th className="px-4 py-2.5 text-right">Time</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/70">
+                    <tbody className="divide-y divide-subtle/70">
                       {recentActivity.map((item) => (
                         <tr
                           key={item.id}
                           onClick={() => onSelectServer(item.serverId)}
-                          className="transition hover:bg-slate-800/40 cursor-pointer"
+                          className="transition hover:bg-elevated/40 cursor-pointer"
                         >
                           <td className="whitespace-nowrap px-4 py-2.5">
                             <DeploymentStatusBadge status={item.status} />
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-200">
+                          <td className="whitespace-nowrap px-4 py-2.5 font-medium text-primary">
                             {item.appName}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-slate-400">
+                          <td className="whitespace-nowrap px-4 py-2.5 text-secondary">
                             <span className="inline-flex items-center gap-1.5">
-                              <ServerIcon className="h-3 w-3 text-slate-500" />
+                              <ServerIcon className="h-3 w-3 text-muted" />
                               {item.serverName}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-slate-400">
+                          <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-secondary">
                             <span className="inline-flex items-center gap-1">
-                              <GitBranch className="h-3 w-3 text-slate-500" />
+                              <GitBranch className="h-3 w-3 text-muted" />
                               {item.branch}
                               {item.commitHash && (
-                                <span className="text-slate-500">
+                                <span className="text-muted">
                                   @{item.commitHash.slice(0, 7)}
                                 </span>
                               )}
@@ -778,7 +778,7 @@ export function OverviewPage({
                           </td>
                           <td
                             title={new Date(item.startedAt).toLocaleString()}
-                            className="whitespace-nowrap px-4 py-2.5 text-right text-slate-400 tabular-nums"
+                            className="whitespace-nowrap px-4 py-2.5 text-right text-secondary tabular-nums"
                           >
                             {formatRelativeTime(item.startedAt)}
                           </td>

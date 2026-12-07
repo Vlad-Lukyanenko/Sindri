@@ -26,31 +26,31 @@ export function UninstallDockerModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-rose-500/40 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="w-full max-w-lg rounded-xl border border-rose-500/40 bg-card shadow-2xl">
+        <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
               <AlertTriangle className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2 className="text-base font-semibold text-primary">
                 Uninstall Docker
               </h2>
-              <p className="text-xs text-slate-400">
-                Fresh Start on <span className="font-mono text-slate-300">{server.name}</span>
+              <p className="text-xs text-secondary">
+                Fresh Start on <span className="font-mono text-secondary">{server.name}</span>
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+            className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 p-5">
           <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-200">
             <p className="font-semibold text-rose-300">
               Warning: This action is destructive and irreversible.
@@ -64,40 +64,44 @@ export function UninstallDockerModal({
             </p>
           </div>
 
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-300">
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-subtle bg-input/70 p-3 text-xs text-secondary">
             <input
               type="checkbox"
               checked={wipeData}
               onChange={(e) => setWipeData(e.target.checked)}
-              className="mt-0.5 rounded border-slate-700 bg-slate-950 accent-rose-500"
+              className="mt-0.5 rounded border-strong bg-input accent-rose-500"
             />
             <div>
-              <span className="font-medium text-slate-100">
+              <span className="font-medium text-primary">
                 Also wipe all app &amp; database files (/opt/devopstools)
               </span>
-              <p className="mt-0.5 text-[11px] text-slate-400">
+              <p className="mt-0.5 text-[11px] text-secondary">
                 Permanently deletes deployed source repositories, compose configs,
                 Caddy proxy files, and bind-mounted database data under{" "}
-                <span className="font-mono text-slate-300">/opt/devopstools</span>.
+                <span className="font-mono text-secondary">/opt/devopstools</span>.
               </p>
             </div>
           </label>
 
           <div>
-            <label className="mb-1.5 block text-xs text-slate-300">
+            <label className="mb-1.5 block text-xs text-secondary">
               Type{" "}
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono font-semibold text-rose-300">
+              <span className="rounded bg-elevated px-1.5 py-0.5 font-mono font-semibold text-rose-300">
                 {server.name}
               </span>{" "}
               to confirm
             </label>
             <input
               type="text"
+              name="confirm_uninstall_server_name"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
               autoFocus
               value={confirmName}
               onChange={(e) => setConfirmName(e.target.value)}
               placeholder={server.name}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-600 focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
             />
           </div>
 
@@ -105,7 +109,7 @@ export function UninstallDockerModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+              className="rounded-lg border border-strong px-4 py-2 text-sm font-medium text-secondary hover:bg-elevated cursor-pointer"
             >
               Cancel
             </button>

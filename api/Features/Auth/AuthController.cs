@@ -24,6 +24,13 @@ public class AuthController(
     ILogger<AuthController> logger) : ControllerBase
 {
     private const int MinPasswordLength = 8;
+    private const string DefaultTheme = "midnight";
+    private static readonly HashSet<string> AllowedThemes = new(StringComparer.Ordinal)
+    {
+        "midnight",
+        "graphite",
+        "light"
+    };
     private static readonly TimeSpan EmailConfirmationLifetime = TimeSpan.FromHours(24);
     private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromHours(1);
 
@@ -36,6 +43,7 @@ public class AuthController(
 
         var isAuthenticated = false;
         string? email = null;
+        string? theme = null;
 
         if (User.Identity?.IsAuthenticated == true)
         {
@@ -47,6 +55,7 @@ public class AuthController(
                 {
                     isAuthenticated = true;
                     email = user.Email;
+                    theme = AllowedThemes.Contains(user.Theme) ? user.Theme : DefaultTheme;
                 }
                 else
                 {
@@ -59,7 +68,7 @@ public class AuthController(
             }
         }
 
-        return Ok(new AuthStatusDto(isAuthenticated, email, registrationAllowed, hasUsers));
+        return Ok(new AuthStatusDto(isAuthenticated, email, registrationAllowed, hasUsers, theme));
     }
 
     [AllowAnonymous]
@@ -269,7 +278,44 @@ public class AuthController(
             principal,
             authProperties);
 
-        return Ok(new { email = user.Email });
+        return Ok(new
+        {
+            email = user.Email,
+            theme = AllowedThemes.Contains(user.Theme) ? user.Theme : DefaultTheme
+        });
+    }
+
+    [Authorize]
+    [HttpPut("preferences")]
+    public async Task<ActionResult<UserPreferencesDto>> UpdatePreferences(
+        [FromBody] UpdatePreferencesRequest request,
+        CancellationToken ct)
+    {
+        var normalizedTheme = (request.Theme ?? string.Empty).Trim().ToLowerInvariant();
+        if (!AllowedThemes.Contains(normalizedTheme))
+        {
+            return BadRequest(new
+            {
+                error = $"Invalid theme '{request.Theme}'. Allowed themes: {string.Join(", ", AllowedThemes)}."
+            });
+        }
+
+        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized(new { error = "Invalid session." });
+        }
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+        {
+            return Unauthorized(new { error = "User not found." });
+        }
+
+        user.Theme = normalizedTheme;
+        await db.SaveChangesAsync(ct);
+
+        return Ok(new UserPreferencesDto(user.Theme));
     }
 
     [Authorize]

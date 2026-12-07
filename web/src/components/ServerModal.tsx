@@ -1,14 +1,15 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { X, Upload, KeyRound } from "lucide-react";
+import { X, Upload, KeyRound, BookOpen } from "lucide-react";
 import type { CreateServerRequest, Server, UpdateServerRequest } from "../types";
 
 interface ServerModalProps {
   server?: Server | null;
   onClose: () => void;
+  onOpenDocs?: (docId?: string) => void;
   onSave: (data: CreateServerRequest | UpdateServerRequest, existingId?: string) => Promise<void>;
 }
 
-export function ServerModal({ server, onClose, onSave }: ServerModalProps) {
+export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModalProps) {
   const isEdit = Boolean(server);
 
   const [name, setName] = useState(server?.name ?? "");
@@ -78,24 +79,24 @@ export function ServerModal({ server, onClose, onSave }: ServerModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="w-full max-w-lg rounded-xl border border-subtle bg-card shadow-2xl">
+        <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-indigo-400" />
-            <h2 className="text-base font-semibold text-slate-100">
+            <KeyRound className="h-4 w-4 text-accent-text" />
+            <h2 className="text-base font-semibold text-primary">
               {isEdit ? "Edit Server" : "Add Linux Server"}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+            className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 p-5">
           {error && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               {error}
@@ -103,94 +104,128 @@ export function ServerModal({ server, onClose, onSave }: ServerModalProps) {
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-secondary">
               Server Name
             </label>
             <input
               type="text"
+              name="vm_display_name"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. prod-eu-1"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="mb-1 block text-xs font-medium text-slate-300">
+              <label className="mb-1 block text-xs font-medium text-secondary">
                 Host / IP
               </label>
               <input
                 type="text"
+                name="vm_ssh_host"
+                autoComplete="off"
+                data-1p-ignore="true"
+                data-lpignore="true"
                 required
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
                 placeholder="192.168.1.50 or vm.example.com"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
+              <label className="mb-1 block text-xs font-medium text-secondary">
                 SSH Port
               </label>
               <input
                 type="number"
+                name="vm_ssh_port"
+                autoComplete="off"
                 required
                 min={1}
                 max={65535}
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary focus:border-accent focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-secondary">
               Username
             </label>
             <input
               type="text"
+              name="vm_ssh_user"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="root or ubuntu"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
             />
           </div>
 
           <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-300">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-secondary">
                 SSH Private Key {isEdit && "(leave blank to keep existing)"}
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-indigo-400 hover:text-indigo-300">
-                <Upload className="h-3.5 w-3.5" />
-                Load file
-                <input
-                  type="file"
-                  className="hidden"
-                  onChange={handleKeyFileUpload}
-                />
-              </label>
+              <div className="flex items-center gap-3">
+                {onOpenDocs && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDocs("ssh-setup")}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    SSH key guide
+                  </button>
+                )}
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-accent-text hover:underline">
+                  <Upload className="h-3.5 w-3.5" />
+                  Load file
+                  <input
+                    type="file"
+                    className="hidden"
+                    onChange={handleKeyFileUpload}
+                  />
+                </label>
+              </div>
             </div>
             <textarea
               rows={5}
+              name="vm_ssh_private_key"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
               required={!isEdit}
               value={privateKey}
               onChange={(e) => setPrivateKey(e.target.value)}
               placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-secondary">
               Key Passphrase (optional)
             </label>
             <input
               type="password"
+              name="vm_ssh_passphrase"
+              autoComplete="new-password"
+              data-1p-ignore="true"
+              data-lpignore="true"
               disabled={clearPassphrase}
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
@@ -199,15 +234,15 @@ export function ServerModal({ server, onClose, onSave }: ServerModalProps) {
                   ? "•••••••• (leave blank to keep existing)"
                   : "Optional passphrase"
               }
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
             />
             {isEdit && server?.hasPassphrase && (
-              <label className="mt-2 inline-flex items-center gap-2 text-xs text-slate-400">
+              <label className="mt-2 inline-flex items-center gap-2 text-xs text-secondary">
                 <input
                   type="checkbox"
                   checked={clearPassphrase}
                   onChange={(e) => setClearPassphrase(e.target.checked)}
-                  className="rounded border-slate-700 bg-slate-950"
+                  className="rounded border-strong bg-input"
                 />
                 Remove saved passphrase
               </label>
@@ -218,14 +253,14 @@ export function ServerModal({ server, onClose, onSave }: ServerModalProps) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+              className="rounded-lg border border-strong px-4 py-2 text-sm font-medium text-secondary hover:bg-elevated cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
             >
               {saving ? "Saving..." : isEdit ? "Save Changes" : "Add Server"}
             </button>

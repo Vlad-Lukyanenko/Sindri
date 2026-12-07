@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2 } from "lucide-react";
+import { Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut } from "lucide-react";
 import { appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
+import { DocsPage } from "./components/DocsPage";
+import { DEFAULT_DOC_ID, getDocArticle } from "./docs/docsRegistry";
 import { ServerHeader } from "./components/ServerHeader";
 import { ServerMetricsBar } from "./components/ServerMetricsBar";
 import { ServerModal } from "./components/ServerModal";
@@ -18,6 +20,13 @@ import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
 import { ServerHardeningModal } from "./components/ServerHardeningModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
 import { WebTerminal } from "./components/WebTerminal";
+import { SettingsModal } from "./components/SettingsModal";
+import {
+  applyTheme,
+  getStoredTheme,
+  isValidThemeId,
+  type ThemeId,
+} from "./themes/themes";
 import type {
   AuthStatus,
   CatalogService,
@@ -41,6 +50,11 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(() => getStoredTheme());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [savingTheme, setSavingTheme] = useState(false);
+  const [themeError, setThemeError] = useState<string | null>(null);
   const [locationState, setLocationState] = useState(() => ({
     pathname: window.location.pathname,
     search: window.location.search,
@@ -62,6 +76,10 @@ export default function App() {
     try {
       const status = await authApi.status();
       setAuthStatus(status);
+      if (status.isAuthenticated && isValidThemeId(status.theme)) {
+        const applied = applyTheme(status.theme, true);
+        setTheme(applied);
+      }
     } catch (err) {
       setAuthError(
         err instanceof Error
@@ -109,6 +127,8 @@ export default function App() {
 
   const [servers, setServers] = useState<Server[]>([]);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
+  const [showDocs, setShowDocs] = useState(false);
+  const [activeDocId, setActiveDocId] = useState<string>(DEFAULT_DOC_ID);
   const [activeTab, setActiveTab] = useState<DashboardTab>("apps");
   const [onlineStatus, setOnlineStatus] = useState<
     Record<string, "online" | "offline" | "unknown">
@@ -236,12 +256,35 @@ export default function App() {
         registrationAllowed: prev?.registrationAllowed ?? true,
         hasUsers: true,
       }));
+      void refreshAuthStatus();
       navigate("/");
     },
-    [navigate]
+    [navigate, refreshAuthStatus]
   );
 
+  const handleSelectTheme = useCallback(async (nextTheme: ThemeId) => {
+    setThemeError(null);
+    const applied = applyTheme(nextTheme, true);
+    setTheme(applied);
+    setAuthStatus((prev) => (prev ? { ...prev, theme: applied } : prev));
+    setSavingTheme(true);
+    try {
+      const saved = await authApi.updatePreferences(applied);
+      if (isValidThemeId(saved.theme)) {
+        const synced = applyTheme(saved.theme, true);
+        setTheme(synced);
+      }
+    } catch (err) {
+      setThemeError(
+        err instanceof Error ? err.message : "Failed to save theme preference."
+      );
+    } finally {
+      setSavingTheme(false);
+    }
+  }, []);
+
   const handleLogout = useCallback(async () => {
+    setLogoutConfirmOpen(false);
     setLoggingOut(true);
     try {
       await authApi.logout();
@@ -250,6 +293,8 @@ export default function App() {
     } finally {
       setServers([]);
       setSelectedServerId(null);
+      setShowDocs(false);
+      setActiveDocId(DEFAULT_DOC_ID);
       setApps([]);
       setDeployedServices([]);
       setContainers([]);
@@ -300,6 +345,7 @@ export default function App() {
     payload: CreateServerRequest | UpdateServerRequest,
     existingId?: string
   ) => {
+    setShowDocs(false);
     if (existingId) {
       await serversApi.update(existingId, payload as UpdateServerRequest);
       await loadServers(existingId);
@@ -320,17 +366,28 @@ export default function App() {
     });
   }, []);
 
+  const openDocs = useCallback((docId?: string) => {
+    if (docId) {
+      setActiveDocId(getDocArticle(docId).id);
+    }
+    setSelectedServerId(null);
+    setShowDocs(true);
+  }, []);
+
   const handleSelectServer = useCallback((serverId: string) => {
+    setShowDocs(false);
     setSelectedServerId(serverId);
     setActiveTab("apps");
   }, []);
 
   const handleOpenTerminalForServer = useCallback((serverId: string) => {
+    setShowDocs(false);
     setSelectedServerId(serverId);
     setActiveTab("terminal");
   }, []);
 
   const handleOpenHardeningForServer = useCallback((serverId: string) => {
+    setShowDocs(false);
     pendingHardeningServerIdRef.current = serverId;
     setSelectedServerId(serverId);
     setActiveTab("apps");
@@ -617,9 +674,9 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-300">
+      <div className="flex h-screen items-center justify-center bg-app text-secondary">
         <div className="flex items-center gap-2.5 text-sm">
-          <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
+          <Loader2 className="h-5 w-5 animate-spin text-accent-text" />
           <span>Loading Sindri...</span>
         </div>
       </div>
@@ -628,12 +685,12 @@ export default function App() {
 
   if (!authStatus) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-950 px-4 text-slate-100">
-        <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center shadow-2xl">
-          <h2 className="text-base font-semibold text-slate-100">
+      <div className="flex h-screen items-center justify-center bg-app px-4 text-primary">
+        <div className="w-full max-w-sm rounded-2xl border border-subtle bg-card p-6 text-center shadow-2xl">
+          <h2 className="text-base font-semibold text-primary">
             Unable to reach Sindri API
           </h2>
-          <p className="mt-2 text-xs text-slate-400">
+          <p className="mt-2 text-xs text-secondary">
             {authError ?? "Check that the backend server is running and try again."}
           </p>
           <button
@@ -642,7 +699,7 @@ export default function App() {
               setAuthLoading(true);
               void refreshAuthStatus();
             }}
-            className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+            className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
           >
             Retry
           </button>
@@ -665,20 +722,31 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex h-screen overflow-hidden bg-app text-primary">
       <Sidebar
         servers={servers}
         selectedServerId={selectedServerId}
+        activeView={
+          selectedServer ? "server" : showDocs ? "docs" : "overview"
+        }
         onlineStatus={onlineStatus}
         userEmail={authStatus.email ?? ""}
         loggingOut={loggingOut}
-        onSelectOverview={() => setSelectedServerId(null)}
+        onSelectOverview={() => {
+          setShowDocs(false);
+          setSelectedServerId(null);
+        }}
+        onSelectDocs={() => openDocs()}
         onSelect={(id) => handleSelectServer(id)}
         onAddServer={() => {
           setEditingServer(null);
           setModalOpen(true);
         }}
-        onLogout={() => void handleLogout()}
+        onOpenSettings={() => {
+          setThemeError(null);
+          setSettingsOpen(true);
+        }}
+        onLogout={() => setLogoutConfirmOpen(true)}
       />
 
       <main className="flex flex-1 flex-col overflow-hidden">
@@ -708,18 +776,18 @@ export default function App() {
               refreshTrigger={metricsRefreshTrigger}
             />
 
-            <div className="flex items-center gap-1 border-b border-slate-800 bg-slate-900/30 px-6">
+            <div className="flex items-center gap-1 border-b border-subtle bg-card/50 px-6">
               <button
                 onClick={() => setActiveTab("apps")}
                 className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "apps"
-                    ? "border-indigo-500 text-indigo-400"
-                    : "border-transparent text-slate-400 hover:text-slate-200"
+                    ? "border-accent text-accent-text"
+                    : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
                 <Code2 className="h-3.5 w-3.5" />
                 Applications
-                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                <span className="rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-secondary">
                   {apps.length}
                 </span>
               </button>
@@ -728,13 +796,13 @@ export default function App() {
                 onClick={() => setActiveTab("services")}
                 className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "services"
-                    ? "border-indigo-500 text-indigo-400"
-                    : "border-transparent text-slate-400 hover:text-slate-200"
+                    ? "border-accent text-accent-text"
+                    : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
                 Services
-                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                <span className="rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-secondary">
                   {deployedServices.length}
                 </span>
               </button>
@@ -743,13 +811,13 @@ export default function App() {
                 onClick={() => setActiveTab("containers")}
                 className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "containers"
-                    ? "border-indigo-500 text-indigo-400"
-                    : "border-transparent text-slate-400 hover:text-slate-200"
+                    ? "border-accent text-accent-text"
+                    : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
                 <Box className="h-3.5 w-3.5" />
                 Containers
-                <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                <span className="rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-secondary">
                   {containers.length}
                 </span>
               </button>
@@ -758,8 +826,8 @@ export default function App() {
                 onClick={() => setActiveTab("terminal")}
                 className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "terminal"
-                    ? "border-indigo-500 text-indigo-400"
-                    : "border-transparent text-slate-400 hover:text-slate-200"
+                    ? "border-accent text-accent-text"
+                    : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
                 <TerminalIcon className="h-3.5 w-3.5" />
@@ -803,7 +871,7 @@ export default function App() {
               {activeTab === "containers" && (
                 <>
                   <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
                       Containers ({containers.length})
                     </h3>
                   </div>
@@ -826,6 +894,11 @@ export default function App() {
               )}
             </div>
           </>
+        ) : showDocs ? (
+          <DocsPage
+            activeDocId={activeDocId}
+            onSelectDoc={(docId) => setActiveDocId(getDocArticle(docId).id)}
+          />
         ) : (
           <OverviewPage
             refreshTrigger={overviewRefreshTrigger}
@@ -845,6 +918,10 @@ export default function App() {
         <ServerModal
           server={editingServer}
           onClose={() => setModalOpen(false)}
+          onOpenDocs={(docId) => {
+            setModalOpen(false);
+            openDocs(docId);
+          }}
           onSave={handleSaveServer}
         />
       )}
@@ -854,6 +931,10 @@ export default function App() {
           server={selectedServer}
           editingApp={editingApp}
           onClose={() => setAppModalOpen(false)}
+          onOpenDocs={(docId) => {
+            setAppModalOpen(false);
+            openDocs(docId);
+          }}
           onCreated={(app, deployNow) => {
             setAppModalOpen(false);
             void loadApps(selectedServer.id);
@@ -864,6 +945,9 @@ export default function App() {
           onUpdated={() => {
             setAppModalOpen(false);
             void loadApps(selectedServer.id);
+            if (selectedServer.dockerInstalled) {
+              void loadContainers(selectedServer);
+            }
           }}
         />
       )}
@@ -926,8 +1010,70 @@ export default function App() {
         />
       )}
 
+      {settingsOpen && (
+        <SettingsModal
+          currentTheme={theme}
+          userEmail={authStatus.email ?? ""}
+          savingTheme={savingTheme}
+          themeError={themeError}
+          onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {logoutConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !loggingOut) {
+              setLogoutConfirmOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-subtle bg-card p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/30">
+                <LogOut className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-primary">
+                  Confirm Logout
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-secondary">
+                  Are you sure you want to log out of{" "}
+                  <span className="font-medium text-primary">
+                    {authStatus.email}
+                  </span>
+                  ?
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                disabled={loggingOut}
+                className="rounded-lg border border-strong bg-elevated px-4 py-2 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+              >
+                No
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                disabled={loggingOut}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
+              >
+                {loggingOut && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Yes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {syncToast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-2xl backdrop-blur-xs">
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-card/95 px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-2xl backdrop-blur-xs">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{syncToast}</span>
         </div>

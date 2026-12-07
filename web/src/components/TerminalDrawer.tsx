@@ -197,7 +197,7 @@ export function TerminalDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-6">
-      <div className="flex h-[75vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-xl border border-slate-700 bg-slate-950 shadow-2xl sm:rounded-xl">
+      <div className="terminal-surface flex h-[75vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-xl border border-slate-700 bg-slate-950 shadow-2xl sm:rounded-xl">
         <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <Terminal className="h-4 w-4 shrink-0 text-indigo-400" />

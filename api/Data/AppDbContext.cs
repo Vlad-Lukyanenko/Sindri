@@ -90,6 +90,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(u => u.Email).IsRequired().HasMaxLength(255);
             entity.Property(u => u.PasswordHash).IsRequired();
             entity.Property(u => u.IsEmailConfirmed).HasDefaultValue(false);
+            entity.Property(u => u.Theme).IsRequired().HasMaxLength(32).HasDefaultValue("midnight");
             entity.Property(u => u.CreatedAt).IsRequired();
 
             entity.HasIndex(u => u.Email).IsUnique();

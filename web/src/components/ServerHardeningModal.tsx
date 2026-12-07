@@ -127,9 +127,9 @@ export function ServerHardeningModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2.5">
             {allOk ? (
               <ShieldCheck className="h-5 w-5 text-emerald-400" />
@@ -137,12 +137,12 @@ export function ServerHardeningModal({
               <ShieldAlert className="h-5 w-5 text-amber-400" />
             )}
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2 className="text-base font-semibold text-primary">
                 Server Hardening &amp; Health
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-secondary">
                 {server.name} ·{" "}
-                <span className="font-mono text-slate-300">
+                <span className="font-mono text-secondary">
                   {server.username}@{server.host}:{server.port}
                 </span>
               </p>
@@ -154,7 +154,7 @@ export function ServerHardeningModal({
               type="button"
               onClick={() => void runAudit(true)}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${rechecking ? "animate-spin" : ""}`} />
               Re-check
@@ -163,7 +163,7 @@ export function ServerHardeningModal({
               type="button"
               onClick={onClose}
               disabled={runningAction !== null}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-50 cursor-pointer"
+              className="rounded-lg p-1.5 text-secondary hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -187,14 +187,14 @@ export function ServerHardeningModal({
           )}
 
           {loading && !audit ? (
-            <div className="flex items-center justify-center gap-2.5 py-14 text-sm text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+            <div className="flex items-center justify-center gap-2.5 py-14 text-sm text-secondary">
+              <Loader2 className="h-4 w-4 animate-spin text-accent-text" />
               Running security &amp; swap audit over SSH...
             </div>
           ) : audit ? (
             <>
               {/* 1. Swap Memory */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <div className="rounded-xl border border-subtle bg-app/60 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
                     <div
@@ -208,16 +208,16 @@ export function ServerHardeningModal({
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-medium text-slate-100">Swap Memory</h3>
+                        <h3 className="text-sm font-medium text-primary">Swap Memory</h3>
                         {audit.swap.status === "ok" ? (
                           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                         ) : (
                           <AlertTriangle className="h-4 w-4 text-amber-400" />
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-400">
+                      <p className="mt-0.5 text-xs text-secondary">
                         {audit.swap.details} ·{" "}
-                        <span className="text-slate-500">
+                        <span className="text-muted">
                           {formatBytes(audit.swap.diskAvailableBytes)} free on /
                         </span>
                       </p>
@@ -235,7 +235,7 @@ export function ServerHardeningModal({
                       onClick={() => void executeAction("swap")}
                       disabled={busy || !audit.swap.canAutoFix}
                       title={audit.swap.blockedReason ?? "Create 2GB /swapfile with vm.swappiness=10"}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                     >
                       {runningAction === "swap" && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -251,7 +251,7 @@ export function ServerHardeningModal({
               </div>
 
               {/* 2. SSH Key-Only Access */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <div className="rounded-xl border border-subtle bg-app/60 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
                     <div
@@ -265,7 +265,7 @@ export function ServerHardeningModal({
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-medium text-slate-100">
+                        <h3 className="text-sm font-medium text-primary">
                           SSH Key-Only Access
                         </h3>
                         {audit.sshPasswordAuth.status === "ok" ? (
@@ -274,9 +274,9 @@ export function ServerHardeningModal({
                           <AlertTriangle className="h-4 w-4 text-amber-400" />
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-400">
+                      <p className="mt-0.5 text-xs text-secondary">
                         {audit.sshPasswordAuth.details} ·{" "}
-                        <span className="text-slate-500">
+                        <span className="text-muted">
                           authorized_keys:{" "}
                           {audit.sshPasswordAuth.hasAuthorizedKeys ? "present" : "missing/empty"}
                         </span>
@@ -326,7 +326,7 @@ export function ServerHardeningModal({
                       <button
                         type="button"
                         onClick={() => setConfirmingAction(null)}
-                        className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-700 cursor-pointer"
+                        className="rounded-md border border-strong bg-elevated px-2.5 py-1 text-xs text-secondary hover:bg-card-hover cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -343,7 +343,7 @@ export function ServerHardeningModal({
               </div>
 
               {/* 3. UFW Firewall */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <div className="rounded-xl border border-subtle bg-app/60 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
                     <div
@@ -357,14 +357,14 @@ export function ServerHardeningModal({
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-medium text-slate-100">UFW Firewall</h3>
+                        <h3 className="text-sm font-medium text-primary">UFW Firewall</h3>
                         {audit.ufw.status === "ok" ? (
                           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                         ) : (
                           <AlertTriangle className="h-4 w-4 text-amber-400" />
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-400">{audit.ufw.details}</p>
+                      <p className="mt-0.5 text-xs text-secondary">{audit.ufw.details}</p>
                     </div>
                   </div>
 
@@ -375,7 +375,7 @@ export function ServerHardeningModal({
                         setConfirmingAction((prev) => (prev === "ufw" ? null : "ufw"))
                       }
                       disabled={busy || !audit.ufw.canAutoFix}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                     >
                       {runningAction === "ufw" && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -396,7 +396,7 @@ export function ServerHardeningModal({
                     {audit.ufw.rules.map((rule, idx) => (
                       <span
                         key={`${rule}-${idx}`}
-                        className="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-300"
+                        className="rounded-md border border-subtle bg-card px-2 py-0.5 font-mono text-[11px] text-secondary"
                       >
                         {rule}
                       </span>
@@ -416,14 +416,14 @@ export function ServerHardeningModal({
                       <button
                         type="button"
                         onClick={() => setConfirmingAction(null)}
-                        className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-700 cursor-pointer"
+                        className="rounded-md border border-strong bg-elevated px-2.5 py-1 text-xs text-secondary hover:bg-card-hover cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
                         onClick={() => void executeAction("ufw")}
-                        className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 cursor-pointer"
+                        className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-hover cursor-pointer"
                       >
                         Confirm
                       </button>
@@ -433,7 +433,7 @@ export function ServerHardeningModal({
               </div>
 
               {/* 4. Fail2ban */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <div className="rounded-xl border border-subtle bg-app/60 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
                     <div
@@ -447,7 +447,7 @@ export function ServerHardeningModal({
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-medium text-slate-100">
+                        <h3 className="text-sm font-medium text-primary">
                           Fail2ban Intrusion Prevention
                         </h3>
                         {audit.fail2ban.status === "ok" ? (
@@ -456,7 +456,7 @@ export function ServerHardeningModal({
                           <AlertTriangle className="h-4 w-4 text-amber-400" />
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-400">{audit.fail2ban.details}</p>
+                      <p className="mt-0.5 text-xs text-secondary">{audit.fail2ban.details}</p>
                     </div>
                   </div>
 
@@ -465,7 +465,7 @@ export function ServerHardeningModal({
                       type="button"
                       onClick={() => void executeAction("fail2ban")}
                       disabled={busy || !audit.fail2ban.canAutoFix}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                     >
                       {runningAction === "fail2ban" && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -495,12 +495,12 @@ export function ServerHardeningModal({
                       Danger Zone — Fresh Start
                     </h3>
                     {!server.dockerInstalled && (
-                      <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
+                      <span className="rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-secondary">
                         Docker is not installed
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-400">
+                  <p className="mt-0.5 text-xs text-secondary">
                     Uninstall Docker Engine, stop and delete all containers, images,
                     volumes, and reset this VM in Sindri.
                   </p>
@@ -526,8 +526,8 @@ export function ServerHardeningModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-800 px-5 py-3">
-          <span className="text-[11px] text-slate-500">
+        <div className="flex items-center justify-between border-t border-subtle px-5 py-3">
+          <span className="text-[11px] text-muted">
             {audit
               ? `Last checked ${new Date(audit.checkedAt).toLocaleTimeString()}`
               : "Live SSH security audit"}
@@ -536,7 +536,7 @@ export function ServerHardeningModal({
             type="button"
             onClick={onClose}
             disabled={runningAction !== null}
-            className="rounded-lg border border-slate-700 px-4 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            className="rounded-lg border border-strong px-4 py-1.5 text-xs font-medium text-secondary hover:bg-elevated disabled:opacity-50 cursor-pointer"
           >
             Close
           </button>

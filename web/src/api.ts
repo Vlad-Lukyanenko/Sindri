@@ -22,9 +22,11 @@ import type {
   TestConnectionResponse,
   UpdateServerRequest,
   UpdateWebAppRequest,
+  UserPreferences,
   WebApp,
   WebAppDetail,
 } from "./types";
+import { isValidThemeId, type ThemeId } from "./themes/themes";
 
 export class ApiError extends Error {
   status: number;
@@ -95,8 +97,14 @@ export const authApi = {
       email: typeof raw.email === "string" ? raw.email : null,
       registrationAllowed: Boolean(raw.registrationAllowed),
       hasUsers: Boolean(raw.hasUsers),
+      theme: isValidThemeId(raw.theme) ? raw.theme : null,
     };
   },
+  updatePreferences: (theme: ThemeId) =>
+    request<UserPreferences>("/api/auth/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ theme }),
+    }),
   register: (email: string, password: string) =>
     request<{ message: string }>("/api/auth/register", {
       method: "POST",
@@ -113,7 +121,7 @@ export const authApi = {
       body: JSON.stringify({ email }),
     }),
   login: (email: string, password: string) =>
-    request<{ email: string }>("/api/auth/login", {
+    request<{ email: string; theme?: ThemeId }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
@@ -240,6 +248,11 @@ export const appsApi = {
   update: (serverId: string, appId: string, data: UpdateWebAppRequest) =>
     request<WebApp>(`/api/servers/${serverId}/apps/${appId}`, {
       method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  applyConfig: (serverId: string, appId: string, data: UpdateWebAppRequest) =>
+    request<WebApp>(`/api/servers/${serverId}/apps/${appId}/apply-config`, {
+      method: "POST",
       body: JSON.stringify(data),
     }),
   delete: (serverId: string, appId: string) =>

@@ -46,11 +46,11 @@ export function ServerHeader({
   onDelete,
 }: ServerHeaderProps) {
   return (
-    <div className="border-b border-slate-800 bg-slate-900/50 px-6 py-5">
+    <div className="border-b border-subtle bg-card/50 px-6 py-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex items-center gap-3">
-            <h2 className="text-xl font-semibold text-slate-100">{server.name}</h2>
+            <h2 className="text-xl font-semibold text-primary">{server.name}</h2>
             {server.dockerInstalled ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
                 <Container className="h-3.5 w-3.5" />
@@ -69,13 +69,13 @@ export function ServerHeader({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-            <span className="font-mono text-slate-300">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
+            <span className="font-mono text-secondary">
               {server.username}@{server.host}:{server.port}
             </span>
             {server.osInfo && (
-              <span className="inline-flex items-center gap-1 text-slate-400">
-                <Cpu className="h-3.5 w-3.5 text-slate-500" />
+              <span className="inline-flex items-center gap-1 text-secondary">
+                <Cpu className="h-3.5 w-3.5 text-muted" />
                 {server.osInfo}
               </span>
             )}
@@ -86,9 +86,9 @@ export function ServerHeader({
           <button
             onClick={onTestConnection}
             disabled={testing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
           >
-            <PlugZap className={`h-3.5 w-3.5 text-indigo-400 ${testing ? "animate-pulse" : ""}`} />
+            <PlugZap className={`h-3.5 w-3.5 text-accent-text ${testing ? "animate-pulse" : ""}`} />
             {testing ? "Testing..." : "Test Connection"}
           </button>
 
@@ -96,17 +96,17 @@ export function ServerHeader({
             onClick={onOpenHardening}
             title="Server Hardening & Swap"
             aria-label="Server Hardening & Swap"
-            className="relative inline-flex items-center rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
+            className="relative inline-flex items-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
           >
             {hardeningWarningsCount !== null && hardeningWarningsCount > 0 ? (
               <>
                 <ShieldAlert className="h-4 w-4 text-amber-400" />
-                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-slate-900" />
+                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-card" />
               </>
             ) : hardeningWarningsCount === 0 ? (
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
             ) : (
-              <ShieldCheck className="h-4 w-4 text-slate-300" />
+              <ShieldCheck className="h-4 w-4 text-secondary" />
             )}
           </button>
 
@@ -138,7 +138,7 @@ export function ServerHeader({
           <button
             onClick={onRefresh}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
             Refresh
@@ -147,7 +147,7 @@ export function ServerHeader({
           <button
             onClick={onEdit}
             title="Edit Server"
-            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
+            className="inline-flex items-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
@@ -155,7 +155,7 @@ export function ServerHeader({
           <button
             onClick={onDelete}
             title="Delete Server"
-            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+            className="inline-flex items-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>

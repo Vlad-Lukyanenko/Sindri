@@ -92,7 +92,7 @@ function ServiceIcon({ serviceId }: { serviceId: string }) {
     case "mongodb":
       return <Leaf className="h-5 w-5 text-emerald-400" />;
     default:
-      return <Layers className="h-5 w-5 text-indigo-400" />;
+      return <Layers className="h-5 w-5 text-accent-text" />;
   }
 }
 
@@ -103,7 +103,7 @@ function getCardAccentClass(serviceId: string): string {
     case "mssql":
       return "hover:border-rose-500/50";
     default:
-      return "hover:border-indigo-500/50";
+      return "hover:border-accent/50";
   }
 }
 
@@ -114,7 +114,7 @@ function getIconRingClass(serviceId: string): string {
     case "mssql":
       return "bg-rose-500/10 ring-rose-500/30 group-hover:ring-rose-400/50";
     default:
-      return "bg-slate-900 ring-slate-800 group-hover:ring-indigo-500/30";
+      return "bg-card ring-subtle group-hover:ring-accent/30";
   }
 }
 
@@ -229,8 +229,8 @@ export function ServiceCatalogModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="border-b border-slate-800 px-5 py-4">
+      <div className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
+        <div className="border-b border-subtle px-5 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               {selectedService && (
@@ -240,19 +240,19 @@ export function ServiceCatalogModal({
                     setSelectedService(null);
                     setError(null);
                   }}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+                  className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
               )}
               <div>
-                <h2 className="text-base font-semibold text-slate-100">
+                <h2 className="text-base font-semibold text-primary">
                   {selectedService
                     ? `Configure ${selectedService.name}`
                     : "1-Click Service Catalog"}
                 </h2>
-                <p className="text-xs text-slate-400">
-                  Target VM: <span className="font-mono text-slate-300">{server.name}</span> ({server.host})
+                <p className="text-xs text-secondary">
+                  Target VM: <span className="font-mono text-secondary">{server.name}</span> ({server.host})
                 </p>
               </div>
             </div>
@@ -260,7 +260,7 @@ export function ServiceCatalogModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+              className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -273,8 +273,8 @@ export function ServiceCatalogModal({
                 onClick={() => setSelectedGroup("All")}
                 className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
                   selectedGroup === "All"
-                    ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
-                    : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                    ? "border-accent/50 bg-accent/20 text-indigo-200"
+                    : "border-subtle bg-input/60 text-secondary hover:border-strong hover:text-primary"
                 }`}
               >
                 All ({catalog.length})
@@ -286,8 +286,8 @@ export function ServiceCatalogModal({
                   onClick={() => setSelectedGroup(group)}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
                     selectedGroup === group
-                      ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
-                      : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                      ? "border-accent/50 bg-accent/20 text-indigo-200"
+                      : "border-subtle bg-input/60 text-secondary hover:border-strong hover:text-primary"
                   }`}
                 >
                   {group} ({services.length})
@@ -303,10 +303,10 @@ export function ServiceCatalogModal({
               {visibleGroups.map(({ group, services }) => (
                 <section key={group}>
                   <div className="mb-3 flex items-center gap-3">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
                       {group}
                     </h3>
-                    <div className="h-px flex-1 bg-slate-800/80" />
+                    <div className="h-px flex-1 bg-elevated/80" />
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -315,7 +315,7 @@ export function ServiceCatalogModal({
                         key={svc.id}
                         type="button"
                         onClick={() => handleSelectService(svc)}
-                        className={`group flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-left transition hover:bg-slate-800/60 cursor-pointer ${getCardAccentClass(svc.id)}`}
+                        className={`group flex flex-col justify-between rounded-xl border border-subtle bg-input/60 p-4 text-left transition hover:bg-elevated/60 cursor-pointer ${getCardAccentClass(svc.id)}`}
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
@@ -325,7 +325,7 @@ export function ServiceCatalogModal({
                               </div>
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <span className="text-sm font-semibold text-slate-100">
+                                  <span className="text-sm font-semibold text-primary">
                                     {svc.name}
                                   </span>
                                   {svc.id === "mssql" && (
@@ -334,21 +334,21 @@ export function ServiceCatalogModal({
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-slate-400">
+                                <div className="text-[11px] text-secondary">
                                   {svc.category}
                                 </div>
                               </div>
                             </div>
                           </div>
 
-                          <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                          <p className="mt-3 text-xs leading-relaxed text-secondary">
                             {svc.description}
                           </p>
                         </div>
 
-                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
-                          <span className="truncate font-mono text-slate-500">{svc.image}</span>
-                          <span className="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-300">
+                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
+                          <span className="truncate font-mono text-muted">{svc.image}</span>
+                          <span className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary">
                             {svc.defaultPorts.map((p) => `:${p}`).join(", ")}
                           </span>
                         </div>
@@ -359,7 +359,7 @@ export function ServiceCatalogModal({
               ))}
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               {error && (
                 <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                   {error}
@@ -367,20 +367,24 @@ export function ServiceCatalogModal({
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
+                <label className="mb-1 block text-xs font-medium text-secondary">
                   Instance Name
                 </label>
                 <input
                   type="text"
+                  name="service_instance_name"
+                  autoComplete="off"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   required
                   value={instanceName}
                   onChange={(e) => setInstanceName(e.target.value.toLowerCase())}
                   placeholder={selectedService.defaultInstanceName}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-[11px] text-muted">
                   Lowercase letters, digits, and hyphens only. Installed to{" "}
-                  <span className="font-mono text-slate-400">
+                  <span className="font-mono text-secondary">
                     /opt/devopstools/services/{instanceName || "..."}
                   </span>
                 </p>
@@ -397,10 +401,10 @@ export function ServiceCatalogModal({
                       className={isPassword ? "sm:col-span-2" : ""}
                     >
                       <div className="mb-1 flex items-center justify-between">
-                        <label className="text-xs font-medium text-slate-300">
+                        <label className="text-xs font-medium text-secondary">
                           {field.label}
                           {!field.required && (
-                            <span className="ml-1 text-slate-500">(optional)</span>
+                            <span className="ml-1 text-muted">(optional)</span>
                           )}
                         </label>
                         {field.autoGeneratePassword && (
@@ -412,7 +416,7 @@ export function ServiceCatalogModal({
                                 [field.name]: generatePasswordForService(selectedService.id),
                               }))
                             }
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text hover:text-indigo-300 cursor-pointer"
                           >
                             <RefreshCw className="h-3 w-3" />
                             Regenerate
@@ -429,6 +433,10 @@ export function ServiceCatalogModal({
                               ? "number"
                               : "text"
                           }
+                          name={`service_param_${field.name}`}
+                          autoComplete={isPassword ? "new-password" : "off"}
+                          data-1p-ignore="true"
+                          data-lpignore="true"
                           required={field.required}
                           value={params[field.name] ?? ""}
                           onChange={(e) =>
@@ -438,7 +446,7 @@ export function ServiceCatalogModal({
                             }))
                           }
                           placeholder={field.placeholder ?? field.defaultValue}
-                          className={`w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none ${
+                          className={`w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none ${
                             isPassword ? "pr-10" : ""
                           }`}
                         />
@@ -451,7 +459,7 @@ export function ServiceCatalogModal({
                                 [field.name]: !prev[field.name],
                               }))
                             }
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-primary cursor-pointer"
                             title={isRevealed ? "Hide" : "Reveal"}
                           >
                             {isRevealed ? (
@@ -467,17 +475,17 @@ export function ServiceCatalogModal({
                 })}
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-800 pt-4">
+              <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+                  className="rounded-lg border border-strong px-4 py-2 text-sm font-medium text-secondary hover:bg-elevated cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover cursor-pointer"
                 >
                   <Rocket className="h-4 w-4" />
                   Deploy Service

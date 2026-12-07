@@ -58,7 +58,7 @@ function getBarColor(percent: number): string {
 function getPercentTextColor(percent: number): string {
   if (percent > 85) return "text-red-400";
   if (percent >= 70) return "text-amber-300";
-  return "text-slate-100";
+  return "text-primary";
 }
 
 export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetricsBarProps) {
@@ -224,16 +224,16 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
   if (initialLoading) {
     return (
-      <div className="border-b border-slate-800 bg-slate-900/30 px-6 py-3.5">
+      <div className="border-b border-subtle bg-card/30 px-6 py-3.5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((idx) => (
             <div
               key={idx}
-              className="animate-pulse rounded-lg border border-slate-800/80 bg-slate-900/70 p-3"
+              className="animate-pulse rounded-lg border border-subtle/80 bg-card/70 p-3"
             >
-              <div className="h-3 w-16 rounded bg-slate-800" />
-              <div className="mt-2.5 h-6 w-20 rounded bg-slate-800" />
-              <div className="mt-2 h-1.5 w-full rounded-full bg-slate-800" />
+              <div className="h-3 w-16 rounded bg-elevated" />
+              <div className="mt-2.5 h-6 w-20 rounded bg-elevated" />
+              <div className="mt-2 h-1.5 w-full rounded-full bg-elevated" />
             </div>
           ))}
         </div>
@@ -243,10 +243,10 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
   if (!metrics && error) {
     return (
-      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/30 px-6 py-2.5">
+      <div className="flex items-center justify-between border-b border-subtle bg-card/30 px-6 py-2.5">
         <span
           title={error}
-          className="inline-flex items-center gap-1.5 rounded-full bg-slate-800/90 px-2.5 py-1 text-xs text-slate-400 ring-1 ring-slate-700"
+          className="inline-flex items-center gap-1.5 rounded-full bg-elevated/90 px-2.5 py-1 text-xs text-secondary ring-1 ring-strong"
         >
           <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
           Metrics unavailable
@@ -255,7 +255,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
           onClick={() => void fetchMetrics(true)}
           disabled={refreshing}
           title="Retry fetching metrics"
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-secondary hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
         >
           <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
           Retry
@@ -269,19 +269,19 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
   const load1m = metrics.loadAverage.split(/\s+/)[0] ?? "0.00";
 
   return (
-    <div className="border-b border-slate-800 bg-slate-900/30 px-6 py-3.5">
+    <div className="border-b border-subtle bg-card/30 px-6 py-3.5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* CPU */}
         <div
           title={`Load average (1/5/15m): ${metrics.loadAverage}`}
-          className="rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5"
+          className="rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5"
         >
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
             <span className="inline-flex items-center gap-1.5">
-              <Cpu className="h-3.5 w-3.5 text-indigo-400" />
+              <Cpu className="h-3.5 w-3.5 text-accent-text" />
               CPU
             </span>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span className="font-mono text-[11px] text-muted">
               {metrics.cpuCores} {metrics.cpuCores === 1 ? "core" : "cores"} · load {load1m}
             </span>
           </div>
@@ -290,7 +290,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               {metrics.cpuPercent.toFixed(1)}%
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getBarColor(metrics.cpuPercent)}`}
               style={{ width: `${Math.min(100, Math.max(0, metrics.cpuPercent))}%` }}
@@ -299,13 +299,13 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Memory */}
-        <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+        <div className="rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5">
+          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
             <span className="inline-flex items-center gap-1.5">
               <MemoryStick className="h-3.5 w-3.5 text-sky-400" />
               Memory
             </span>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span className="font-mono text-[11px] text-muted">
               {formatBytes(metrics.ramUsedBytes)} / {formatBytes(metrics.ramTotalBytes)}
             </span>
           </div>
@@ -314,7 +314,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               {metrics.ramPercent.toFixed(1)}%
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getBarColor(metrics.ramPercent)}`}
               style={{ width: `${Math.min(100, Math.max(0, metrics.ramPercent))}%` }}
@@ -323,14 +323,14 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Disk / */}
-        <div className="relative rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+        <div className="relative rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5">
+          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
             <span className="inline-flex items-center gap-1.5">
               <HardDrive className="h-3.5 w-3.5 text-violet-400" />
               Disk /
             </span>
             <div className="flex items-center gap-1.5">
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="font-mono text-[11px] text-muted">
                 {formatBytes(metrics.diskUsedBytes)} / {formatBytes(metrics.diskTotalBytes)}
               </span>
               <button
@@ -340,7 +340,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
                 disabled={pruning}
                 title="Prune unused Docker images & build cache"
                 aria-label="Prune unused Docker images & build cache"
-                className="rounded p-0.5 text-slate-400 transition hover:bg-slate-800 hover:text-violet-300 disabled:opacity-50 cursor-pointer"
+                className="rounded p-0.5 text-secondary transition hover:bg-elevated hover:text-violet-300 disabled:opacity-50 cursor-pointer"
               >
                 {pruning ? (
                   <Loader2 className="h-3 w-3 animate-spin text-violet-400" />
@@ -361,7 +361,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
                   pruneNotice.kind === "freed"
                     ? "bg-emerald-500/15 text-emerald-300"
                     : pruneNotice.kind === "empty"
-                      ? "bg-slate-800 text-slate-400"
+                      ? "bg-elevated text-secondary"
                       : "bg-rose-500/15 text-rose-300"
                 }`}
               >
@@ -369,7 +369,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               </span>
             )}
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getBarColor(metrics.diskPercent)}`}
               style={{ width: `${Math.min(100, Math.max(0, metrics.diskPercent))}%` }}
@@ -381,23 +381,23 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               ref={popoverRef}
               role="dialog"
               aria-label="Confirm Docker prune"
-              className="absolute right-0 top-9 z-40 w-72 rounded-xl border border-slate-700/90 bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur-sm"
+              className="absolute right-0 top-9 z-40 w-72 rounded-xl border border-strong/90 bg-card/95 p-3.5 shadow-2xl backdrop-blur-sm"
             >
-              <p className="text-xs leading-relaxed text-slate-300">
+              <p className="text-xs leading-relaxed text-secondary">
                 Remove dangling Docker images and build cache? Running containers and volumes will not be affected.
               </p>
               <div className="mt-3 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setConfirmPruneOpen(false)}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:bg-slate-700 cursor-pointer"
+                  className="rounded-lg border border-strong bg-elevated px-2.5 py-1 text-xs font-medium text-secondary transition hover:bg-card-hover cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => void handlePruneDocker()}
-                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+                  className="rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
                 >
                   Prune
                 </button>
@@ -407,8 +407,8 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Uptime */}
-        <div className="flex flex-col justify-between rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+        <div className="flex flex-col justify-between rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5">
+          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-emerald-400" />
               Uptime
@@ -426,16 +426,16 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
                 onClick={() => void fetchMetrics(true)}
                 disabled={refreshing}
                 title="Refresh metrics now"
-                className="rounded p-0.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200 disabled:opacity-50 cursor-pointer"
+                className="rounded p-0.5 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
               </button>
             </div>
           </div>
-          <div className="mt-1 text-lg font-semibold tabular-nums text-slate-100">
+          <div className="mt-1 text-lg font-semibold tabular-nums text-primary">
             {formatUptime(metrics.uptimeSeconds)}
           </div>
-          <div className="mt-1.5 text-[11px] text-slate-500">
+          <div className="mt-1.5 text-[11px] text-muted">
             Updated {new Date(metrics.collectedAt).toLocaleTimeString()}
           </div>
         </div>
@@ -443,11 +443,11 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
       {pruneNotice && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2 rounded-lg border bg-slate-900/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
+          className={`fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2 rounded-lg border bg-card/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
             pruneNotice.kind === "freed"
               ? "border-emerald-500/40 text-emerald-300"
               : pruneNotice.kind === "empty"
-                ? "border-slate-700 text-slate-300"
+                ? "border-strong text-secondary"
                 : "border-rose-500/40 text-rose-300"
           }`}
         >
@@ -456,7 +456,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
           ) : (
             <CheckCircle2
               className={`h-4 w-4 shrink-0 ${
-                pruneNotice.kind === "freed" ? "text-emerald-400" : "text-slate-400"
+                pruneNotice.kind === "freed" ? "text-emerald-400" : "text-secondary"
               }`}
             />
           )}

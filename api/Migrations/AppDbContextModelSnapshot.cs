@@ -40,6 +40,13 @@ namespace DevOpsTools.Api.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Theme")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("midnight");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")

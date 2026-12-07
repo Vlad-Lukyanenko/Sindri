@@ -188,7 +188,7 @@ export function WebTerminal({ server }: WebTerminalProps) {
   }, [server.id, reconnectTick, setStatus]);
 
   return (
-    <div className="flex h-full min-h-[480px] flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#090D16] shadow-lg">
+    <div className="terminal-surface flex h-full min-h-[480px] flex-col overflow-hidden rounded-xl border border-subtle bg-[#090D16] shadow-lg">
       <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2.5 text-xs">
           <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />

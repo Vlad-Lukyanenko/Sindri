@@ -1,34 +1,49 @@
-import { Plus, Server as ServerIcon, Container, LogOut, LayoutGrid } from "lucide-react";
+import {
+  Plus,
+  Server as ServerIcon,
+  Container,
+  LogOut,
+  LayoutGrid,
+  BookOpen,
+  Settings,
+} from "lucide-react";
 import type { Server } from "../types";
 
 interface SidebarProps {
   servers: Server[];
   selectedServerId: string | null;
+  activeView: "overview" | "docs" | "server";
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
   loggingOut?: boolean;
   onSelectOverview: () => void;
+  onSelectDocs: () => void;
   onSelect: (id: string) => void;
   onAddServer: () => void;
+  onOpenSettings: () => void;
   onLogout: () => void;
 }
 
 export function Sidebar({
   servers,
   selectedServerId,
+  activeView,
   onlineStatus,
   userEmail,
   loggingOut,
   onSelectOverview,
+  onSelectDocs,
   onSelect,
   onAddServer,
+  onOpenSettings,
   onLogout,
 }: SidebarProps) {
-  const isOverviewActive = selectedServerId === null;
+  const isOverviewActive = activeView === "overview";
+  const isDocsActive = activeView === "docs";
 
   return (
-    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
-      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-4">
+    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-subtle bg-sidebar">
+      <div className="flex items-center justify-between border-b border-subtle px-4 py-4">
         <button
           type="button"
           onClick={onSelectOverview}
@@ -72,10 +87,10 @@ export function Sidebar({
             </defs>
           </svg>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight text-slate-100">
+            <h1 className="text-sm font-semibold tracking-tight text-primary">
               Sindri
             </h1>
-            <p className="text-[11px] text-slate-400">Infrastructure Forge</p>
+            <p className="text-[11px] text-secondary">Infrastructure Forge</p>
           </div>
         </button>
       </div>
@@ -86,13 +101,13 @@ export function Sidebar({
           onClick={onSelectOverview}
           className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
             isOverviewActive
-              ? "bg-slate-800 text-slate-100 ring-1 ring-indigo-500/40"
-              : "text-slate-300 hover:bg-slate-800/50 hover:text-slate-100"
+              ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
+              : "text-secondary hover:bg-card-hover/60 hover:text-primary"
           }`}
         >
           <LayoutGrid
             className={`h-4 w-4 shrink-0 ${
-              isOverviewActive ? "text-indigo-400" : "text-slate-400"
+              isOverviewActive ? "text-accent-text" : "text-muted"
             }`}
           />
           <span>Overview</span>
@@ -100,20 +115,20 @@ export function Sidebar({
 
         <button
           onClick={onAddServer}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 active:bg-indigo-700 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           Add Server
         </button>
       </div>
 
-      <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
         Registered VMs ({servers.length})
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2 pb-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-2 pt-0.5 pb-4">
         {servers.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+          <div className="rounded-lg border border-dashed border-subtle p-4 text-center text-xs text-muted">
             No servers added yet. Click &ldquo;Add Server&rdquo; to register your first Linux VM.
           </div>
         ) : (
@@ -127,15 +142,15 @@ export function Sidebar({
                 onClick={() => onSelect(server.id)}
                 className={`group flex w-full flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left transition cursor-pointer ${
                   isSelected
-                    ? "bg-slate-800 text-slate-100 ring-1 ring-indigo-500/40"
-                    : "text-slate-300 hover:bg-slate-800/50 hover:text-slate-100"
+                    ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
+                    : "text-secondary hover:bg-card-hover/60 hover:text-primary"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <ServerIcon
                       className={`h-4 w-4 shrink-0 ${
-                        isSelected ? "text-indigo-400" : "text-slate-400"
+                        isSelected ? "text-accent-text" : "text-muted"
                       }`}
                     />
                     <span className="truncate text-sm font-medium">{server.name}</span>
@@ -153,13 +168,13 @@ export function Sidebar({
                         ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
                         : status === "offline"
                         ? "bg-rose-500"
-                        : "bg-slate-600"
+                        : "bg-muted"
                     }`}
                   />
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pl-6 text-xs">
-                  <span className="truncate font-mono text-[11px] text-slate-400">
+                  <span className="truncate font-mono text-[11px] text-secondary">
                     {server.username}@{server.host}
                   </span>
                   {server.dockerInstalled ? (
@@ -179,29 +194,59 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="border-t border-slate-800 bg-slate-900/95 px-3 py-3">
-        <div className="flex items-center justify-between gap-2">
+      <div className="border-t border-subtle px-3 py-2">
+        <button
+          type="button"
+          onClick={onSelectDocs}
+          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+            isDocsActive
+              ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
+              : "text-secondary hover:bg-card-hover/60 hover:text-primary"
+          }`}
+        >
+          <BookOpen
+            className={`h-4 w-4 shrink-0 ${
+              isDocsActive ? "text-accent-text" : "text-muted"
+            }`}
+          />
+          <span>Docs</span>
+        </button>
+      </div>
+
+      <div className="border-t border-subtle bg-sidebar px-3 py-3">
+        <div className="flex items-center justify-between gap-1.5">
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
               Signed in
             </p>
             <p
               title={userEmail}
-              className="truncate text-xs font-medium text-slate-200"
+              className="truncate text-xs font-medium text-primary"
             >
               {userEmail}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            disabled={loggingOut}
-            title="Logout"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50 cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Logout
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="Settings"
+              aria-label="Settings"
+              className="inline-flex items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              title="Logout"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Logout
+            </button>
+          </div>
         </div>
       </div>
     </aside>

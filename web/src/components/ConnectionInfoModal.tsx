@@ -24,15 +24,15 @@ function EntryRow({ entry }: { entry: ConnectionEntry }) {
   };
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+    <div className="rounded-lg border border-subtle bg-app/70 p-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-slate-400">{entry.label}</span>
+        <span className="text-[11px] font-medium text-secondary">{entry.label}</span>
         <div className="flex items-center gap-1.5">
           {entry.isSecret && (
             <button
               type="button"
               onClick={() => setRevealed((v) => !v)}
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+              className="rounded p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
               title={revealed ? "Hide" : "Reveal"}
             >
               {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -43,7 +43,7 @@ function EntryRow({ entry }: { entry: ConnectionEntry }) {
               href={entry.value}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-sky-400 hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded bg-elevated px-2 py-1 text-[11px] font-medium text-sky-400 hover:bg-card-hover"
             >
               Open
               <ExternalLink className="h-3 w-3" />
@@ -55,7 +55,7 @@ function EntryRow({ entry }: { entry: ConnectionEntry }) {
             className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
               copied
                 ? "bg-emerald-500/20 text-emerald-300"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                : "bg-elevated text-secondary hover:bg-card-hover"
             }`}
           >
             {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -64,7 +64,7 @@ function EntryRow({ entry }: { entry: ConnectionEntry }) {
         </div>
       </div>
 
-      <div className="break-all font-mono text-xs text-slate-100">
+      <div className="break-all font-mono text-xs text-primary">
         {revealed ? entry.value : "••••••••••••••••••••••••"}
       </div>
     </div>
@@ -106,21 +106,21 @@ export function ConnectionInfoModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
+        <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="h-4 w-4 text-indigo-400" />
+            <KeyRound className="h-4 w-4 text-accent-text" />
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2 className="text-base font-semibold text-primary">
                 Connection Info — {service.instanceName}
               </h2>
-              <p className="text-xs text-slate-400">{service.serviceName}</p>
+              <p className="text-xs text-secondary">{service.serviceName}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+            className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -128,8 +128,8 @@ export function ConnectionInfoModal({
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-secondary">
+              <Loader2 className="h-4 w-4 animate-spin text-accent-text" />
               Decrypting connection details...
             </div>
           ) : error ? (
@@ -140,7 +140,7 @@ export function ConnectionInfoModal({
             <>
               {info.connectionStrings.length > 0 && (
                 <section className="space-y-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
                     Connection Strings
                   </h3>
                   {info.connectionStrings.map((entry, idx) => (
@@ -151,7 +151,7 @@ export function ConnectionInfoModal({
 
               {info.urls.length > 0 && (
                 <section className="space-y-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
                     Web UI & Endpoints
                   </h3>
                   {info.urls.map((entry, idx) => (
@@ -162,7 +162,7 @@ export function ConnectionInfoModal({
 
               {info.credentials.length > 0 && (
                 <section className="space-y-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
                     Credentials
                   </h3>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -176,11 +176,11 @@ export function ConnectionInfoModal({
           ) : null}
         </div>
 
-        <div className="flex justify-end border-t border-slate-800 px-5 py-3">
+        <div className="flex justify-end border-t border-subtle px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-700 px-4 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+            className="rounded-lg border border-strong px-4 py-1.5 text-xs font-medium text-secondary hover:bg-elevated cursor-pointer"
           >
             Close
           </button>

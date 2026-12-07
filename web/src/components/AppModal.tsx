@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { X, GitBranch, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database } from "lucide-react";
+import { X, GitBranch, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen } from "lucide-react";
 import { appsApi, servicesApi } from "../api";
 import type {
   CreateWebAppRequest,
@@ -13,6 +13,7 @@ interface AppModalProps {
   server: Server;
   editingApp?: WebApp | null;
   onClose: () => void;
+  onOpenDocs?: (docId?: string) => void;
   onCreated: (app: WebApp, deployNow: boolean) => void;
   onUpdated: (app: WebApp) => void;
 }
@@ -64,6 +65,7 @@ export function AppModal({
   server,
   editingApp,
   onClose,
+  onOpenDocs,
   onCreated,
   onUpdated,
 }: AppModalProps) {
@@ -87,7 +89,9 @@ export function AppModal({
   );
   const [envVars, setEnvVars] = useState("");
   const [saving, setSaving] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = saving || applying;
 
   // + Link Service popover state (metadata-driven via GET /services/link-presets)
   const [linkOpen, setLinkOpen] = useState(false);
@@ -220,7 +224,7 @@ export function AppModal({
     };
   }, [editingApp, server.id]);
 
-  const submitForm = async (deployNow: boolean) => {
+  const submitForm = async (mode: "save" | "deploy" | "apply") => {
     setError(null);
 
     const trimmedName = name.trim().toLowerCase();
@@ -260,7 +264,12 @@ export function AppModal({
       }
     }
 
-    setSaving(true);
+    if (mode === "apply") {
+      setApplying(true);
+    } else {
+      setSaving(true);
+    }
+
     try {
       if (isEdit && editingApp) {
         const payload: UpdateWebAppRequest = {
@@ -274,7 +283,10 @@ export function AppModal({
           hostPort: trimmedDomain ? null : parsedHostPort,
           envVars,
         };
-        const updated = await appsApi.update(server.id, editingApp.id, payload);
+        const updated =
+          mode === "apply"
+            ? await appsApi.applyConfig(server.id, editingApp.id, payload)
+            : await appsApi.update(server.id, editingApp.id, payload);
         onUpdated(updated);
       } else {
         const payload: CreateWebAppRequest = {
@@ -289,39 +301,46 @@ export function AppModal({
           envVars: envVars || undefined,
         };
         const created = await appsApi.create(server.id, payload);
-        onCreated(created, deployNow);
+        onCreated(created, mode === "deploy");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save application.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : mode === "apply"
+          ? "Failed to apply application configuration."
+          : "Failed to save application."
+      );
     } finally {
       setSaving(false);
+      setApplying(false);
     }
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void submitForm(!isEdit);
+    void submitForm(isEdit ? "apply" : "deploy");
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
+        <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2">
-            <GitBranch className="h-4 w-4 text-indigo-400" />
+            <GitBranch className="h-4 w-4 text-accent-text" />
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2 className="text-base font-semibold text-primary">
                 {isEdit ? `App Settings — ${editingApp?.name}` : "Deploy Git Application"}
               </h2>
-              <p className="text-xs text-slate-400">
-                Target VM: <span className="font-mono text-slate-300">{server.name}</span> ({server.host})
+              <p className="text-xs text-secondary">
+                Target VM: <span className="font-mono text-secondary">{server.name}</span> ({server.host})
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+            className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -329,12 +348,12 @@ export function AppModal({
 
         <div className="flex-1 overflow-y-auto p-5">
           {loadingDetail ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-secondary">
+              <Loader2 className="h-4 w-4 animate-spin text-accent-text" />
               Loading application settings &amp; .env...
             </div>
           ) : (
-            <form id="app-form" onSubmit={handleSubmit} className="space-y-4">
+            <form id="app-form" onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               {error && (
                 <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                   {error}
@@ -343,55 +362,69 @@ export function AppModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-medium text-secondary">
                     App Name
                   </label>
                   <input
                     type="text"
+                    name="sindri_app_name"
+                    autoComplete="off"
+                    data-1p-ignore="true"
+                    data-lpignore="true"
                     required
                     disabled={isEdit}
                     value={name}
                     onChange={(e) => setName(e.target.value.toLowerCase())}
                     placeholder="my-web-api"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-60"
+                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-60"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-medium text-secondary">
                     Branch
                   </label>
                   <input
                     type="text"
+                    name="sindri_git_branch"
+                    autoComplete="off"
                     required
                     value={branch}
                     onChange={(e) => setBranch(e.target.value)}
                     placeholder="main"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
+                <label className="mb-1 block text-xs font-medium text-secondary">
                   Git Repository URL (HTTPS)
                 </label>
                 <input
                   type="url"
+                  name="git_repo_url"
+                  autoComplete="off"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   required
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.target.value)}
                   placeholder="https://github.com/user/repo.git"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                  <Lock className="h-3.5 w-3.5 text-slate-400" />
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-secondary">
+                  <Lock className="h-3.5 w-3.5 text-secondary" />
                   Git Access Token (optional, for private repos)
                 </label>
                 <input
                   type="password"
+                  name="git_access_token"
+                  autoComplete="new-password"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   disabled={clearGitToken}
                   value={gitToken}
                   onChange={(e) => setGitToken(e.target.value)}
@@ -400,15 +433,15 @@ export function AppModal({
                       ? "•••••••• (leave blank to keep existing token)"
                       : "ghp_... or GitLab PAT"
                   }
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
                 />
                 {isEdit && editingApp?.hasGitToken && (
-                  <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                  <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
                     <input
                       type="checkbox"
                       checked={clearGitToken}
                       onChange={(e) => setClearGitToken(e.target.checked)}
-                      className="rounded border-slate-700 bg-slate-950"
+                      className="rounded border-strong bg-input"
                     />
                     Remove saved Git token
                   </label>
@@ -417,20 +450,34 @@ export function AppModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Dockerfile Path
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-secondary">
+                      Dockerfile Path
+                    </label>
+                    {onOpenDocs && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDocs("deployment-guide")}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        Need a Dockerfile?
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
+                    name="dockerfile_path"
+                    autoComplete="off"
                     required
                     value={dockerfilePath}
                     onChange={(e) => setDockerfilePath(e.target.value)}
                     placeholder="Dockerfile"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-medium text-secondary">
                     Container Internal Port
                   </label>
                   <input
@@ -441,27 +488,41 @@ export function AppModal({
                     value={internalPort}
                     onChange={(e) => setInternalPort(e.target.value)}
                     placeholder="8080"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-3">
+              <div className="rounded-lg border border-subtle bg-input/60 p-3.5 space-y-3">
                 <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                    <Globe className="h-3.5 w-3.5 text-emerald-400" />
-                    Custom Domain (Auto-HTTPS via Caddy)
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-secondary">
+                      <Globe className="h-3.5 w-3.5 text-emerald-400" />
+                      Custom Domain (Auto-HTTPS via Caddy)
+                    </label>
+                    {onOpenDocs && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDocs("custom-domains")}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        DNS &amp; HTTPS guide
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
+                    name="app_custom_domain"
+                    autoComplete="off"
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
                     placeholder="app.example.com (leave empty to expose a host port)"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                   />
-                  <p className="mt-1.5 text-[11px] text-slate-400">
+                  <p className="mt-1.5 text-[11px] text-secondary">
                     Point your domain&apos;s A-record to{" "}
-                    <span className="font-mono text-slate-200">{server.host}</span> for
+                    <span className="font-mono text-primary">{server.host}</span> for
                     automatic Let&apos;s Encrypt SSL.
                     {!server.caddyEnabled && domain.trim() && (
                       <span className="ml-1 text-amber-300">
@@ -473,7 +534,7 @@ export function AppModal({
 
                 {!domain.trim() && (
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                    <label className="mb-1 block text-xs font-medium text-secondary">
                       Fallback Host Port (optional)
                     </label>
                     <input
@@ -483,7 +544,7 @@ export function AppModal({
                       value={hostPort}
                       onChange={(e) => setHostPort(e.target.value)}
                       placeholder="e.g. 8080"
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                     />
                   </div>
                 )}
@@ -491,13 +552,13 @@ export function AppModal({
 
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-slate-300">
+                  <label className="block text-xs font-medium text-secondary">
                     Environment Variables (`.env`)
                   </label>
                   <button
                     type="button"
                     onClick={() => void handleToggleLinkPopover()}
-                    className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-indigo-500/20 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-accent-hover/20 cursor-pointer"
                   >
                     <Link2 className="h-3 w-3" />
                     + Link Service
@@ -512,28 +573,28 @@ export function AppModal({
                 )}
 
                 {linkOpen && (
-                  <div className="mb-3 rounded-xl border border-indigo-500/30 bg-slate-950/90 p-3.5 shadow-lg space-y-3">
+                  <div className="mb-3 rounded-xl border border-accent/30 bg-app/90 p-3.5 shadow-lg space-y-3">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                        <Database className="h-3.5 w-3.5 text-indigo-400" />
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                        <Database className="h-3.5 w-3.5 text-accent-text" />
                         Link Managed Service
                       </div>
                       <button
                         type="button"
                         onClick={() => setLinkOpen(false)}
-                        className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
+                        className="rounded p-0.5 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
                     {linkLoading ? (
-                      <div className="flex items-center gap-2 py-4 text-xs text-slate-400">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                      <div className="flex items-center gap-2 py-4 text-xs text-secondary">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
                         Loading deployed services...
                       </div>
                     ) : linkPresets.length === 0 ? (
-                      <p className="py-2 text-xs text-slate-400">
+                      <p className="py-2 text-xs text-secondary">
                         No managed services deployed on this server yet. Deploy a database or cache from the 1-Click Service Catalog first.
                       </p>
                     ) : (
@@ -545,7 +606,7 @@ export function AppModal({
                         )}
 
                         <div>
-                          <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                          <label className="mb-1 block text-[11px] font-medium text-secondary">
                             Service Instance
                           </label>
                           <select
@@ -554,7 +615,7 @@ export function AppModal({
                               const found = linkPresets.find((s) => s.serviceId === e.target.value);
                               if (found) selectLinkService(found);
                             }}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                            className="w-full rounded-lg border border-strong bg-card px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
                           >
                             {linkPresets.map((svc) => (
                               <option key={svc.serviceId} value={svc.serviceId}>
@@ -568,7 +629,7 @@ export function AppModal({
                           <>
                             {selectedLinkService.presets.length > 0 && (
                               <div>
-                                <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                <label className="mb-1 block text-[11px] font-medium text-secondary">
                                   Format Preset
                                 </label>
                                 <div className="flex flex-wrap gap-1.5">
@@ -579,8 +640,8 @@ export function AppModal({
                                       onClick={() => setSelectedPresetId(preset.id)}
                                       className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
                                         selectedPresetId === preset.id
-                                          ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                                          : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600"
+                                          ? "border-accent bg-accent/20 text-indigo-200"
+                                          : "border-strong bg-card text-secondary hover:border-strong"
                                       }`}
                                     >
                                       {preset.label}
@@ -593,7 +654,7 @@ export function AppModal({
                             {selectedLinkService.supportsCustomDatabase && (
                               <div className="space-y-2">
                                 <div>
-                                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                  <label className="mb-1 block text-[11px] font-medium text-secondary">
                                     Database Name
                                   </label>
                                   <input
@@ -601,22 +662,22 @@ export function AppModal({
                                     value={linkDbName}
                                     onChange={(e) => setLinkDbName(e.target.value)}
                                     placeholder={selectedLinkService.defaultDatabaseName ?? "app_db"}
-                                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                                    className="w-full rounded-lg border border-strong bg-card px-2.5 py-1.5 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
                                   />
                                 </div>
 
                                 {selectedLinkService.autoCreatesDatabase ? (
-                                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                                  <label className="inline-flex items-center gap-2 text-[11px] text-secondary cursor-pointer">
                                     <input
                                       type="checkbox"
                                       checked={linkCreateDb}
                                       onChange={(e) => setLinkCreateDb(e.target.checked)}
-                                      className="rounded border-slate-700 bg-slate-900"
+                                      className="rounded border-strong bg-card"
                                     />
                                     Auto-create database on {selectedLinkService.instanceName} if it does not exist
                                   </label>
                                 ) : (
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="text-[11px] text-muted">
                                     This database is created automatically on first write.
                                   </p>
                                 )}
@@ -625,7 +686,7 @@ export function AppModal({
 
                             {selectedLinkService.supportsRedisDbIndex && (
                               <div>
-                                <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                                <label className="mb-1 block text-[11px] font-medium text-secondary">
                                   Redis DB Index (0–15)
                                 </label>
                                 <input
@@ -634,7 +695,7 @@ export function AppModal({
                                   max={15}
                                   value={linkRedisDbIndex}
                                   onChange={(e) => setLinkRedisDbIndex(e.target.value)}
-                                  className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                                  className="w-28 rounded-lg border border-strong bg-card px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
                                 />
                               </div>
                             )}
@@ -643,7 +704,7 @@ export function AppModal({
                               <button
                                 type="button"
                                 onClick={() => setLinkOpen(false)}
-                                className="rounded-md border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+                                className="rounded-md border border-strong px-2.5 py-1 text-[11px] font-medium text-secondary hover:bg-elevated cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -651,7 +712,7 @@ export function AppModal({
                                 type="button"
                                 disabled={linking}
                                 onClick={() => void handleLinkService()}
-                                className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1 text-[11px] font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
                               >
                                 {linking ? (
                                   <>
@@ -675,49 +736,91 @@ export function AppModal({
 
                 <textarea
                   rows={6}
+                  name="app_env_vars"
+                  autoComplete="off"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   value={envVars}
                   onChange={(e) => setEnvVars(e.target.value)}
                   placeholder={"ASPNETCORE_ENVIRONMENT=Production\nConnectionStrings__Default=Host=pg-main;Port=5432;..."}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-[11px] text-muted">
                   Encrypted at rest in SQLite and written to the VM as <span className="font-mono">.env</span> (chmod 600).
                 </p>
+                {isEdit && (
+                  <p className="mt-1 text-[11px] text-muted">
+                    Changes to ports or environment variables require container recreation. Use Save &amp; Apply to apply immediately without rebuilding.
+                  </p>
+                )}
               </div>
             </form>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-end gap-2 border-t border-subtle px-5 py-3.5">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+            className="rounded-lg border border-strong px-4 py-2 text-xs font-medium text-secondary hover:bg-elevated disabled:opacity-50 cursor-pointer"
           >
             Cancel
           </button>
 
-          {!isEdit && (
-            <button
-              type="button"
-              disabled={saving || loadingDetail}
-              onClick={() => void submitForm(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Save Only
-            </button>
-          )}
+          {isEdit ? (
+            <>
+              <button
+                type="button"
+                disabled={busy || loadingDetail}
+                onClick={() => void submitForm("save")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3.5 py-2 text-xs font-medium text-primary hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {saving ? "Saving..." : "Save"}
+              </button>
 
-          <button
-            type="submit"
-            form="app-form"
-            disabled={saving || loadingDetail}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
-          >
-            {isEdit ? <Save className="h-3.5 w-3.5" /> : <Rocket className="h-3.5 w-3.5" />}
-            {saving ? "Saving..." : isEdit ? "Save Changes" : "Save & Deploy"}
-          </button>
+              <button
+                type="submit"
+                form="app-form"
+                disabled={busy || loadingDetail}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+              >
+                {applying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Zap className="h-3.5 w-3.5" />
+                )}
+                {applying ? "Applying..." : "Save & Apply"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy || loadingDetail}
+                onClick={() => void submitForm("save")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3.5 py-2 text-xs font-medium text-primary hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save Only
+              </button>
+
+              <button
+                type="submit"
+                form="app-form"
+                disabled={busy || loadingDetail}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                {saving ? "Saving..." : "Save & Deploy"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -83,10 +83,10 @@ function SindriLogo() {
           </linearGradient>
         </defs>
       </svg>
-      <h1 className="text-xl font-semibold tracking-tight text-slate-100">
+      <h1 className="text-xl font-semibold tracking-tight text-primary">
         Sindri
       </h1>
-      <p className="text-xs text-slate-400">Infrastructure Forge</p>
+      <p className="text-xs text-secondary">Infrastructure Forge</p>
     </div>
   );
 }
@@ -119,10 +119,10 @@ export function AuthScreen({
     : resolveView(cleanPath, authStatus.registrationAllowed);
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 px-4 py-10 text-slate-100">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-app px-4 py-10 text-primary">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.12),transparent_55%)]" />
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-7 shadow-2xl backdrop-blur-sm">
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-card/90 p-7 shadow-2xl backdrop-blur-sm">
         <SindriLogo />
 
         {view === "login" && (
@@ -240,10 +240,10 @@ function LoginView({
 
   return (
     <div>
-      <h2 className="mb-1 text-center text-base font-semibold text-slate-100">
+      <h2 className="mb-1 text-center text-base font-semibold text-primary">
         Sign in to your account
       </h2>
-      <p className="mb-5 text-center text-xs text-slate-400">
+      <p className="mb-5 text-center text-xs text-secondary">
         Enter your credentials to manage your infrastructure
       </p>
 
@@ -293,7 +293,7 @@ function LoginView({
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             Email
           </label>
           <input
@@ -303,19 +303,19 @@ function LoginView({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <label className="block text-xs font-medium text-slate-300">
+            <label className="block text-xs font-medium text-secondary">
               Password
             </label>
             <button
               type="button"
               onClick={() => onNavigate("/forgot-password")}
-              className="text-xs font-medium text-indigo-400 transition hover:text-indigo-300 cursor-pointer"
+              className="text-xs font-medium text-accent-text transition hover:text-indigo-300 cursor-pointer"
             >
               Forgot password?
             </button>
@@ -327,14 +327,14 @@ function LoginView({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Sign In
@@ -345,7 +345,7 @@ function LoginView({
         <button
           type="button"
           onClick={() => onNavigate("/register")}
-          className="mt-3 flex w-full items-center justify-center rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 cursor-pointer"
+          className="mt-3 flex w-full items-center justify-center rounded-lg border border-strong bg-elevated/80 px-4 py-2.5 text-sm font-medium text-primary transition hover:border-strong hover:bg-elevated cursor-pointer"
         >
           Create account
         </button>
@@ -380,21 +380,21 @@ function RegisterView({
   if (registeredEmail) {
     return (
       <div className="text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-indigo-500/15 ring-1 ring-indigo-500/30">
-          <MailCheck className="h-6 w-6 text-indigo-400" />
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30">
+          <MailCheck className="h-6 w-6 text-accent-text" />
         </div>
-        <h2 className="text-base font-semibold text-slate-100">
+        <h2 className="text-base font-semibold text-primary">
           Check your email
         </h2>
-        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+        <p className="mt-2 text-xs leading-relaxed text-secondary">
           We sent a verification link to{" "}
-          <span className="font-medium text-slate-200">{registeredEmail}</span>.
+          <span className="font-medium text-primary">{registeredEmail}</span>.
           Open the link to confirm your account before signing in.
         </p>
         <button
           type="button"
           onClick={onBackToLogin}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
         >
           Back to Sign In
         </button>
@@ -435,10 +435,10 @@ function RegisterView({
 
   return (
     <div>
-      <h2 className="mb-1 text-center text-base font-semibold text-slate-100">
+      <h2 className="mb-1 text-center text-base font-semibold text-primary">
         Create an account
       </h2>
-      <p className="mb-5 text-center text-xs text-slate-400">
+      <p className="mb-5 text-center text-xs text-secondary">
         Register a new Sindri account
       </p>
 
@@ -451,7 +451,7 @@ function RegisterView({
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             Email
           </label>
           <input
@@ -461,12 +461,12 @@ function RegisterView({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             Password
           </label>
           <input
@@ -477,12 +477,12 @@ function RegisterView({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 8 characters"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             Confirm Password
           </label>
           <input
@@ -493,26 +493,26 @@ function RegisterView({
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Repeat your password"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Create account
         </button>
       </form>
 
-      <div className="mt-5 border-t border-slate-800 pt-4 text-center text-xs text-slate-400">
+      <div className="mt-5 border-t border-subtle pt-4 text-center text-xs text-secondary">
         Already have an account?{" "}
         <button
           type="button"
           onClick={() => onNavigate("/login")}
-          className="font-medium text-indigo-400 transition hover:text-indigo-300 cursor-pointer"
+          className="font-medium text-accent-text transition hover:text-indigo-300 cursor-pointer"
         >
           Sign in
         </button>
@@ -562,13 +562,13 @@ function VerifyEmailView({ token, onNavigate }: VerifyEmailViewProps) {
     <div className="text-center">
       {status === "loading" && (
         <>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-indigo-500/15 ring-1 ring-indigo-500/30">
-            <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30">
+            <Loader2 className="h-6 w-6 animate-spin text-accent-text" />
           </div>
-          <h2 className="text-base font-semibold text-slate-100">
+          <h2 className="text-base font-semibold text-primary">
             Verifying email
           </h2>
-          <p className="mt-2 text-xs text-slate-400">{message}</p>
+          <p className="mt-2 text-xs text-secondary">{message}</p>
         </>
       )}
 
@@ -577,14 +577,14 @@ function VerifyEmailView({ token, onNavigate }: VerifyEmailViewProps) {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 ring-1 ring-emerald-500/30">
             <CheckCircle2 className="h-6 w-6 text-emerald-400" />
           </div>
-          <h2 className="text-base font-semibold text-slate-100">
+          <h2 className="text-base font-semibold text-primary">
             Email verified
           </h2>
-          <p className="mt-2 text-xs text-slate-400">{message}</p>
+          <p className="mt-2 text-xs text-secondary">{message}</p>
           <button
             type="button"
             onClick={() => onNavigate("/login")}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
           >
             Sign In
           </button>
@@ -596,14 +596,14 @@ function VerifyEmailView({ token, onNavigate }: VerifyEmailViewProps) {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/15 ring-1 ring-rose-500/30">
             <AlertCircle className="h-6 w-6 text-rose-400" />
           </div>
-          <h2 className="text-base font-semibold text-slate-100">
+          <h2 className="text-base font-semibold text-primary">
             Verification failed
           </h2>
-          <p className="mt-2 text-xs text-slate-400">{message}</p>
+          <p className="mt-2 text-xs text-secondary">{message}</p>
           <button
             type="button"
             onClick={() => onNavigate("/login")}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 cursor-pointer"
+            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-strong bg-elevated px-4 py-2.5 text-sm font-medium text-primary transition hover:bg-card-hover cursor-pointer"
           >
             Back to Sign In
           </button>
@@ -640,19 +640,19 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
   if (sentMessage) {
     return (
       <div className="text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-indigo-500/15 ring-1 ring-indigo-500/30">
-          <MailCheck className="h-6 w-6 text-indigo-400" />
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30">
+          <MailCheck className="h-6 w-6 text-accent-text" />
         </div>
-        <h2 className="text-base font-semibold text-slate-100">
+        <h2 className="text-base font-semibold text-primary">
           Check your email
         </h2>
-        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+        <p className="mt-2 text-xs leading-relaxed text-secondary">
           {sentMessage}
         </p>
         <button
           type="button"
           onClick={() => onNavigate("/login")}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
         >
           Back to Sign In
         </button>
@@ -662,10 +662,10 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
 
   return (
     <div>
-      <h2 className="mb-1 text-center text-base font-semibold text-slate-100">
+      <h2 className="mb-1 text-center text-base font-semibold text-primary">
         Reset your password
       </h2>
-      <p className="mb-5 text-center text-xs text-slate-400">
+      <p className="mb-5 text-center text-xs text-secondary">
         Enter your email address and we&apos;ll send you a password reset link
       </p>
 
@@ -678,7 +678,7 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             Email
           </label>
           <input
@@ -688,25 +688,25 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Send Reset Link
         </button>
       </form>
 
-      <div className="mt-5 border-t border-slate-800 pt-4 text-center">
+      <div className="mt-5 border-t border-subtle pt-4 text-center">
         <button
           type="button"
           onClick={() => onNavigate("/login")}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-slate-200 cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary transition hover:text-primary cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Sign In
@@ -770,10 +770,10 @@ function ResetPasswordView({
 
   return (
     <div>
-      <h2 className="mb-1 text-center text-base font-semibold text-slate-100">
+      <h2 className="mb-1 text-center text-base font-semibold text-primary">
         Choose a new password
       </h2>
-      <p className="mb-5 text-center text-xs text-slate-400">
+      <p className="mb-5 text-center text-xs text-secondary">
         Enter a new password for your Sindri account
       </p>
 
@@ -786,7 +786,7 @@ function ResetPasswordView({
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             New Password
           </label>
           <input
@@ -797,12 +797,12 @@ function ResetPasswordView({
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="At least 8 characters"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+          <label className="mb-1.5 block text-xs font-medium text-secondary">
             Confirm New Password
           </label>
           <input
@@ -813,25 +813,25 @@ function ResetPasswordView({
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Repeat your new password"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting || !token}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Reset Password
         </button>
       </form>
 
-      <div className="mt-5 border-t border-slate-800 pt-4 text-center">
+      <div className="mt-5 border-t border-subtle pt-4 text-center">
         <button
           type="button"
           onClick={() => onNavigate("/login")}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-slate-200 cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary transition hover:text-primary cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Sign In

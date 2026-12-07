@@ -1,8 +1,15 @@
+import type { ThemeId } from "./themes/themes";
+
 export interface AuthStatus {
   isAuthenticated: boolean;
   email: string | null;
   registrationAllowed: boolean;
   hasUsers: boolean;
+  theme?: ThemeId | null;
+}
+
+export interface UserPreferences {
+  theme: ThemeId;
 }
 
 export interface Server {

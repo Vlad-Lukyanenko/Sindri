@@ -1,10 +1,162 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-app: var(--bg-app);
+  --color-sidebar: var(--bg-sidebar);
+  --color-card: var(--bg-card);
+  --color-card-hover: var(--bg-card-hover);
+  --color-elevated: var(--bg-elevated);
+  --color-input: var(--bg-input);
+  --color-subtle: var(--border-subtle);
+  --color-strong: var(--border-strong);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-text: var(--accent-text);
+  --color-code: var(--bg-code);
+  --color-code-header: var(--bg-code-header);
+  --color-code-border: var(--border-code);
+  --color-code-text: var(--text-code);
+  --color-code-muted: var(--text-code-muted);
+}
+
+:root,
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg-app: #020617;
+  --bg-sidebar: #0b1222;
+  --bg-card: #0f172a;
+  --bg-card-hover: #1e293b;
+  --bg-elevated: #1e293b;
+  --bg-input: #020617;
+  --border-subtle: #1e293b;
+  --border-strong: #334155;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #4f46e5;
+  --accent-hover: #6366f1;
+  --accent-text: #818cf8;
+  --bg-code: #070b14;
+  --bg-code-header: #0d1424;
+  --border-code: #1e293b;
+  --text-code: #e2e8f0;
+  --text-code-muted: #94a3b8;
+  --scrollbar-track: #0f172a;
+  --scrollbar-thumb: #334155;
+  --scrollbar-thumb-hover: #475569;
+  --overlay-backdrop: rgba(2, 6, 23, 0.72);
+}
+
+[data-theme="graphite"] {
+  color-scheme: dark;
+  --bg-app: #1e1f22;
+  --bg-sidebar: #2b2d30;
+  --bg-card: #2b2d30;
+  --bg-card-hover: #35373c;
+  --bg-elevated: #313338;
+  --bg-input: #1e1f22;
+  --border-subtle: #393b40;
+  --border-strong: #43454a;
+  --text-primary: #dfe1e5;
+  --text-secondary: #bcbec4;
+  --text-muted: #868a91;
+  --accent: #3574f0;
+  --accent-hover: #4682fa;
+  --accent-text: #6b9bfa;
+  --bg-code: #16171a;
+  --bg-code-header: #232528;
+  --border-code: #393b40;
+  --text-code: #dfe1e5;
+  --text-code-muted: #9da0a8;
+  --scrollbar-track: #2b2d30;
+  --scrollbar-thumb: #43454a;
+  --scrollbar-thumb-hover: #5a5d63;
+  --overlay-backdrop: rgba(15, 16, 18, 0.72);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f8fafc;
+  --bg-sidebar: #f1f5f9;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f5f9;
+  --bg-elevated: #f1f5f9;
+  --bg-input: #ffffff;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-text: #4f46e5;
+  --bg-code: #0f172a;
+  --bg-code-header: #1e293b;
+  --border-code: #334155;
+  --text-code: #f1f5f9;
+  --text-code-muted: #94a3b8;
+  --scrollbar-track: #f1f5f9;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
+  --overlay-backdrop: rgba(15, 23, 42, 0.45);
+
+  /* High-contrast status & badge shades on light surfaces */
+  --color-emerald-400: #059669;
+  --color-emerald-300: #047857;
+  --color-emerald-200: #065f46;
+  --color-amber-400: #d97706;
+  --color-amber-300: #b45309;
+  --color-amber-200: #92400e;
+  --color-amber-100: #78350f;
+  --color-rose-400: #e11d48;
+  --color-rose-300: #be123c;
+  --color-rose-200: #9f1239;
+  --color-red-400: #dc2626;
+  --color-red-300: #b91c1c;
+  --color-sky-400: #0284c7;
+  --color-sky-300: #0369a1;
+  --color-indigo-400: #4f46e5;
+  --color-indigo-300: #4338ca;
+  --color-violet-400: #7c3aed;
+  --color-violet-300: #6d28d9;
+  --color-cyan-400: #0891b2;
+  --color-cyan-300: #0e7490;
+}
+
+/* Preserve dark terminal readability in all themes */
+.terminal-surface {
+  color-scheme: dark;
+  --color-emerald-400: #34d399;
+  --color-emerald-300: #6ee7b7;
+  --color-amber-400: #fbbf24;
+  --color-amber-300: #fcd34d;
+  --color-rose-400: #fb7185;
+  --color-rose-300: #fda4af;
+  --color-sky-400: #38bdf8;
+  --color-indigo-400: #818cf8;
+}
+
 @layer base {
   body {
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #020617;
-    color: #f1f5f9;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px var(--bg-input) inset;
+    box-shadow: 0 0 0 1000px var(--bg-input) inset;
+    -webkit-text-fill-color: var(--text-primary);
+    caret-color: var(--text-primary);
+    transition: background-color 9999s ease-in-out 0s;
   }
 
   ::-webkit-scrollbar {
@@ -13,15 +165,15 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #0f172a;
+    background: var(--scrollbar-track);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #334155;
+    background: var(--scrollbar-thumb);
     border-radius: 4px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #475569;
+    background: var(--scrollbar-thumb-hover);
   }
 }
