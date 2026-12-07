@@ -22,6 +22,7 @@ type PruneNotice = {
 
 interface ServerMetricsBarProps {
   serverId: string;
+  refreshTrigger?: number;
 }
 
 const POLL_INTERVAL_MS = 10_000;
@@ -60,7 +61,7 @@ function getPercentTextColor(percent: number): string {
   return "text-slate-100";
 }
 
-export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
+export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetricsBarProps) {
   const [metrics, setMetrics] = useState<ServerMetrics | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -214,6 +215,12 @@ export function ServerMetricsBar({ serverId }: ServerMetricsBarProps) {
       }
     };
   }, [serverId, fetchMetrics]);
+
+  useEffect(() => {
+    if (refreshTrigger > 0) {
+      void fetchMetrics(true);
+    }
+  }, [refreshTrigger, fetchMetrics]);
 
   if (initialLoading) {
     return (

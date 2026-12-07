@@ -9,6 +9,7 @@ import {
   Container,
   Cpu,
   ShieldCheck,
+  ShieldAlert,
   Loader2,
 } from "lucide-react";
 import type { Server, TestConnectionResponse } from "../types";
@@ -18,8 +19,10 @@ interface ServerHeaderProps {
   testing: boolean;
   enablingCaddy: boolean;
   refreshing: boolean;
+  hardeningWarningsCount: number | null;
   testResult: TestConnectionResponse | null;
   onTestConnection: () => void;
+  onOpenHardening: () => void;
   onInstallDocker: () => void;
   onEnableCaddy: () => void;
   onRefresh: () => void;
@@ -32,8 +35,10 @@ export function ServerHeader({
   testing,
   enablingCaddy,
   refreshing,
+  hardeningWarningsCount,
   testResult,
   onTestConnection,
+  onOpenHardening,
   onInstallDocker,
   onEnableCaddy,
   onRefresh,
@@ -85,6 +90,24 @@ export function ServerHeader({
           >
             <PlugZap className={`h-3.5 w-3.5 text-indigo-400 ${testing ? "animate-pulse" : ""}`} />
             {testing ? "Testing..." : "Test Connection"}
+          </button>
+
+          <button
+            onClick={onOpenHardening}
+            title="Server Hardening & Swap"
+            aria-label="Server Hardening & Swap"
+            className="relative inline-flex items-center rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white cursor-pointer"
+          >
+            {hardeningWarningsCount !== null && hardeningWarningsCount > 0 ? (
+              <>
+                <ShieldAlert className="h-4 w-4 text-amber-400" />
+                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-slate-900" />
+              </>
+            ) : hardeningWarningsCount === 0 ? (
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <ShieldCheck className="h-4 w-4 text-slate-300" />
+            )}
           </button>
 
           {server.dockerInstalled && !server.caddyEnabled && (

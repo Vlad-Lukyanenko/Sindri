@@ -64,6 +64,57 @@ export interface DockerPruneResult {
   details: string;
 }
 
+export type HardeningCheckStatus = "ok" | "warning";
+
+export interface SwapAuditItem {
+  status: HardeningCheckStatus;
+  details: string;
+  canAutoFix: boolean;
+  swapTotalBytes: number;
+  diskAvailableBytes: number;
+  blockedReason?: string | null;
+}
+
+export interface SshPasswordAuthAuditItem {
+  status: HardeningCheckStatus;
+  details: string;
+  canAutoFix: boolean;
+  hasAuthorizedKeys: boolean;
+  usesSshKey: boolean;
+  blockedReason?: string | null;
+}
+
+export interface UfwAuditItem {
+  status: HardeningCheckStatus;
+  details: string;
+  canAutoFix: boolean;
+  installed: boolean;
+  sshPort: number;
+  rules: string[];
+}
+
+export interface Fail2banAuditItem {
+  status: HardeningCheckStatus;
+  details: string;
+  canAutoFix: boolean;
+}
+
+export interface ServerHardeningAudit {
+  swap: SwapAuditItem;
+  sshPasswordAuth: SshPasswordAuthAuditItem;
+  ufw: UfwAuditItem;
+  fail2ban: Fail2banAuditItem;
+  warningsCount: number;
+  checkedAt: string;
+}
+
+export interface HardeningActionResult {
+  success: boolean;
+  message: string;
+  output: string;
+  audit: ServerHardeningAudit;
+}
+
 export interface ContainerItem {
   id: string;
   names: string;

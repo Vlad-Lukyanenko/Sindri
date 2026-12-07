@@ -8,7 +8,9 @@ import type {
   DeploymentDetail,
   DeploymentSummary,
   DockerPruneResult,
+  HardeningActionResult,
   Server,
+  ServerHardeningAudit,
   ServerMetrics,
   ServerSyncResult,
   ServiceConnectionInfo,
@@ -82,6 +84,26 @@ export const serversApi = {
     }),
   sync: (id: string) =>
     request<ServerSyncResult>(`/api/servers/${id}/sync`, {
+      method: "POST",
+    }),
+  getHardeningAudit: (id: string) =>
+    request<ServerHardeningAudit>(`/api/servers/${id}/hardening/audit`),
+  createSwap: (id: string, sizeGb = 2) =>
+    request<HardeningActionResult>(`/api/servers/${id}/hardening/swap`, {
+      method: "POST",
+      body: JSON.stringify({ sizeGb }),
+    }),
+  disableSshPasswordAuth: (id: string) =>
+    request<HardeningActionResult>(
+      `/api/servers/${id}/hardening/ssh-disable-password`,
+      { method: "POST" }
+    ),
+  enableUfw: (id: string) =>
+    request<HardeningActionResult>(`/api/servers/${id}/hardening/ufw`, {
+      method: "POST",
+    }),
+  installFail2ban: (id: string) =>
+    request<HardeningActionResult>(`/api/servers/${id}/hardening/fail2ban`, {
       method: "POST",
     }),
 };

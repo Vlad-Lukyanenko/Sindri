@@ -13,6 +13,7 @@ import { ConnectionInfoModal } from "./components/ConnectionInfoModal";
 import { AppsSection } from "./components/AppsSection";
 import { AppModal } from "./components/AppModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
+import { ServerHardeningModal } from "./components/ServerHardeningModal";
 import { WebTerminal } from "./components/WebTerminal";
 import type {
   CatalogService,
@@ -21,6 +22,7 @@ import type {
   CreateServerRequest,
   DeployedService,
   Server,
+  ServerHardeningAudit,
   TerminalSession,
   TestConnectionResponse,
   UpdateServerRequest,
@@ -83,6 +85,9 @@ export default function App() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
+  const [hardeningOpen, setHardeningOpen] = useState(false);
+  const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
+  const [metricsRefreshTrigger, setMetricsRefreshTrigger] = useState(0);
 
   const selectedServer = servers.find((s) => s.id === selectedServerId) ?? null;
 
@@ -145,18 +150,34 @@ export default function App() {
   }, [loadServers]);
 
   useEffect(() => {
+    let cancelled = false;
     setTestResult(null);
     setContainers([]);
     setContainersError(null);
     setDeployedServices([]);
     setApps([]);
+    setHardeningAudit(null);
+    setHardeningOpen(false);
     if (selectedServer) {
       void loadApps(selectedServer.id);
       void loadServices(selectedServer.id);
       if (selectedServer.dockerInstalled) {
         void loadContainers(selectedServer);
       }
+      serversApi
+        .getHardeningAudit(selectedServer.id)
+        .then((audit) => {
+          if (!cancelled) {
+            setHardeningAudit(audit);
+          }
+        })
+        .catch(() => {
+          // Keep shield neutral if server is unreachable or audit fails silently
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [selectedServer?.id, selectedServer?.dockerInstalled, loadApps, loadServices, loadContainers]);
 
   const handleSaveServer = async (
@@ -443,8 +464,10 @@ export default function App() {
               testing={testing}
               enablingCaddy={enablingCaddy}
               refreshing={loadingContainers || refreshingServer}
+              hardeningWarningsCount={hardeningAudit?.warningsCount ?? null}
               testResult={testResult}
               onTestConnection={handleTestConnection}
+              onOpenHardening={() => setHardeningOpen(true)}
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
               onRefresh={() => void handleRefreshServer()}
@@ -455,7 +478,10 @@ export default function App() {
               onDelete={() => void handleDeleteServer()}
             />
 
-            <ServerMetricsBar serverId={selectedServer.id} />
+            <ServerMetricsBar
+              serverId={selectedServer.id}
+              refreshTrigger={metricsRefreshTrigger}
+            />
 
             <div className="flex items-center gap-1 border-b border-slate-800 bg-slate-900/30 px-6">
               <button
@@ -649,6 +675,16 @@ export default function App() {
         <DeploymentHistoryModal
           app={historyApp}
           onClose={() => setHistoryApp(null)}
+        />
+      )}
+
+      {hardeningOpen && selectedServer && (
+        <ServerHardeningModal
+          server={selectedServer}
+          initialAudit={hardeningAudit}
+          onClose={() => setHardeningOpen(false)}
+          onAuditUpdated={(audit) => setHardeningAudit(audit)}
+          onMetricsRefresh={() => setMetricsRefreshTrigger((n) => n + 1)}
         />
       )}
 
