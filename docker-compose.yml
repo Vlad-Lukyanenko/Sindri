@@ -30,6 +30,13 @@ services:
       SINDRI_DB_PATH: /app/data/sindri.db
       App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-https://panel.sindrilab.com}
       Auth__AllowRegistration: ${SINDRI_ALLOW_REGISTRATION:-true}
+      Smtp__Host: ${SMTP_HOST:-smtp-relay.brevo.com}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__UseSsl: ${SMTP_USE_SSL:-true}
+      Smtp__Username: ${SMTP_USERNAME:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__FromEmail: ${SMTP_FROM_EMAIL:-}
+      Smtp__FromName: ${SMTP_FROM_NAME:-SindriLab}
     volumes:
       - ./data:/app/data
     labels:

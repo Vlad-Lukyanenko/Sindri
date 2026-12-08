@@ -5,12 +5,14 @@ using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
+using DevOpsTools.Api.Infrastructure.Email;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 
 namespace DevOpsTools.Api.Features.Servers;
 
@@ -22,6 +24,7 @@ public partial class ServersController(
     SecretProtector secretProtector,
     SshClientService ssh,
     ServerSyncService syncService,
+    IOptions<SmtpOptions> smtpOptions,
     IMemoryCache cache) : ControllerBase
 {
     [HttpGet]
@@ -474,7 +477,7 @@ public partial class ServersController(
                 ? $"{sudo}ufw allow from 172.16.0.0/12 to any port {server.Port} comment 'SindriLab Docker SSH' >/dev/null 2>&1 || true"
                 : string.Empty;
 
-            var deployScript = $$"""
+            var syncRepoScript = $$"""
                 set -e
                 export LC_ALL=C
 
@@ -508,19 +511,55 @@ public partial class ServersController(
                 mkdir -p /opt/sindrilab/data
                 COMMIT_HASH=$(git -C /opt/sindrilab rev-parse --short HEAD 2>/dev/null || true)
                 echo "===SINDRI_COMMIT===${COMMIT_HASH}"
+                """;
 
-                ENV_FILE="/opt/sindrilab/.env"
-                touch "$ENV_FILE"
-                if grep -q '^SINDRI_DOMAIN=' "$ENV_FILE"; then
-                  sed -i "s|^SINDRI_DOMAIN=.*|SINDRI_DOMAIN={{safeDomain}}|" "$ENV_FILE"
-                else
-                  printf 'SINDRI_DOMAIN=%s\n' '{{safeDomain}}' >> "$ENV_FILE"
-                fi
-                if grep -q '^SINDRI_PUBLIC_URL=' "$ENV_FILE"; then
-                  sed -i "s|^SINDRI_PUBLIC_URL=.*|SINDRI_PUBLIC_URL={{safePublicUrl}}|" "$ENV_FILE"
-                else
-                  printf 'SINDRI_PUBLIC_URL=%s\n' '{{safePublicUrl}}' >> "$ENV_FILE"
-                fi
+            var syncRepoResult = await ssh.RunCommandAsync(server, syncRepoScript, ct);
+            AppendCommandOutput(logs, syncRepoResult);
+
+            var parsedAction = ExtractPrefixedValue(syncRepoResult.StdOut, "===SINDRI_ACTION===");
+            if (!string.IsNullOrWhiteSpace(parsedAction))
+            {
+                action = parsedAction;
+            }
+
+            var parsedCommit = ExtractPrefixedValue(syncRepoResult.StdOut, "===SINDRI_COMMIT===");
+            if (!string.IsNullOrWhiteSpace(parsedCommit))
+            {
+                commitHash = parsedCommit;
+            }
+
+            if (syncRepoResult.ExitCode != 0)
+            {
+                var err = !string.IsNullOrWhiteSpace(syncRepoResult.StdErr)
+                    ? syncRepoResult.StdErr.Trim()
+                    : $"Failed to sync repository (exit {syncRepoResult.ExitCode}).";
+
+                await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+            }
+
+            // Write /opt/sindrilab/.env securely via SFTP (preserving existing entries and syncing local SMTP settings if configured)
+            var existingEnvResult = await ssh.RunCommandAsync(
+                server,
+                "if [ -f /opt/sindrilab/.env ]; then cat /opt/sindrilab/.env; fi",
+                ct);
+            var envLines = BuildSelfHostEnvContent(
+                existingEnvResult.ExitCode == 0 ? existingEnvResult.StdOut : string.Empty,
+                domain,
+                publicUrl,
+                smtpOptions.Value,
+                out var syncedSmtp);
+
+            await ssh.WriteFileAsync(server, "/opt/sindrilab/.env", envLines, ct);
+            await ssh.RunCommandAsync(server, "chmod 600 /opt/sindrilab/.env", ct);
+            if (syncedSmtp)
+            {
+                logs.AppendLine("Synced local SMTP configuration into /opt/sindrilab/.env (mode 600).");
+            }
+
+            var buildAndStartScript = $$"""
+                set -e
+                export LC_ALL=C
 
                 echo "==> [2/5] Checking UFW firewall rules for Docker bridge SSH..."
                 if command -v ufw >/dev/null 2>&1 && {{sudo}}ufw status 2>/dev/null | grep -qi "Status: active"; then
@@ -537,20 +576,8 @@ public partial class ServersController(
                 {{dockerPrefix}}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml up -d --build
                 """;
 
-            var deployResult = await ssh.RunCommandAsync(server, deployScript, ct);
+            var deployResult = await ssh.RunCommandAsync(server, buildAndStartScript, ct);
             AppendCommandOutput(logs, deployResult);
-
-            var parsedAction = ExtractPrefixedValue(deployResult.StdOut, "===SINDRI_ACTION===");
-            if (!string.IsNullOrWhiteSpace(parsedAction))
-            {
-                action = parsedAction;
-            }
-
-            var parsedCommit = ExtractPrefixedValue(deployResult.StdOut, "===SINDRI_COMMIT===");
-            if (!string.IsNullOrWhiteSpace(parsedCommit))
-            {
-                commitHash = parsedCommit;
-            }
 
             if (deployResult.ExitCode != 0)
             {
@@ -793,6 +820,106 @@ public partial class ServersController(
         }
 
         return null;
+    }
+
+    private static string BuildSelfHostEnvContent(
+        string existingContent,
+        string domain,
+        string publicUrl,
+        SmtpOptions smtp,
+        out bool syncedSmtp)
+    {
+        var updates = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["SINDRI_DOMAIN"] = domain,
+            ["SINDRI_PUBLIC_URL"] = publicUrl,
+        };
+
+        syncedSmtp = false;
+        if (!string.IsNullOrWhiteSpace(smtp.FromEmail) || !string.IsNullOrWhiteSpace(smtp.Username))
+        {
+            syncedSmtp = true;
+            if (!string.IsNullOrWhiteSpace(smtp.Host))
+            {
+                updates["SMTP_HOST"] = smtp.Host.Trim();
+            }
+            if (smtp.Port > 0)
+            {
+                updates["SMTP_PORT"] = smtp.Port.ToString(CultureInfo.InvariantCulture);
+            }
+            updates["SMTP_USE_SSL"] = smtp.UseSsl ? "true" : "false";
+            if (!string.IsNullOrWhiteSpace(smtp.Username))
+            {
+                updates["SMTP_USERNAME"] = smtp.Username.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(smtp.Password))
+            {
+                updates["SMTP_PASSWORD"] = smtp.Password;
+            }
+            if (!string.IsNullOrWhiteSpace(smtp.FromEmail))
+            {
+                updates["SMTP_FROM_EMAIL"] = smtp.FromEmail.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(smtp.FromName))
+            {
+                updates["SMTP_FROM_NAME"] = smtp.FromName.Trim();
+            }
+        }
+
+        static string FormatEnvLine(string key, string value)
+        {
+            var sanitized = value.Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal);
+            return $"{key}={sanitized}";
+        }
+
+        var writtenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var resultLines = new List<string>();
+
+        if (!string.IsNullOrEmpty(existingContent))
+        {
+            foreach (var rawLine in existingContent.Split(['\r', '\n'], StringSplitOptions.None))
+            {
+                var trimmed = rawLine.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+                {
+                    if (resultLines.Count > 0 || !string.IsNullOrEmpty(trimmed))
+                    {
+                        resultLines.Add(rawLine);
+                    }
+                    continue;
+                }
+
+                var eqIdx = rawLine.IndexOf('=');
+                if (eqIdx > 0)
+                {
+                    var key = rawLine[..eqIdx].Trim();
+                    if (updates.TryGetValue(key, out var newValue))
+                    {
+                        resultLines.Add(FormatEnvLine(key, newValue));
+                        writtenKeys.Add(key);
+                        continue;
+                    }
+                }
+
+                resultLines.Add(rawLine);
+            }
+        }
+
+        while (resultLines.Count > 0 && string.IsNullOrWhiteSpace(resultLines[^1]))
+        {
+            resultLines.RemoveAt(resultLines.Count - 1);
+        }
+
+        foreach (var (key, value) in updates)
+        {
+            if (!writtenKeys.Contains(key))
+            {
+                resultLines.Add(FormatEnvLine(key, value));
+            }
+        }
+
+        return string.Join('\n', resultLines) + "\n";
     }
 
     private static string EscapeSingleQuotes(string value) =>
