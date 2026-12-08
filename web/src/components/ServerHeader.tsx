@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   PlugZap,
   Download,
@@ -12,6 +13,8 @@ import {
   ShieldAlert,
   Loader2,
   Rocket,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import type { Server, TestConnectionResponse } from "../types";
 
@@ -22,6 +25,8 @@ interface ServerHeaderProps {
   refreshing: boolean;
   hardeningWarningsCount: number | null;
   testResult: TestConnectionResponse | null;
+  mobileSpecsCollapsed: boolean;
+  onToggleMobileSpecs: () => void;
   onTestConnection: () => void;
   onOpenHardening: () => void;
   onInstallDocker: () => void;
@@ -39,6 +44,8 @@ export function ServerHeader({
   refreshing,
   hardeningWarningsCount,
   testResult,
+  mobileSpecsCollapsed,
+  onToggleMobileSpecs,
   onTestConnection,
   onOpenHardening,
   onInstallDocker,
@@ -48,12 +55,57 @@ export function ServerHeader({
   onEdit,
   onDelete,
 }: ServerHeaderProps) {
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const actionsBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setActionsMenuOpen(false);
+  }, [server.id]);
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        actionsMenuRef.current?.contains(target) ||
+        actionsBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setActionsMenuOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setActionsMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [actionsMenuOpen]);
+
+  const hasHardeningWarnings =
+    hardeningWarningsCount !== null && hardeningWarningsCount > 0;
+
   return (
-    <div className="shrink-0 border-b border-subtle bg-card/50 px-4 py-4 sm:px-6 sm:py-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+    <div
+      className={`shrink-0 border-b border-subtle bg-card/50 px-4 sm:px-6 lg:py-5 ${
+        mobileSpecsCollapsed ? "py-2.5" : "py-3 sm:py-4"
+      }`}
+    >
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:flex-wrap lg:items-start lg:justify-between lg:gap-4">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <h2 className="break-words text-lg font-semibold text-primary sm:text-xl">{server.name}</h2>
+            <h2 className="break-words text-base font-semibold text-primary sm:text-xl">
+              {server.name}
+            </h2>
             {server.dockerInstalled ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
                 <Container className="h-3.5 w-3.5" />
@@ -72,7 +124,11 @@ export function ServerHeader({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
+          <div
+            className={`${
+              mobileSpecsCollapsed ? "hidden lg:flex" : "flex"
+            } flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary`}
+          >
             <span className="break-all font-mono text-secondary">
               {server.username}@{server.host}:{server.port}
             </span>
@@ -85,7 +141,195 @@ export function ServerHeader({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Mobile Compact Actions Row (< lg) */}
+        <div className="flex items-center gap-1.5 lg:hidden">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMobileSpecs}
+            aria-expanded={!mobileSpecsCollapsed}
+            title={
+              mobileSpecsCollapsed
+                ? "Expand server specs and metrics"
+                : "Collapse server specs and metrics"
+            }
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+          >
+            <span>Specs</span>
+            {mobileSpecsCollapsed ? (
+              <ChevronDown className="h-3.5 w-3.5 text-muted" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5 text-muted" />
+            )}
+          </button>
+
+          <div className="relative ml-auto">
+            <button
+              ref={actionsBtnRef}
+              type="button"
+              onClick={() => setActionsMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={actionsMenuOpen}
+              className="relative inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
+            >
+              <span>Actions</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-secondary transition-transform ${
+                  actionsMenuOpen ? "rotate-180" : ""
+                }`}
+              />
+              {hasHardeningWarnings && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-card"
+                />
+              )}
+            </button>
+
+            {actionsMenuOpen && (
+              <div
+                ref={actionsMenuRef}
+                role="menu"
+                aria-label="Server actions"
+                className="absolute right-0 top-full z-30 mt-1.5 w-56 rounded-xl border border-strong bg-card p-1.5 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={testing}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onTestConnection();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+                >
+                  <PlugZap
+                    className={`h-3.5 w-3.5 shrink-0 text-accent-text ${
+                      testing ? "animate-pulse" : ""
+                    }`}
+                  />
+                  <span>{testing ? "Testing..." : "Test Connection"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onOpenHardening();
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    {hasHardeningWarnings ? (
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    ) : hardeningWarningsCount === 0 ? (
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                    )}
+                    <span className="truncate">Firewall &amp; Hardening</span>
+                  </span>
+                  {hasHardeningWarnings && (
+                    <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      {hardeningWarningsCount}
+                    </span>
+                  )}
+                </button>
+
+                {server.dockerInstalled && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      onOpenSelfHost();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-accent-text transition hover:bg-accent/15 cursor-pointer"
+                  >
+                    <Rocket className="h-3.5 w-3.5 shrink-0" />
+                    <span>Self-Host Panel</span>
+                  </button>
+                )}
+
+                {server.dockerInstalled && !server.caddyEnabled && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={enablingCaddy}
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      onEnableCaddy();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/15 disabled:opacity-50 cursor-pointer"
+                  >
+                    {enablingCaddy ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>{enablingCaddy ? "Enabling HTTPS..." : "Enable Auto-HTTPS"}</span>
+                  </button>
+                )}
+
+                {!server.dockerInstalled && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      onInstallDocker();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-sky-400 transition hover:bg-sky-500/15 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                    <span>Install Docker</span>
+                  </button>
+                )}
+
+                <div className="my-1 border-t border-subtle" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onEdit();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                  <span>Edit Server</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onDelete();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-400 transition hover:bg-rose-500/15 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Delete Server</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Actions Row (lg+) */}
+        <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:gap-2">
           <button
             onClick={onTestConnection}
             disabled={testing}

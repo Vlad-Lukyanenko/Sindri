@@ -10,6 +10,7 @@ import {
   Loader2,
   CheckCircle2,
   XCircle,
+  ChevronDown,
 } from "lucide-react";
 import { serversApi } from "../api";
 import type { ServerMetrics } from "../types";
@@ -23,6 +24,8 @@ type PruneNotice = {
 interface ServerMetricsBarProps {
   serverId: string;
   refreshTrigger?: number;
+  mobileCollapsed?: boolean;
+  onToggleMobileCollapsed?: () => void;
 }
 
 const POLL_INTERVAL_MS = 10_000;
@@ -61,7 +64,12 @@ function getPercentTextColor(percent: number): string {
   return "text-primary";
 }
 
-export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetricsBarProps) {
+export function ServerMetricsBar({
+  serverId,
+  refreshTrigger = 0,
+  mobileCollapsed = false,
+  onToggleMobileCollapsed,
+}: ServerMetricsBarProps) {
   const [metrics, setMetrics] = useState<ServerMetrics | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -224,16 +232,30 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
   if (initialLoading) {
     return (
-      <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-3 sm:px-6 sm:py-3.5">
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+      <div
+        className={`shrink-0 border-b border-subtle bg-card/30 px-4 sm:px-6 lg:py-3.5 ${
+          mobileCollapsed ? "py-2" : "py-2.5"
+        }`}
+      >
+        {mobileCollapsed && (
+          <div className="flex items-center justify-between gap-2 lg:hidden">
+            <div className="h-4 w-56 animate-pulse rounded bg-elevated" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+          </div>
+        )}
+        <div
+          className={`${
+            mobileCollapsed ? "hidden lg:grid" : "grid"
+          } grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4 lg:gap-3`}
+        >
           {[0, 1, 2, 3].map((idx) => (
             <div
               key={idx}
-              className="animate-pulse rounded-lg border border-subtle/80 bg-card/70 p-3"
+              className="animate-pulse rounded-lg border border-subtle/80 bg-card/70 p-2.5 lg:p-3"
             >
               <div className="h-3 w-16 rounded bg-elevated" />
-              <div className="mt-2.5 h-6 w-20 rounded bg-elevated" />
-              <div className="mt-2 h-1.5 w-full rounded-full bg-elevated" />
+              <div className="mt-1.5 h-5 w-20 rounded bg-elevated lg:mt-2.5 lg:h-6" />
+              <div className="mt-1.5 h-1.5 w-full rounded-full bg-elevated lg:mt-2" />
             </div>
           ))}
         </div>
@@ -269,28 +291,83 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
   const load1m = metrics.loadAverage.split(/\s+/)[0] ?? "0.00";
 
   return (
-    <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-3 sm:px-6 sm:py-3.5">
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+    <div
+      className={`shrink-0 border-b border-subtle bg-card/30 px-4 sm:px-6 lg:py-3.5 ${
+        mobileCollapsed ? "py-2" : "py-2.5"
+      }`}
+    >
+      {mobileCollapsed && (
+        <button
+          type="button"
+          onClick={onToggleMobileCollapsed}
+          aria-expanded={false}
+          title="Expand server specs and metrics"
+          className="flex w-full items-center justify-between gap-2 text-left text-[11px] text-secondary transition hover:text-primary cursor-pointer lg:hidden"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-x-1.5 overflow-x-auto whitespace-nowrap tabular-nums">
+            <span>
+              CPU{" "}
+              <span className={`font-semibold ${getPercentTextColor(metrics.cpuPercent)}`}>
+                {metrics.cpuPercent.toFixed(1)}%
+              </span>
+            </span>
+            <span className="text-muted" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              RAM{" "}
+              <span className={`font-semibold ${getPercentTextColor(metrics.ramPercent)}`}>
+                {metrics.ramPercent.toFixed(1)}%
+              </span>
+            </span>
+            <span className="text-muted" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              Disk{" "}
+              <span className={`font-semibold ${getPercentTextColor(metrics.diskPercent)}`}>
+                {metrics.diskPercent.toFixed(1)}%
+              </span>
+            </span>
+            <span className="text-muted" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              Up{" "}
+              <span className="font-semibold text-primary">
+                {formatUptime(metrics.uptimeSeconds)}
+              </span>
+            </span>
+          </div>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+        </button>
+      )}
+
+      <div
+        className={`${
+          mobileCollapsed ? "hidden lg:grid" : "grid"
+        } grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4 lg:gap-3`}
+      >
         {/* CPU */}
         <div
           title={`Load average (1/5/15m): ${metrics.loadAverage}`}
-          className="min-w-0 rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5"
+          className="min-w-0 rounded-lg border border-subtle bg-card/70 p-2.5 lg:px-3.5 lg:py-2.5"
         >
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <Cpu className="h-3.5 w-3.5 text-accent-text" />
               CPU
             </span>
-            <span className="truncate font-mono text-[10px] text-muted sm:text-[11px]">
+            <span className="whitespace-nowrap text-[11px] tabular-nums text-muted lg:truncate lg:font-mono">
               {metrics.cpuCores}c · {load1m}
             </span>
           </div>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className={`text-base font-semibold tabular-nums sm:text-lg ${getPercentTextColor(metrics.cpuPercent)}`}>
+          <div className="mt-0.5 flex items-baseline justify-between lg:mt-1">
+            <span className={`text-sm font-semibold tabular-nums lg:text-lg ${getPercentTextColor(metrics.cpuPercent)}`}>
               {metrics.cpuPercent.toFixed(1)}%
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-elevated lg:mt-2">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getBarColor(metrics.cpuPercent)}`}
               style={{ width: `${Math.min(100, Math.max(0, metrics.cpuPercent))}%` }}
@@ -299,22 +376,25 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Memory */}
-        <div className="min-w-0 rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5">
+        <div className="min-w-0 rounded-lg border border-subtle bg-card/70 p-2.5 lg:px-3.5 lg:py-2.5">
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <MemoryStick className="h-3.5 w-3.5 text-sky-400" />
               Memory
             </span>
-            <span className="truncate font-mono text-[10px] text-muted sm:text-[11px]">
+            <span className="hidden truncate font-mono text-[11px] text-muted lg:inline">
               {formatBytes(metrics.ramUsedBytes)} / {formatBytes(metrics.ramTotalBytes)}
             </span>
           </div>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className={`text-base font-semibold tabular-nums sm:text-lg ${getPercentTextColor(metrics.ramPercent)}`}>
+          <div className="mt-0.5 flex items-baseline justify-between gap-1.5 lg:mt-1">
+            <span className={`text-sm font-semibold tabular-nums lg:text-lg ${getPercentTextColor(metrics.ramPercent)}`}>
               {metrics.ramPercent.toFixed(1)}%
             </span>
+            <span className="whitespace-nowrap text-[11px] tabular-nums text-muted lg:hidden">
+              {formatBytes(metrics.ramUsedBytes)} / {formatBytes(metrics.ramTotalBytes)}
+            </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-elevated lg:mt-2">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getBarColor(metrics.ramPercent)}`}
               style={{ width: `${Math.min(100, Math.max(0, metrics.ramPercent))}%` }}
@@ -323,14 +403,14 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Disk / */}
-        <div className="relative min-w-0 rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5">
+        <div className="relative min-w-0 rounded-lg border border-subtle bg-card/70 p-2.5 lg:px-3.5 lg:py-2.5">
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <HardDrive className="h-3.5 w-3.5 text-violet-400" />
               Disk /
             </span>
             <div className="flex min-w-0 items-center gap-1">
-              <span className="truncate font-mono text-[10px] text-muted sm:text-[11px]">
+              <span className="hidden truncate font-mono text-[11px] text-muted lg:inline">
                 {formatBytes(metrics.diskUsedBytes)} / {formatBytes(metrics.diskTotalBytes)}
               </span>
               <button
@@ -350,14 +430,17 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               </button>
             </div>
           </div>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className={`text-base font-semibold tabular-nums sm:text-lg ${getPercentTextColor(metrics.diskPercent)}`}>
+          <div className="mt-0.5 flex items-baseline justify-between gap-1.5 lg:mt-1 lg:gap-2">
+            <span className={`text-sm font-semibold tabular-nums lg:text-lg ${getPercentTextColor(metrics.diskPercent)}`}>
               {metrics.diskPercent.toFixed(1)}%
+            </span>
+            <span className="whitespace-nowrap text-[11px] tabular-nums text-muted lg:hidden">
+              {formatBytes(metrics.diskUsedBytes)} / {formatBytes(metrics.diskTotalBytes)}
             </span>
             {pruneNotice && (
               <span
                 title={pruneNotice.detail ?? pruneNotice.text}
-                className={`truncate rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                className={`hidden truncate rounded px-1.5 py-0.5 text-[10px] font-medium lg:inline ${
                   pruneNotice.kind === "freed"
                     ? "bg-emerald-500/15 text-emerald-300"
                     : pruneNotice.kind === "empty"
@@ -369,7 +452,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               </span>
             )}
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-elevated lg:mt-2">
             <div
               className={`h-full rounded-full transition-all duration-300 ${getBarColor(metrics.diskPercent)}`}
               style={{ width: `${Math.min(100, Math.max(0, metrics.diskPercent))}%` }}
@@ -407,7 +490,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Uptime */}
-        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5">
+        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-subtle bg-card/70 p-2.5 lg:px-3.5 lg:py-2.5">
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-emerald-400" />
@@ -432,10 +515,10 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               </button>
             </div>
           </div>
-          <div className="mt-1 truncate text-base font-semibold tabular-nums text-primary sm:text-lg">
+          <div className="mt-0.5 truncate text-sm font-semibold tabular-nums text-primary lg:mt-1 lg:text-lg">
             {formatUptime(metrics.uptimeSeconds)}
           </div>
-          <div className="mt-1.5 truncate text-[10px] text-muted sm:text-[11px]">
+          <div className="mt-1 truncate text-[10px] text-muted lg:mt-1.5 lg:text-[11px]">
             Updated {new Date(metrics.collectedAt).toLocaleTimeString()}
           </div>
         </div>

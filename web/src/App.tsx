@@ -50,6 +50,8 @@ import type {
 
 type DashboardTab = "apps" | "services" | "containers" | "terminal";
 
+const MOBILE_SPECS_STORAGE_KEY = "sindrilab.mobileSpecsCollapsed";
+
 export default function App() {
   const confirm = useConfirm();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -60,6 +62,25 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeId>(() => getStoredTheme());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileSpecsCollapsed, setMobileSpecsCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(MOBILE_SPECS_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleMobileSpecs = useCallback(() => {
+    setMobileSpecsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(MOBILE_SPECS_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors (e.g., private browsing quota)
+      }
+      return next;
+    });
+  }, []);
   const { canInstall: canInstallPwa, installing: installingPwa, promptInstall } = usePwaInstall();
   const [savingTheme, setSavingTheme] = useState(false);
   const [themeError, setThemeError] = useState<string | null>(null);
@@ -1023,7 +1044,7 @@ export default function App() {
         </header>
 
         {selectedServer ? (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
             <ServerHeader
               server={selectedServer}
               testing={testing}
@@ -1031,6 +1052,8 @@ export default function App() {
               refreshing={loadingContainers || refreshingServer}
               hardeningWarningsCount={hardeningAudit?.warningsCount ?? null}
               testResult={testResult}
+              mobileSpecsCollapsed={mobileSpecsCollapsed}
+              onToggleMobileSpecs={handleToggleMobileSpecs}
               onTestConnection={handleTestConnection}
               onOpenHardening={() => setHardeningOpen(true)}
               onInstallDocker={handleInstallDocker}
@@ -1047,9 +1070,11 @@ export default function App() {
             <ServerMetricsBar
               serverId={selectedServer.id}
               refreshTrigger={metricsRefreshTrigger}
+              mobileCollapsed={mobileSpecsCollapsed}
+              onToggleMobileCollapsed={handleToggleMobileSpecs}
             />
 
-            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-subtle bg-card/50 px-3 sm:px-6">
+            <div className="sticky top-0 z-20 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-subtle bg-card/95 px-3 backdrop-blur-sm sm:px-6 lg:static lg:z-auto lg:bg-card/50 lg:backdrop-blur-none">
               <button
                 onClick={() => setActiveTab("apps")}
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
@@ -1108,7 +1133,13 @@ export default function App() {
               </button>
             </div>
 
-            <div className={`min-h-0 flex-1 ${activeTab === "terminal" ? "flex flex-col overflow-hidden p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"}`}>
+            <div
+              className={
+                activeTab === "terminal"
+                  ? "flex flex-1 flex-col p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 lg:min-h-0 lg:overflow-hidden"
+                  : "flex-1 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 lg:min-h-0 lg:overflow-y-auto"
+              }
+            >
               {activeTab === "apps" && (
                 <AppsSection
                   server={selectedServer}
@@ -1188,7 +1219,7 @@ export default function App() {
                 <WebTerminal key={selectedServer.id} server={selectedServer} />
               )}
             </div>
-          </>
+          </div>
         ) : showDocs ? (
           <DocsPage
             activeDocId={activeDocId}
