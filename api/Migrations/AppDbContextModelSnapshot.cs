@@ -134,9 +134,16 @@ namespace DevOpsTools.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AppName")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Branch")
-                        .IsRequired()
                         .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CatalogImage")
+                        .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CommitHash")
@@ -156,6 +163,16 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Git");
+
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("TEXT");
 
@@ -166,10 +183,14 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("InProgress");
 
-                    b.Property<Guid>("WebAppId")
+                    b.Property<Guid?>("WebAppId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ServerId");
+
+                    b.HasIndex("StartedAt");
 
                     b.HasIndex("WebAppId", "StartedAt");
 
@@ -221,6 +242,11 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(22);
 
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -251,6 +277,10 @@ namespace DevOpsTools.Api.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DockerImage")
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DockerfilePath")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -266,6 +296,9 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("EncryptedGitToken")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExtraPortsJson")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("HostPort")
@@ -303,6 +336,17 @@ namespace DevOpsTools.Api.Migrations
                     b.Property<Guid>("ServerId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Git");
+
+                    b.Property<string>("TemplateId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ServerId", "Name")
@@ -335,11 +379,17 @@ namespace DevOpsTools.Api.Migrations
 
             modelBuilder.Entity("DevOpsTools.Api.Data.DeploymentRecord", b =>
                 {
+                    b.HasOne("DevOpsTools.Api.Data.Server", "Server")
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("DevOpsTools.Api.Data.WebApp", "WebApp")
                         .WithMany()
                         .HasForeignKey("WebAppId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Server");
 
                     b.Navigation("WebApp");
                 });

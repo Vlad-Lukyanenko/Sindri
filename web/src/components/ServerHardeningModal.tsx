@@ -299,7 +299,7 @@ export function ServerHardeningModal({
                       disabled={busy || !audit.sshPasswordAuth.canAutoFix}
                       title={
                         audit.sshPasswordAuth.blockedReason ??
-                        "Disable SSH password login via /etc/ssh/sshd_config.d/99-sindri-hardening.conf"
+                        "Disable SSH password login via /etc/ssh/sshd_config.d/00-sindri-hardening.conf"
                       }
                       className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                     >

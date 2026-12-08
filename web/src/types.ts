@@ -22,6 +22,7 @@ export interface Server {
   dockerInstalled: boolean;
   caddyEnabled: boolean;
   osInfo: string | null;
+  sortOrder: number;
   createdAt: string;
 }
 
@@ -222,10 +223,127 @@ export interface LinkServiceResponse {
   message?: string | null;
 }
 
+export interface AppExtraPort {
+  hostPort: number;
+  internalPort: number;
+  protocol: "tcp" | "udp" | string;
+}
+
+export interface CatalogAppPort {
+  name: string;
+  label: string;
+  internalPort: number;
+  defaultHostPort: number;
+  protocol: "tcp" | "udp" | string;
+  envVarName?: string | null;
+  openInUfw: boolean;
+}
+
+export interface CatalogAppVolume {
+  hostSubPath: string;
+  containerPath: string;
+}
+
+export interface CatalogAppConfigField {
+  name: string;
+  envVar: string;
+  label: string;
+  type: "text" | "number" | "password";
+  defaultValue: string;
+  required: boolean;
+  placeholder?: string | null;
+  helpText?: string | null;
+  prefillServerHost: boolean;
+  hashType: "none" | "wgpw" | string;
+  autoGeneratePassword?: boolean;
+}
+
+export interface CatalogAppTemplate {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  icon: string;
+  dockerImage: string;
+  defaultAppName: string;
+  internalWebPort: number;
+  defaultHostPort: number | null;
+  extraPorts: CatalogAppPort[];
+  capabilities: string[];
+  sysctls: string[];
+  volumes: CatalogAppVolume[];
+  configFields: CatalogAppConfigField[];
+  exposeHostWebPort: boolean;
+  attachSharedNetwork: boolean;
+  vpnStaticIp?: string | null;
+  requireDomain?: boolean;
+}
+
+export interface AdGuardMetadata {
+  setupUrl: string;
+  adminUrl: string;
+  vpnDnsIp: string;
+  isConfigured: boolean;
+  isWgEasyLinked: boolean;
+  linkedWgEasyAppName?: string | null;
+}
+
+export interface AdGuardWireGuardLinkResponse {
+  app: WebApp;
+  message: string;
+  vpnReconnectRecommended: boolean;
+}
+
+export interface StackContainerStatus {
+  role: string;
+  containerName: string;
+  state: string;
+  status: string;
+}
+
+export interface NextcloudMetadata {
+  adminUsername: string;
+  healthStatus: "Healthy" | "Degraded" | "Stopped" | "Unknown" | string;
+  runningContainers: number;
+  totalContainers: number;
+  containers: StackContainerStatus[];
+}
+
+export interface MattermostMetadata {
+  siteName: string;
+  inviteOnly: boolean;
+  healthStatus: "Healthy" | "Degraded" | "Stopped" | "Unknown" | string;
+  runningContainers: number;
+  totalContainers: number;
+  containers: StackContainerStatus[];
+}
+
+export interface MatrixMetadata {
+  adminUsername: string;
+  adminMatrixId: string;
+  privateMode: boolean;
+  healthStatus: "Healthy" | "Degraded" | "Stopped" | "Unknown" | string;
+  runningContainers: number;
+  totalContainers: number;
+  containers: StackContainerStatus[];
+}
+
+export interface InstallCatalogAppRequest {
+  templateId: string;
+  name: string;
+  domain?: string;
+  hostPort?: number | null;
+  configValues: Record<string, string>;
+}
+
 export interface WebApp {
   id: string;
   serverId: string;
   name: string;
+  sourceType: "Git" | "Catalog" | string;
+  templateId: string | null;
+  dockerImage: string | null;
+  extraPorts: AppExtraPort[];
   repoUrl: string;
   branch: string;
   hasGitToken: boolean;
@@ -239,6 +357,10 @@ export interface WebApp {
   previousCommitHash: string | null;
   lastDeployedAt: string | null;
   createdAt: string;
+  adGuard?: AdGuardMetadata | null;
+  nextcloud?: NextcloudMetadata | null;
+  mattermost?: MattermostMetadata | null;
+  matrix?: MatrixMetadata | null;
 }
 
 export interface WebAppDetail extends Omit<WebApp, "hasEnvVars"> {
@@ -258,7 +380,7 @@ export interface CreateWebAppRequest {
 }
 
 export interface UpdateWebAppRequest {
-  repoUrl: string;
+  repoUrl?: string;
   branch?: string;
   gitToken?: string;
   clearGitToken?: boolean;
@@ -328,10 +450,12 @@ export interface OverviewActivity {
   id: string;
   serverId: string;
   serverName: string;
-  appId: string;
+  appId: string | null;
   appName: string;
   status: "InProgress" | "Success" | "Failed" | string;
-  branch: string;
+  sourceType: "Git" | "Catalog" | string;
+  catalogImage?: string | null;
+  branch: string | null;
   commitHash: string | null;
   startedAt: string;
   finishedAt: string | null;

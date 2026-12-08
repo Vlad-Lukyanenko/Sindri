@@ -168,10 +168,11 @@ public class ServerHardeningController(
                 export LC_ALL=C
                 set -e
                 {sudo}mkdir -p /etc/ssh/sshd_config.d
-                printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | {sudo}tee /etc/ssh/sshd_config.d/99-sindri-hardening.conf >/dev/null
+                {sudo}rm -f /etc/ssh/sshd_config.d/99-sindri-hardening.conf
+                printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | {sudo}tee /etc/ssh/sshd_config.d/00-sindri-hardening.conf >/dev/null
                 if ! {sudo}sshd -t; then
-                  {sudo}rm -f /etc/ssh/sshd_config.d/99-sindri-hardening.conf
-                  echo "sshd syntax validation failed; reverted /etc/ssh/sshd_config.d/99-sindri-hardening.conf." >&2
+                  {sudo}rm -f /etc/ssh/sshd_config.d/00-sindri-hardening.conf
+                  echo "sshd syntax validation failed; reverted /etc/ssh/sshd_config.d/00-sindri-hardening.conf." >&2
                   exit 1
                 fi
                 {sudo}systemctl reload ssh || {sudo}systemctl reload sshd

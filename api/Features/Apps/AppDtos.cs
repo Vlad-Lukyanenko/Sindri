@@ -4,10 +4,57 @@ using DevOpsTools.Api.Data;
 
 namespace DevOpsTools.Api.Features.Apps;
 
+public record AdGuardMetadataDto(
+    string SetupUrl,
+    string AdminUrl,
+    string VpnDnsIp,
+    bool IsConfigured,
+    bool IsWgEasyLinked,
+    string? LinkedWgEasyAppName);
+
+public record AdGuardWireGuardLinkResponseDto(
+    WebAppSummaryDto App,
+    string Message,
+    bool VpnReconnectRecommended);
+
+public record StackContainerStatusDto(
+    string Role,
+    string ContainerName,
+    string State,
+    string Status);
+
+public record NextcloudMetadataDto(
+    string AdminUsername,
+    string HealthStatus, // "Healthy" | "Degraded" | "Stopped" | "Unknown"
+    int RunningContainers,
+    int TotalContainers,
+    IReadOnlyList<StackContainerStatusDto> Containers);
+
+public record MattermostMetadataDto(
+    string SiteName,
+    bool InviteOnly,
+    string HealthStatus, // "Healthy" | "Degraded" | "Stopped" | "Unknown"
+    int RunningContainers,
+    int TotalContainers,
+    IReadOnlyList<StackContainerStatusDto> Containers);
+
+public record MatrixMetadataDto(
+    string AdminUsername,
+    string AdminMatrixId,
+    bool PrivateMode,
+    string HealthStatus, // "Healthy" | "Degraded" | "Stopped" | "Unknown"
+    int RunningContainers,
+    int TotalContainers,
+    IReadOnlyList<StackContainerStatusDto> Containers);
+
 public record WebAppSummaryDto(
     Guid Id,
     Guid ServerId,
     string Name,
+    string SourceType,
+    string? TemplateId,
+    string? DockerImage,
+    IReadOnlyList<AppExtraPortDto> ExtraPorts,
     string RepoUrl,
     string Branch,
     bool HasGitToken,
@@ -20,12 +67,25 @@ public record WebAppSummaryDto(
     string? CurrentCommitHash,
     string? PreviousCommitHash,
     DateTime? LastDeployedAt,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    AdGuardMetadataDto? AdGuard = null,
+    NextcloudMetadataDto? Nextcloud = null,
+    MattermostMetadataDto? Mattermost = null,
+    MatrixMetadataDto? Matrix = null)
 {
-    public static WebAppSummaryDto FromEntity(WebApp app) => new(
+    public static WebAppSummaryDto FromEntity(
+        WebApp app,
+        AdGuardMetadataDto? adGuard = null,
+        NextcloudMetadataDto? nextcloud = null,
+        MattermostMetadataDto? mattermost = null,
+        MatrixMetadataDto? matrix = null) => new(
         app.Id,
         app.ServerId,
         app.Name,
+        string.IsNullOrWhiteSpace(app.SourceType) ? "Git" : app.SourceType,
+        app.TemplateId,
+        app.DockerImage,
+        AppCatalogRegistry.ParseExtraPorts(app.ExtraPortsJson),
         app.RepoUrl,
         app.Branch,
         !string.IsNullOrEmpty(app.EncryptedGitToken),
@@ -38,13 +98,21 @@ public record WebAppSummaryDto(
         app.CurrentCommitHash,
         app.PreviousCommitHash,
         app.LastDeployedAt,
-        app.CreatedAt);
+        app.CreatedAt,
+        adGuard,
+        nextcloud,
+        mattermost,
+        matrix);
 }
 
 public record WebAppDetailDto(
     Guid Id,
     Guid ServerId,
     string Name,
+    string SourceType,
+    string? TemplateId,
+    string? DockerImage,
+    IReadOnlyList<AppExtraPortDto> ExtraPorts,
     string RepoUrl,
     string Branch,
     bool HasGitToken,
@@ -59,6 +127,13 @@ public record WebAppDetailDto(
     DateTime? LastDeployedAt,
     DateTime CreatedAt);
 
+public record InstallCatalogAppRequest(
+    [Required, MaxLength(64)] string TemplateId,
+    [Required, MaxLength(64)] string Name,
+    [MaxLength(255)] string? Domain = null,
+    [Range(1, 65535)] int? HostPort = null,
+    Dictionary<string, string>? ConfigValues = null);
+
 public record CreateWebAppRequest(
     [Required, MaxLength(64)] string Name,
     [Required, MaxLength(500)] string RepoUrl,
@@ -71,9 +146,9 @@ public record CreateWebAppRequest(
     string? EnvVars = null);
 
 public record UpdateWebAppRequest(
-    [Required, MaxLength(500)] string RepoUrl,
-    [MaxLength(120)] string? Branch,
-    string? GitToken,
+    [MaxLength(500)] string? RepoUrl = null,
+    [MaxLength(120)] string? Branch = null,
+    string? GitToken = null,
     bool ClearGitToken = false,
     [MaxLength(255)] string? DockerfilePath = "Dockerfile",
     [Range(1, 65535)] int InternalPort = 8080,
@@ -94,6 +169,14 @@ public static partial class WebAppValidators
 
     [GeneratedRegex(@"^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$", RegexOptions.Compiled)]
     private static partial Regex DomainRegex();
+
+    [GeneratedRegex(@"^[a-z0-9._=-]+$", RegexOptions.Compiled)]
+    private static partial Regex MatrixUsernameRegex();
+
+    public static bool IsValidMatrixUsername(string? username) =>
+        !string.IsNullOrWhiteSpace(username)
+        && username.Length <= 64
+        && MatrixUsernameRegex().IsMatch(username);
 
     public static bool IsValidName(string? name) =>
         !string.IsNullOrWhiteSpace(name)

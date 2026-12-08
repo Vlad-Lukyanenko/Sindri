@@ -49,7 +49,7 @@ public class DeploymentsController(
             d.Status,
             d.CommitHash,
             d.CommitMessage,
-            d.Branch,
+            d.Branch ?? string.Empty,
             d.StartedAt,
             d.FinishedAt,
             ComputeDurationSeconds(d.StartedAt, d.FinishedAt)
@@ -72,11 +72,11 @@ public class DeploymentsController(
 
         return Ok(new DeploymentDetailDto(
             deployment.Id,
-            deployment.WebAppId,
+            deployment.WebAppId ?? Guid.Empty,
             deployment.Status,
             deployment.CommitHash,
             deployment.CommitMessage,
-            deployment.Branch,
+            deployment.Branch ?? string.Empty,
             deployment.StartedAt,
             deployment.FinishedAt,
             ComputeDurationSeconds(deployment.StartedAt, deployment.FinishedAt),
@@ -126,6 +126,9 @@ public class DeploymentsController(
         {
             Id = Guid.NewGuid(),
             WebAppId = app.Id,
+            ServerId = app.ServerId,
+            AppName = app.Name,
+            SourceType = "Git",
             Status = "InProgress",
             CommitHash = targetCommit,
             CommitMessage = rollbackMessage,

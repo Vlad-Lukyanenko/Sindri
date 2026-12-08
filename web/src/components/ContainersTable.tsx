@@ -8,6 +8,7 @@ interface ContainersTableProps {
   dockerInstalled: boolean;
   error: string | null;
   busyContainerId: string | null;
+  linkedAdGuardContainerNames?: string[];
   onAction: (containerId: string, action: ContainerAction) => void;
   onOpenLogs: (container: ContainerItem) => void;
   onInstallDocker: () => void;
@@ -57,11 +58,15 @@ export function ContainersTable({
   dockerInstalled,
   error,
   busyContainerId,
+  linkedAdGuardContainerNames = [],
   onAction,
   onOpenLogs,
   onInstallDocker,
 }: ContainersTableProps) {
   const confirm = useConfirm();
+  const linkedAdGuardSet = new Set(
+    linkedAdGuardContainerNames.map((n) => n.trim().toLowerCase())
+  );
 
   if (!dockerInstalled) {
     return (
@@ -166,7 +171,23 @@ export function ContainersTable({
                             </button>
                           ) : (
                             <button
-                              onClick={() => onAction(c.id, "stop")}
+                              onClick={async () => {
+                                const normalizedName = c.names
+                                  .replace(/^\/+/, "")
+                                  .trim()
+                                  .toLowerCase();
+                                if (linkedAdGuardSet.has(normalizedName)) {
+                                  const confirmed = await confirm({
+                                    title: "Stop AdGuard Home?",
+                                    description: `Stopping "${c.names}" completely will interrupt DNS resolution for WireGuard VPN clients configured with 172.28.0.10. For temporary pauses, use "Disable protection" inside AdGuard (http://172.28.0.10) instead.`,
+                                    confirmLabel: "Stop Container",
+                                    cancelLabel: "Cancel",
+                                    variant: "danger",
+                                  });
+                                  if (!confirmed) return;
+                                }
+                                onAction(c.id, "stop");
+                              }}
                               title="Stop"
                               className="rounded-md bg-amber-500/15 p-1.5 text-amber-400 transition hover:bg-amber-500/25 cursor-pointer"
                             >

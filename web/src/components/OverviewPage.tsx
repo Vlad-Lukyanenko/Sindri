@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
   Layers,
   Loader2,
   MemoryStick,
+  Package,
   Plus,
   RefreshCw,
   Server as ServerIcon,
@@ -25,6 +26,7 @@ import type { OverviewAlert, OverviewResponse, OverviewServer } from "../types";
 
 interface OverviewPageProps {
   refreshTrigger?: number;
+  orderedServerIds?: string[];
   onSelectServer: (serverId: string) => void;
   onOpenTerminal: (serverId: string) => void;
   onOpenHardening: (serverId: string) => void;
@@ -120,6 +122,14 @@ function DeploymentStatusBadge({ status }: { status: string }) {
       </span>
     );
   }
+  if (normalized === "uninstalled") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary ring-1 ring-strong/60">
+        <Package className="h-3 w-3 text-muted" />
+        {status}
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-accent/30">
       <Loader2 className="h-3 w-3 animate-spin" />
@@ -130,6 +140,7 @@ function DeploymentStatusBadge({ status }: { status: string }) {
 
 export function OverviewPage({
   refreshTrigger = 0,
+  orderedServerIds,
   onSelectServer,
   onOpenTerminal,
   onOpenHardening,
@@ -225,7 +236,18 @@ export function OverviewPage({
   }, [alertsOpen]);
 
   const summary = data?.summary;
-  const servers = data?.servers ?? [];
+  const servers = useMemo(() => {
+    const rawServers = data?.servers ?? [];
+    if (!orderedServerIds || orderedServerIds.length === 0) {
+      return rawServers;
+    }
+    const orderMap = new Map(orderedServerIds.map((id, idx) => [id, idx]));
+    return [...rawServers].sort((a, b) => {
+      const idxA = orderMap.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const idxB = orderMap.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      return idxA - idxB;
+    });
+  }, [data?.servers, orderedServerIds]);
   const recentActivity = data?.recentActivity ?? [];
   const alerts: OverviewAlert[] = summary?.alerts ?? [];
   const hasCriticalAlert = alerts.some((a) => a.severity === "critical");
@@ -742,7 +764,7 @@ export function OverviewPage({
                         <th className="px-4 py-2.5">Status</th>
                         <th className="px-4 py-2.5">Application</th>
                         <th className="px-4 py-2.5">Server</th>
-                        <th className="px-4 py-2.5">Branch</th>
+                        <th className="px-4 py-2.5">Source / Branch</th>
                         <th className="px-4 py-2.5 text-right">Time</th>
                       </tr>
                     </thead>
@@ -766,15 +788,25 @@ export function OverviewPage({
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-secondary">
-                            <span className="inline-flex items-center gap-1">
-                              <GitBranch className="h-3 w-3 text-muted" />
-                              {item.branch}
-                              {item.commitHash && (
-                                <span className="text-muted">
-                                  @{item.commitHash.slice(0, 7)}
-                                </span>
-                              )}
-                            </span>
+                            {item.sourceType?.toLowerCase() === "catalog" ? (
+                              <span
+                                title={item.catalogImage ?? "Installed from App Catalog"}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2 py-0.5 font-sans text-[11px] font-medium text-secondary"
+                              >
+                                <Package className="h-3 w-3 shrink-0 text-accent-text" />
+                                App Catalog
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1">
+                                <GitBranch className="h-3 w-3 text-muted" />
+                                {item.branch || "main"}
+                                {item.commitHash && (
+                                  <span className="text-muted">
+                                    @{item.commitHash.slice(0, 7)}
+                                  </span>
+                                )}
+                              </span>
+                            )}
                           </td>
                           <td
                             title={new Date(item.startedAt).toLocaleString()}

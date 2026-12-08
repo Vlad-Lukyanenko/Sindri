@@ -14,6 +14,18 @@ public class WebApp
     public string Name { get; set; } = string.Empty;
 
     [Required]
+    [MaxLength(16)]
+    public string SourceType { get; set; } = "Git"; // "Git" | "Catalog"
+
+    [MaxLength(64)]
+    public string? TemplateId { get; set; }
+
+    [MaxLength(255)]
+    public string? DockerImage { get; set; }
+
+    public string? ExtraPortsJson { get; set; }
+
+    [Required]
     [MaxLength(500)]
     public string RepoUrl { get; set; } = string.Empty;
 

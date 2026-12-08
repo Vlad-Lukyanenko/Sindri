@@ -223,17 +223,17 @@ public class TerminalHub(
                 .Where(a => a.ServerId == server.Id)
                 .ToListAsync(cancellationToken);
 
+            var appIds = apps.Select(a => a.Id).ToList();
+            var deployments = await db.DeploymentRecords
+                .Where(d => d.ServerId == server.Id || (d.WebAppId.HasValue && appIds.Contains(d.WebAppId.Value)))
+                .ToListAsync(cancellationToken);
+            if (deployments.Count > 0)
+            {
+                db.DeploymentRecords.RemoveRange(deployments);
+            }
+
             if (apps.Count > 0)
             {
-                var appIds = apps.Select(a => a.Id).ToList();
-                var deployments = await db.DeploymentRecords
-                    .Where(d => appIds.Contains(d.WebAppId))
-                    .ToListAsync(cancellationToken);
-                if (deployments.Count > 0)
-                {
-                    db.DeploymentRecords.RemoveRange(deployments);
-                }
-
                 db.WebApps.RemoveRange(apps);
             }
 

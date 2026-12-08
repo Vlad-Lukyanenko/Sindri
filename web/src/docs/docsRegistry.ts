@@ -1,8 +1,20 @@
 import type React from "react";
-import { FileCode2, Globe, KeyRound, type LucideIcon } from "lucide-react";
+import {
+  FileCode2,
+  Globe,
+  KeyRound,
+  Shield,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
 import { SshSetupDoc } from "./articles/SshSetupDoc";
 import { DeploymentGuideDoc } from "./articles/DeploymentGuideDoc";
 import { CustomDomainsDoc } from "./articles/CustomDomainsDoc";
+import { WireGuardGuideDoc } from "./articles/WireGuardGuideDoc";
+import { AdGuardWireGuardDoc } from "./articles/AdGuardWireGuardDoc";
+
+export const WIREGUARD_DOC_ID = "wireguard-vpn";
+export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
 
 export type DocCategory =
   | "Getting Started"
@@ -53,6 +65,24 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
       "Point your DNS A-record to your VM, issue automatic Let's Encrypt SSL via Caddy, and compare app exposure modes.",
     icon: Globe,
     component: CustomDomainsDoc,
+  },
+  {
+    id: WIREGUARD_DOC_ID,
+    category: "Networking",
+    title: "Connecting to WireGuard VPN",
+    description:
+      "Step-by-step setup instructions for mobile and desktop devices.",
+    icon: Shield,
+    component: WireGuardGuideDoc,
+  },
+  {
+    id: ADGUARD_DOC_ID,
+    category: "Networking",
+    title: "AdGuard Home & WireGuard DNS",
+    description:
+      "Operate AdGuard Home and WireGuard (wg-easy) together as an encrypted, zero-exposure private DNS sinkhole inside Sindri.",
+    icon: ShieldCheck,
+    component: AdGuardWireGuardDoc,
   },
 ] as const;
 

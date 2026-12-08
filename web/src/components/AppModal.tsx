@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { X, GitBranch, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen } from "lucide-react";
+import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen } from "lucide-react";
 import { appsApi, servicesApi } from "../api";
 import type {
   CreateWebAppRequest,
@@ -70,6 +70,11 @@ export function AppModal({
   onUpdated,
 }: AppModalProps) {
   const isEdit = Boolean(editingApp);
+  const isCatalog = editingApp?.sourceType === "Catalog";
+  const isPrivateVpnApp =
+    isCatalog && editingApp?.templateId?.toLowerCase() === "adguard-home";
+  const isMatrixApp =
+    isCatalog && editingApp?.templateId?.toLowerCase() === "matrix";
 
   const [loadingDetail, setLoadingDetail] = useState(isEdit);
   const [name, setName] = useState(editingApp?.name ?? "");
@@ -251,8 +256,12 @@ export function AppModal({
     }
 
     const trimmedDomain = domain.trim().toLowerCase();
+    if (isMatrixApp && !trimmedDomain) {
+      setError("A custom domain is required for Matrix (Synapse).");
+      return;
+    }
     let parsedHostPort: number | null = null;
-    if (!trimmedDomain && hostPort.trim()) {
+    if (!isPrivateVpnApp && !isMatrixApp && !trimmedDomain && hostPort.trim()) {
       parsedHostPort = Number(hostPort.trim());
       if (
         !Number.isInteger(parsedHostPort) ||
@@ -272,17 +281,24 @@ export function AppModal({
 
     try {
       if (isEdit && editingApp) {
-        const payload: UpdateWebAppRequest = {
-          repoUrl: repoUrl.trim(),
-          branch: branch.trim() || "main",
-          gitToken: clearGitToken ? undefined : gitToken.trim() || undefined,
-          clearGitToken,
-          dockerfilePath: dockerfilePath.trim() || "Dockerfile",
-          internalPort: parsedInternalPort,
-          domain: trimmedDomain || undefined,
-          hostPort: trimmedDomain ? null : parsedHostPort,
-          envVars,
-        };
+        const payload: UpdateWebAppRequest = isCatalog
+          ? {
+              internalPort: parsedInternalPort,
+              domain: trimmedDomain || undefined,
+              hostPort: trimmedDomain ? null : parsedHostPort,
+              envVars,
+            }
+          : {
+              repoUrl: repoUrl.trim(),
+              branch: branch.trim() || "main",
+              gitToken: clearGitToken ? undefined : gitToken.trim() || undefined,
+              clearGitToken,
+              dockerfilePath: dockerfilePath.trim() || "Dockerfile",
+              internalPort: parsedInternalPort,
+              domain: trimmedDomain || undefined,
+              hostPort: trimmedDomain ? null : parsedHostPort,
+              envVars,
+            };
         const updated =
           mode === "apply"
             ? await appsApi.applyConfig(server.id, editingApp.id, payload)
@@ -327,7 +343,11 @@ export function AppModal({
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2">
-            <GitBranch className="h-4 w-4 text-accent-text" />
+            {isCatalog ? (
+              <Package className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <GitBranch className="h-4 w-4 text-accent-text" />
+            )}
             <div>
               <h2 className="text-base font-semibold text-primary">
                 {isEdit ? `App Settings — ${editingApp?.name}` : "Deploy Git Application"}
@@ -360,138 +380,167 @@ export function AppModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">
-                    App Name
-                  </label>
-                  <input
-                    type="text"
-                    name="sindri_app_name"
-                    autoComplete="off"
-                    data-1p-ignore="true"
-                    data-lpignore="true"
-                    required
-                    disabled={isEdit}
-                    value={name}
-                    onChange={(e) => setName(e.target.value.toLowerCase())}
-                    placeholder="my-web-api"
-                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-60"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">
-                    Branch
-                  </label>
-                  <input
-                    type="text"
-                    name="sindri_git_branch"
-                    autoComplete="off"
-                    required
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    placeholder="main"
-                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-secondary">
-                  Git Repository URL (HTTPS)
-                </label>
-                <input
-                  type="url"
-                  name="git_repo_url"
-                  autoComplete="off"
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  required
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/user/repo.git"
-                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-secondary">
-                  <Lock className="h-3.5 w-3.5 text-secondary" />
-                  Git Access Token (optional, for private repos)
-                </label>
-                <input
-                  type="password"
-                  name="git_access_token"
-                  autoComplete="new-password"
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  disabled={clearGitToken}
-                  value={gitToken}
-                  onChange={(e) => setGitToken(e.target.value)}
-                  placeholder={
-                    isEdit && editingApp?.hasGitToken
-                      ? "•••••••• (leave blank to keep existing token)"
-                      : "ghp_... or GitLab PAT"
-                  }
-                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
-                />
-                {isEdit && editingApp?.hasGitToken && (
-                  <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={clearGitToken}
-                      onChange={(e) => setClearGitToken(e.target.checked)}
-                      className="rounded border-strong bg-input"
-                    />
-                    Remove saved Git token
-                  </label>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-secondary">
-                      Dockerfile Path
+              {isCatalog ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">
+                      App Name
                     </label>
-                    {onOpenDocs && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenDocs("deployment-guide")}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
-                      >
-                        <BookOpen className="h-3 w-3" />
-                        Need a Dockerfile?
-                      </button>
+                    <input
+                      type="text"
+                      disabled
+                      value={name}
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">
+                      Docker Image
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={editingApp?.dockerImage ?? ""}
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary opacity-60"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-secondary">
+                        App Name
+                      </label>
+                      <input
+                        type="text"
+                        name="sindri_app_name"
+                        autoComplete="off"
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        required
+                        disabled={isEdit}
+                        value={name}
+                        onChange={(e) => setName(e.target.value.toLowerCase())}
+                        placeholder="my-web-api"
+                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-60"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-secondary">
+                        Branch
+                      </label>
+                      <input
+                        type="text"
+                        name="sindri_git_branch"
+                        autoComplete="off"
+                        required
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        placeholder="main"
+                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">
+                      Git Repository URL (HTTPS)
+                    </label>
+                    <input
+                      type="url"
+                      name="git_repo_url"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      required
+                      value={repoUrl}
+                      onChange={(e) => setRepoUrl(e.target.value)}
+                      placeholder="https://github.com/user/repo.git"
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-secondary">
+                      <Lock className="h-3.5 w-3.5 text-secondary" />
+                      Git Access Token (optional, for private repos)
+                    </label>
+                    <input
+                      type="password"
+                      name="git_access_token"
+                      autoComplete="new-password"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      disabled={clearGitToken}
+                      value={gitToken}
+                      onChange={(e) => setGitToken(e.target.value)}
+                      placeholder={
+                        isEdit && editingApp?.hasGitToken
+                          ? "•••••••• (leave blank to keep existing token)"
+                          : "ghp_... or GitLab PAT"
+                      }
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
+                    />
+                    {isEdit && editingApp?.hasGitToken && (
+                      <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={clearGitToken}
+                          onChange={(e) => setClearGitToken(e.target.checked)}
+                          className="rounded border-strong bg-input"
+                        />
+                        Remove saved Git token
+                      </label>
                     )}
                   </div>
-                  <input
-                    type="text"
-                    name="dockerfile_path"
-                    autoComplete="off"
-                    required
-                    value={dockerfilePath}
-                    onChange={(e) => setDockerfilePath(e.target.value)}
-                    placeholder="Dockerfile"
-                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">
-                    Container Internal Port
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={65535}
-                    value={internalPort}
-                    onChange={(e) => setInternalPort(e.target.value)}
-                    placeholder="8080"
-                    className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
-                  />
-                </div>
-              </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-secondary">
+                          Dockerfile Path
+                        </label>
+                        {onOpenDocs && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDocs("deployment-guide")}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                          >
+                            <BookOpen className="h-3 w-3" />
+                            Need a Dockerfile?
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        name="dockerfile_path"
+                        autoComplete="off"
+                        required
+                        value={dockerfilePath}
+                        onChange={(e) => setDockerfilePath(e.target.value)}
+                        placeholder="Dockerfile"
+                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-secondary">
+                        Container Internal Port
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={65535}
+                        value={internalPort}
+                        onChange={(e) => setInternalPort(e.target.value)}
+                        placeholder="8080"
+                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="rounded-lg border border-subtle bg-input/60 p-3.5 space-y-3">
                 <div>
@@ -515,15 +564,33 @@ export function AppModal({
                     type="text"
                     name="app_custom_domain"
                     autoComplete="off"
+                    required={isMatrixApp}
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
-                    placeholder="app.example.com (leave empty to expose a host port)"
+                    placeholder={
+                      isPrivateVpnApp
+                        ? "adguard.example.com (leave empty for VPN-only access)"
+                        : isMatrixApp
+                        ? "matrix.sindri.dev (required for Element X & HTTPS discovery)"
+                        : "app.example.com (leave empty to expose a host port)"
+                    }
                     className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                   />
                   <p className="mt-1.5 text-[11px] text-secondary">
-                    Point your domain&apos;s A-record to{" "}
-                    <span className="font-mono text-primary">{server.host}</span> for
-                    automatic Let&apos;s Encrypt SSL.
+                    {isPrivateVpnApp ? (
+                      <>
+                        Leave blank to keep AdGuard Home private inside the WireGuard VPN (
+                        <span className="font-mono text-primary">172.28.0.10</span>). Provide a domain pointing to{" "}
+                        <span className="font-mono text-primary">{server.host}</span> for Caddy HTTPS proxy to{" "}
+                        <span className="font-mono text-primary">172.28.0.10:80</span>.
+                      </>
+                    ) : (
+                      <>
+                        Point your domain&apos;s A-record to{" "}
+                        <span className="font-mono text-primary">{server.host}</span> for
+                        automatic Let&apos;s Encrypt SSL.
+                      </>
+                    )}
                     {!server.caddyEnabled && domain.trim() && (
                       <span className="ml-1 text-amber-300">
                         Remember to click &ldquo;Enable Auto-HTTPS&rdquo; in the server header.
@@ -532,7 +599,7 @@ export function AppModal({
                   </p>
                 </div>
 
-                {!domain.trim() && (
+                {!isPrivateVpnApp && !isMatrixApp && !domain.trim() && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-secondary">
                       Fallback Host Port (optional)

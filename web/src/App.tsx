@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut } from "lucide-react";
-import { appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut } from "lucide-react";
+import { appCatalogApi, appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
@@ -16,6 +16,7 @@ import { DeployedServicesSection } from "./components/DeployedServicesSection";
 import { ConnectionInfoModal } from "./components/ConnectionInfoModal";
 import { AppsSection } from "./components/AppsSection";
 import { AppModal } from "./components/AppModal";
+import { InstallAppModal } from "./components/InstallAppModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
 import { ServerHardeningModal } from "./components/ServerHardeningModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
@@ -30,6 +31,7 @@ import {
 } from "./themes/themes";
 import type {
   AuthStatus,
+  CatalogAppTemplate,
   CatalogService,
   ContainerAction,
   ContainerItem,
@@ -137,8 +139,13 @@ export default function App() {
   >({});
 
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
+  const [appCatalog, setAppCatalog] = useState<CatalogAppTemplate[]>([]);
   const [apps, setApps] = useState<WebApp[]>([]);
   const [deletingAppId, setDeletingAppId] = useState<string | null>(null);
+  const [restartingAppId, setRestartingAppId] = useState<string | null>(null);
+  const [stoppingAppId, setStoppingAppId] = useState<string | null>(null);
+  const [linkingAdGuardId, setLinkingAdGuardId] = useState<string | null>(null);
+  const [checkingAdGuardStatus, setCheckingAdGuardStatus] = useState(false);
   const [deployedServices, setDeployedServices] = useState<DeployedService[]>([]);
   const [removingServiceId, setRemovingServiceId] = useState<string | null>(null);
 
@@ -151,32 +158,86 @@ export default function App() {
   const [enablingCaddy, setEnablingCaddy] = useState(false);
   const [refreshingServer, setRefreshingServer] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResponse | null>(null);
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const serversRef = useRef<Server[]>([]);
+  serversRef.current = servers;
+  const reorderRequestIdRef = useRef(0);
 
-  const showSyncToast = useCallback((servicesCount: number, appsCount: number) => {
-    if (servicesCount <= 0 && appsCount <= 0) return;
+  const showToast = useCallback(
+    (message: string, variant: "success" | "error" = "success") => {
+      setToast({ message, variant });
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+      }, 5000);
+    },
+    []
+  );
 
-    const parts: string[] = [];
-    if (servicesCount > 0) {
-      parts.push(`${servicesCount} ${servicesCount === 1 ? "service" : "services"}`);
-    }
-    if (appsCount > 0) {
-      parts.push(`${appsCount} ${appsCount === 1 ? "app" : "apps"}`);
-    }
+  const showSyncToast = useCallback(
+    (servicesCount: number, appsCount: number) => {
+      if (servicesCount <= 0 && appsCount <= 0) return;
 
-    setSyncToast(`Synced ${parts.join(" and ")} from VM`);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setSyncToast(null);
-    }, 5000);
-  }, []);
+      const parts: string[] = [];
+      if (servicesCount > 0) {
+        parts.push(`${servicesCount} ${servicesCount === 1 ? "service" : "services"}`);
+      }
+      if (appsCount > 0) {
+        parts.push(`${appsCount} ${appsCount === 1 ? "app" : "apps"}`);
+      }
+
+      showToast(`Synced ${parts.join(" and ")} from VM`, "success");
+    },
+    [showToast]
+  );
+
+  const handleReorderServers = useCallback(
+    async (orderedIds: string[]) => {
+      const previousServers = serversRef.current;
+      const byId = new Map(previousServers.map((s) => [s.id, s]));
+      const reordered: Server[] = [];
+
+      for (const id of orderedIds) {
+        const srv = byId.get(id);
+        if (srv) {
+          reordered.push({ ...srv, sortOrder: reordered.length });
+          byId.delete(id);
+        }
+      }
+
+      for (const remaining of byId.values()) {
+        reordered.push({ ...remaining, sortOrder: reordered.length });
+      }
+
+      const requestId = ++reorderRequestIdRef.current;
+      setServers(reordered);
+
+      try {
+        await serversApi.reorder(reordered.map((s) => s.id));
+      } catch (err) {
+        if (reorderRequestIdRef.current === requestId) {
+          setServers(previousServers);
+        }
+        showToast(
+          err instanceof Error
+            ? `Failed to save server order: ${err.message}`
+            : "Failed to save server order.",
+          "error"
+        );
+      }
+    },
+    [showToast]
+  );
+
+  const orderedServerIds = useMemo(() => servers.map((s) => s.id), [servers]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<Server | null>(null);
   const [appModalOpen, setAppModalOpen] = useState(false);
+  const [installAppModalOpen, setInstallAppModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<WebApp | null>(null);
   const [historyApp, setHistoryApp] = useState<WebApp | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -248,6 +309,7 @@ export default function App() {
     if (!isAuthenticated) return;
     void loadServers();
     catalogApi.list().then(setCatalog).catch(() => {});
+    appCatalogApi.list().then(setAppCatalog).catch(() => {});
   }, [isAuthenticated, loadServers]);
 
   const handleAuthenticated = useCallback(
@@ -623,12 +685,44 @@ export default function App() {
     [loadApps, loadContainers, servers]
   );
 
-  const handleDeleteApp = async (app: WebApp) => {
+  const handleRestartApp = async (app: WebApp) => {
+    if (!selectedServer) return;
+    setRestartingAppId(app.id);
+    setContainersError(null);
+    try {
+      await containersApi.action(selectedServer.id, app.name, "restart");
+      await loadContainers(selectedServer);
+    } catch (err) {
+      setContainersError(
+        err instanceof Error ? err.message : `Failed to restart app "${app.name}".`
+      );
+    } finally {
+      setRestartingAppId(null);
+    }
+  };
+
+  const handleStopApp = async (app: WebApp) => {
+    if (!selectedServer) return;
+    setStoppingAppId(app.id);
+    setContainersError(null);
+    try {
+      await containersApi.action(selectedServer.id, app.name, "stop");
+      await loadContainers(selectedServer);
+    } catch (err) {
+      setContainersError(
+        err instanceof Error ? err.message : `Failed to stop app "${app.name}".`
+      );
+    } finally {
+      setStoppingAppId(null);
+    }
+  };
+
+  const handleDeleteApp = async (app: WebApp, removeVolumes = true) => {
     if (!selectedServer) return;
     setDeletingAppId(app.id);
     setContainersError(null);
     try {
-      await appsApi.delete(selectedServer.id, app.id);
+      await appsApi.delete(selectedServer.id, app.id, removeVolumes);
       await loadApps(selectedServer.id);
       await loadContainers(selectedServer);
     } catch (err) {
@@ -637,6 +731,62 @@ export default function App() {
       );
     } finally {
       setDeletingAppId(null);
+    }
+  };
+
+  const handleLinkAdGuardToWireGuard = async (app: WebApp) => {
+    if (!selectedServer) return;
+    setLinkingAdGuardId(app.id);
+    try {
+      const res = await appsApi.linkAdGuardToWireGuard(selectedServer.id, app.id);
+      setApps((prev) => prev.map((a) => (a.id === res.app.id ? res.app : a)));
+      showToast(res.message, "success");
+      try {
+        await loadApps(selectedServer.id);
+        await loadContainers(selectedServer);
+      } catch {
+        // Ignore transient refresh failure if VPN tunnel is reconnecting
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to link WireGuard DNS to AdGuard Home.",
+        "error"
+      );
+    } finally {
+      setLinkingAdGuardId(null);
+    }
+  };
+
+  const handleUnlinkAdGuardFromWireGuard = async (app: WebApp) => {
+    if (!selectedServer) return;
+    setLinkingAdGuardId(app.id);
+    try {
+      const res = await appsApi.unlinkAdGuardFromWireGuard(selectedServer.id, app.id);
+      setApps((prev) => prev.map((a) => (a.id === res.app.id ? res.app : a)));
+      showToast(res.message, "success");
+      try {
+        await loadApps(selectedServer.id);
+        await loadContainers(selectedServer);
+      } catch {
+        // Ignore transient refresh failure if VPN tunnel is reconnecting
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to unlink WireGuard DNS from AdGuard Home.",
+        "error"
+      );
+    } finally {
+      setLinkingAdGuardId(null);
+    }
+  };
+
+  const handleRefreshAppsStatus = async () => {
+    if (!selectedServer) return;
+    setCheckingAdGuardStatus(true);
+    try {
+      await loadApps(selectedServer.id);
+    } finally {
+      setCheckingAdGuardStatus(false);
     }
   };
 
@@ -747,6 +897,7 @@ export default function App() {
         }}
         onSelectDocs={() => openDocs()}
         onSelect={(id) => handleSelectServer(id)}
+        onReorderServers={(orderedIds) => void handleReorderServers(orderedIds)}
         onAddServer={() => {
           setEditingServer(null);
           setModalOpen(true);
@@ -849,20 +1000,34 @@ export default function App() {
                 <AppsSection
                   server={selectedServer}
                   apps={apps}
+                  appCatalog={appCatalog}
                   deletingId={deletingAppId}
+                  restartingId={restartingAppId}
+                  stoppingId={stoppingAppId}
+                  linkingAdGuardId={linkingAdGuardId}
+                  checkingAdGuardStatus={checkingAdGuardStatus}
                   onCreateApp={() => {
                     setEditingApp(null);
                     setAppModalOpen(true);
                   }}
+                  onInstallCatalogApp={() => setInstallAppModalOpen(true)}
                   onEditApp={(app) => {
                     setEditingApp(app);
                     setAppModalOpen(true);
                   }}
                   onDeployApp={startAppDeploy}
+                  onRestartApp={(app) => void handleRestartApp(app)}
+                  onStopApp={(app) => void handleStopApp(app)}
+                  onLinkAdGuardToWireGuard={(app) => void handleLinkAdGuardToWireGuard(app)}
+                  onUnlinkAdGuardFromWireGuard={(app) => void handleUnlinkAdGuardFromWireGuard(app)}
+                  onRefreshApps={() => void handleRefreshAppsStatus()}
                   onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
                   onOpenHistory={(app) => setHistoryApp(app)}
-                  onDeleteApp={(app) => void handleDeleteApp(app)}
+                  onOpenDocs={(docId) => openDocs(docId)}
+                  onDeleteApp={(app, removeVolumes) =>
+                    void handleDeleteApp(app, removeVolumes)
+                  }
                 />
               )}
 
@@ -891,6 +1056,14 @@ export default function App() {
                     dockerInstalled={selectedServer.dockerInstalled}
                     error={containersError}
                     busyContainerId={busyContainerId}
+                    linkedAdGuardContainerNames={apps
+                      .filter(
+                        (a) =>
+                          a.sourceType === "Catalog" &&
+                          a.templateId?.toLowerCase() === "adguard-home" &&
+                          a.adGuard?.isWgEasyLinked
+                      )
+                      .map((a) => a.name)}
                     onAction={(id, action) => void handleContainerAction(id, action)}
                     onOpenLogs={handleOpenLogs}
                     onInstallDocker={handleInstallDocker}
@@ -911,6 +1084,7 @@ export default function App() {
         ) : (
           <OverviewPage
             refreshTrigger={overviewRefreshTrigger}
+            orderedServerIds={orderedServerIds}
             onSelectServer={handleSelectServer}
             onOpenTerminal={handleOpenTerminalForServer}
             onOpenHardening={handleOpenHardeningForServer}
@@ -953,6 +1127,27 @@ export default function App() {
           }}
           onUpdated={() => {
             setAppModalOpen(false);
+            void loadApps(selectedServer.id);
+            if (selectedServer.dockerInstalled) {
+              void loadContainers(selectedServer);
+            }
+          }}
+        />
+      )}
+
+      {installAppModalOpen && selectedServer && (
+        <InstallAppModal
+          server={selectedServer}
+          catalog={appCatalog}
+          existingAppNames={apps.map((a) => a.name)}
+          existingApps={apps}
+          onClose={() => setInstallAppModalOpen(false)}
+          onOpenDocs={(docId) => {
+            setInstallAppModalOpen(false);
+            openDocs(docId);
+          }}
+          onInstalled={() => {
+            setInstallAppModalOpen(false);
             void loadApps(selectedServer.id);
             if (selectedServer.dockerInstalled) {
               void loadContainers(selectedServer);
@@ -1081,10 +1276,21 @@ export default function App() {
         </div>
       )}
 
-      {syncToast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-card/95 px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-2xl backdrop-blur-xs">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span>{syncToast}</span>
+      {toast && (
+        <div
+          role={toast.variant === "error" ? "alert" : "status"}
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border bg-card/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
+            toast.variant === "error"
+              ? "border-rose-500/40 text-rose-300"
+              : "border-emerald-500/40 text-emerald-300"
+          }`}
+        >
+          {toast.variant === "error" ? (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

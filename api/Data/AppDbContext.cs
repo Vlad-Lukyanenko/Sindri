@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.DockerInstalled).HasDefaultValue(false);
             entity.Property(s => s.CaddyEnabled).HasDefaultValue(false);
             entity.Property(s => s.OsInfo).HasMaxLength(255);
+            entity.Property(s => s.SortOrder).HasDefaultValue(0);
             entity.Property(s => s.CreatedAt).IsRequired();
         });
 
@@ -48,6 +49,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             entity.HasKey(a => a.Id);
             entity.Property(a => a.Name).IsRequired().HasMaxLength(64);
+            entity.Property(a => a.SourceType).IsRequired().HasMaxLength(16).HasDefaultValue("Git");
+            entity.Property(a => a.TemplateId).HasMaxLength(64);
+            entity.Property(a => a.DockerImage).HasMaxLength(255);
             entity.Property(a => a.RepoUrl).IsRequired().HasMaxLength(500);
             entity.Property(a => a.Branch).IsRequired().HasMaxLength(120).HasDefaultValue("main");
             entity.Property(a => a.DockerfilePath).IsRequired().HasMaxLength(255).HasDefaultValue("Dockerfile");
@@ -69,18 +73,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<DeploymentRecord>(entity =>
         {
             entity.HasKey(d => d.Id);
+            entity.Property(d => d.AppName).HasMaxLength(64);
+            entity.Property(d => d.SourceType).IsRequired().HasMaxLength(16).HasDefaultValue("Git");
+            entity.Property(d => d.CatalogImage).HasMaxLength(255);
             entity.Property(d => d.Status).IsRequired().HasMaxLength(32).HasDefaultValue("InProgress");
             entity.Property(d => d.CommitHash).HasMaxLength(64);
             entity.Property(d => d.CommitMessage).HasMaxLength(500);
-            entity.Property(d => d.Branch).IsRequired().HasMaxLength(120);
+            entity.Property(d => d.Branch).HasMaxLength(120);
             entity.Property(d => d.Logs).IsRequired().HasDefaultValue(string.Empty);
             entity.Property(d => d.StartedAt).IsRequired();
 
             entity.HasIndex(d => new { d.WebAppId, d.StartedAt });
+            entity.HasIndex(d => d.StartedAt);
 
             entity.HasOne(d => d.WebApp)
                 .WithMany()
                 .HasForeignKey(d => d.WebAppId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(d => d.Server)
+                .WithMany()
+                .HasForeignKey(d => d.ServerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

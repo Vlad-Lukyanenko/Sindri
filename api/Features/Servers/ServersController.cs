@@ -2,11 +2,13 @@ using System.Globalization;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
+using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace DevOpsTools.Api.Features.Servers;
 
@@ -17,13 +19,15 @@ public class ServersController(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
-    ServerSyncService syncService) : ControllerBase
+    ServerSyncService syncService,
+    IMemoryCache cache) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ServerDto>>> GetAll(CancellationToken ct)
     {
         var servers = await db.Servers
-            .OrderBy(s => s.CreatedAt)
+            .OrderBy(s => s.SortOrder)
+            .ThenBy(s => s.Id)
             .ToListAsync(ct);
 
         return servers.Select(ServerDto.FromEntity).ToList();
@@ -44,6 +48,9 @@ public class ServersController(
     [HttpPost]
     public async Task<ActionResult<ServerDto>> Create([FromBody] CreateServerRequest request, CancellationToken ct)
     {
+        var maxSortOrder = await db.Servers.MaxAsync(s => (int?)s.SortOrder, ct);
+        var nextSortOrder = (maxSortOrder ?? -1) + 1;
+
         var server = new Server
         {
             Id = Guid.NewGuid(),
@@ -54,14 +61,51 @@ public class ServersController(
             EncryptedPrivateKey = secretProtector.Protect(request.PrivateKey.Trim()),
             EncryptedPassphrase = secretProtector.ProtectOptional(request.Passphrase),
             DockerInstalled = false,
+            SortOrder = nextSortOrder,
             CreatedAt = DateTime.UtcNow
         };
 
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
+        cache.Remove(OverviewController.CacheKey);
 
         var dto = ServerDto.FromEntity(server);
         return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
+    }
+
+    [HttpPut("reorder")]
+    public async Task<IActionResult> Reorder([FromBody] ReorderServersRequest request, CancellationToken ct)
+    {
+        if (request.OrderedIds is null || request.OrderedIds.Count == 0)
+        {
+            return BadRequest(new { error = "orderedIds must not be empty." });
+        }
+
+        if (request.OrderedIds.Distinct().Count() != request.OrderedIds.Count)
+        {
+            return BadRequest(new { error = "orderedIds must not contain duplicate server IDs." });
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        var serversById = await db.Servers
+            .Where(s => request.OrderedIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, ct);
+
+        for (var i = 0; i < request.OrderedIds.Count; i++)
+        {
+            if (serversById.TryGetValue(request.OrderedIds[i], out var server))
+            {
+                server.SortOrder = i;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+
+        cache.Remove(OverviewController.CacheKey);
+
+        return Ok(new { success = true });
     }
 
     [HttpPut("{id:guid}")]
@@ -107,6 +151,7 @@ public class ServersController(
 
         db.Servers.Remove(server);
         await db.SaveChangesAsync(ct);
+        cache.Remove(OverviewController.CacheKey);
         return NoContent();
     }
 
@@ -244,6 +289,12 @@ public class ServersController(
                     : upResult.StdErr.Trim();
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
             }
+
+            // If sindri-vpn-net already exists, attach Caddy so optional custom domains for VPN-private apps (e.g. AdGuard Home) can route cleanly
+            await ssh.RunCommandAsync(
+                server,
+                $"if {prefix}docker network inspect {AppComposeGenerator.VpnNetworkName} >/dev/null 2>&1; then {AppComposeGenerator.BuildConnectCaddyToVpnNetworkCommand(prefix)}; fi",
+                ct);
 
             server.CaddyEnabled = true;
             await db.SaveChangesAsync(ct);

@@ -17,7 +17,7 @@ public class OverviewController(
     SshClientService ssh,
     IMemoryCache cache) : ControllerBase
 {
-    private const string CacheKey = "fleet_overview_v1";
+    internal const string CacheKey = "fleet_overview_v1";
     private const double BytesPerGb = 1024.0 * 1024.0 * 1024.0;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan PerServerTimeout = TimeSpan.FromSeconds(5);
@@ -35,7 +35,8 @@ public class OverviewController(
 
         var servers = await db.Servers
             .AsNoTracking()
-            .OrderBy(s => s.CreatedAt)
+            .OrderBy(s => s.SortOrder)
+            .ThenBy(s => s.Id)
             .ToListAsync(ct);
 
         var appCounts = await db.WebApps
@@ -50,22 +51,54 @@ public class OverviewController(
             .Select(g => new { ServerId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.ServerId, x => x.Count, ct);
 
-        var recentActivity = await db.DeploymentRecords
+        var recordedActivities = await db.DeploymentRecords
             .AsNoTracking()
             .OrderByDescending(d => d.StartedAt)
             .Take(6)
             .Select(d => new OverviewActivityDto(
                 d.Id,
-                d.WebApp.ServerId,
-                d.WebApp.Server.Name,
+                d.ServerId ?? (d.WebApp != null ? d.WebApp.ServerId : Guid.Empty),
+                d.Server != null
+                    ? d.Server.Name
+                    : (d.WebApp != null ? d.WebApp.Server.Name : "Unknown Server"),
                 d.WebAppId,
-                d.WebApp.Name,
+                d.AppName ?? (d.WebApp != null ? d.WebApp.Name : "Unknown App"),
                 d.Status,
+                string.IsNullOrEmpty(d.SourceType)
+                    ? (d.WebApp != null && d.WebApp.SourceType == "Catalog" ? "Catalog" : "Git")
+                    : d.SourceType,
+                d.CatalogImage ?? (d.WebApp != null ? d.WebApp.DockerImage : null),
                 d.Branch,
                 d.CommitHash,
                 d.StartedAt,
                 d.FinishedAt))
             .ToListAsync(ct);
+
+        var legacyCatalogActivities = await db.WebApps
+            .AsNoTracking()
+            .Where(a => a.SourceType == "Catalog" && !db.DeploymentRecords.Any(d => d.WebAppId == a.Id))
+            .OrderByDescending(a => a.LastDeployedAt ?? a.CreatedAt)
+            .Take(6)
+            .Select(a => new OverviewActivityDto(
+                a.Id,
+                a.ServerId,
+                a.Server.Name,
+                a.Id,
+                a.Name,
+                a.LastDeployStatus == "Running" ? "Success" : a.LastDeployStatus,
+                "Catalog",
+                a.DockerImage,
+                null,
+                null,
+                a.LastDeployedAt ?? a.CreatedAt,
+                a.LastDeployedAt ?? a.CreatedAt))
+            .ToListAsync(ct);
+
+        var recentActivity = recordedActivities
+            .Concat(legacyCatalogActivities)
+            .OrderByDescending(a => a.StartedAt)
+            .Take(6)
+            .ToList();
 
         var pollTasks = servers.Select(server => PollServerAsync(
             server,

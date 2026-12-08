@@ -1,5 +1,7 @@
 import type {
+  AdGuardWireGuardLinkResponse,
   AuthStatus,
+  CatalogAppTemplate,
   CatalogService,
   ContainerAction,
   ContainerItem,
@@ -10,6 +12,7 @@ import type {
   DeploymentSummary,
   DockerPruneResult,
   HardeningActionResult,
+  InstallCatalogAppRequest,
   LinkServiceRequest,
   LinkServiceResponse,
   OverviewResponse,
@@ -157,6 +160,11 @@ export const serversApi = {
     request<void>(`/api/servers/${id}`, {
       method: "DELETE",
     }),
+  reorder: (orderedIds: string[]) =>
+    request<{ success: boolean }>("/api/servers/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ orderedIds }),
+    }),
   testConnection: (id: string) =>
     request<TestConnectionResponse>(`/api/servers/${id}/test`, {
       method: "POST",
@@ -211,6 +219,10 @@ export const catalogApi = {
   list: () => request<CatalogService[]>("/api/catalog"),
 };
 
+export const appCatalogApi = {
+  list: () => request<CatalogAppTemplate[]>("/api/app-catalog"),
+};
+
 export const servicesApi = {
   list: (serverId: string) =>
     request<DeployedService[]>(`/api/servers/${serverId}/services`),
@@ -245,6 +257,11 @@ export const appsApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+  installCatalog: (serverId: string, data: InstallCatalogAppRequest) =>
+    request<WebApp>(`/api/servers/${serverId}/apps/install-catalog`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
   update: (serverId: string, appId: string, data: UpdateWebAppRequest) =>
     request<WebApp>(`/api/servers/${serverId}/apps/${appId}`, {
       method: "PUT",
@@ -255,10 +272,23 @@ export const appsApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  delete: (serverId: string, appId: string) =>
-    request<void>(`/api/servers/${serverId}/apps/${appId}`, {
-      method: "DELETE",
-    }),
+  linkAdGuardToWireGuard: (serverId: string, appId: string) =>
+    request<AdGuardWireGuardLinkResponse>(
+      `/api/servers/${serverId}/apps/${appId}/adguard/link-wireguard`,
+      { method: "POST" }
+    ),
+  unlinkAdGuardFromWireGuard: (serverId: string, appId: string) =>
+    request<AdGuardWireGuardLinkResponse>(
+      `/api/servers/${serverId}/apps/${appId}/adguard/unlink-wireguard`,
+      { method: "POST" }
+    ),
+  delete: (serverId: string, appId: string, removeVolumes = true) =>
+    request<void>(
+      `/api/servers/${serverId}/apps/${appId}?removeVolumes=${removeVolumes}`,
+      {
+        method: "DELETE",
+      }
+    ),
 };
 
 export const deploymentsApi = {

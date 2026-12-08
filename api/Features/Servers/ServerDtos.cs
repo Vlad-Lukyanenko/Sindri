@@ -13,6 +13,7 @@ public record ServerDto(
     bool DockerInstalled,
     bool CaddyEnabled,
     string? OsInfo,
+    int SortOrder,
     DateTime CreatedAt)
 {
     public static ServerDto FromEntity(Server server) => new(
@@ -25,8 +26,12 @@ public record ServerDto(
         server.DockerInstalled,
         server.CaddyEnabled,
         server.OsInfo,
+        server.SortOrder,
         server.CreatedAt);
 }
+
+public record ReorderServersRequest(
+    [Required] List<Guid> OrderedIds);
 
 public record CreateServerRequest(
     [Required, MaxLength(120)] string Name,
