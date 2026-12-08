@@ -81,7 +81,12 @@ export default function App() {
       return next;
     });
   }, []);
-  const { canInstall: canInstallPwa, installing: installingPwa, promptInstall } = usePwaInstall();
+  const {
+    canInstall: canInstallPwa,
+    isStandalone: isPwaStandalone,
+    installing: installingPwa,
+    promptInstall,
+  } = usePwaInstall();
   const [savingTheme, setSavingTheme] = useState(false);
   const [themeError, setThemeError] = useState<string | null>(null);
   const [locationState, setLocationState] = useState(() => ({
@@ -924,11 +929,8 @@ export default function App() {
         loggingOut={loggingOut}
         currentTheme={theme}
         mobileOpen={mobileNavOpen}
-        canInstallPwa={canInstallPwa}
-        installingPwa={installingPwa}
         onCloseMobile={() => setMobileNavOpen(false)}
         onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
-        onInstallPwa={() => void promptInstall()}
         onSelectOverview={() => {
           setShowDocs(false);
           setSelectedServerId(null);
@@ -1385,7 +1387,11 @@ export default function App() {
           userEmail={authStatus.email ?? ""}
           savingTheme={savingTheme}
           themeError={themeError}
+          canInstallPwa={canInstallPwa}
+          isPwaStandalone={isPwaStandalone}
+          installingPwa={installingPwa}
           onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
+          onInstallPwa={() => void promptInstall()}
           onClose={() => setSettingsOpen(false)}
         />
       )}

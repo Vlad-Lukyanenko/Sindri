@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { Check, Palette, Settings as SettingsIcon, X } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Download,
+  Palette,
+  Settings as SettingsIcon,
+  Smartphone,
+  X,
+} from "lucide-react";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
 
 type SettingsSectionId = "appearance";
@@ -25,7 +33,11 @@ interface SettingsModalProps {
   userEmail: string;
   savingTheme?: boolean;
   themeError?: string | null;
+  canInstallPwa?: boolean;
+  isPwaStandalone?: boolean;
+  installingPwa?: boolean;
   onSelectTheme: (themeId: ThemeId) => void;
+  onInstallPwa?: () => void;
   onClose: () => void;
 }
 
@@ -129,7 +141,11 @@ export function SettingsModal({
   userEmail,
   savingTheme = false,
   themeError = null,
+  canInstallPwa = false,
+  isPwaStandalone = false,
+  installingPwa = false,
   onSelectTheme,
+  onInstallPwa,
   onClose,
 }: SettingsModalProps) {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>("appearance");
@@ -281,6 +297,60 @@ export function SettingsModal({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Progressive Web App (PWA) Installation */}
+                <div className="border-t border-subtle pt-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-subtle bg-elevated text-accent-text">
+                        <Smartphone className="h-3.5 w-3.5" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                          Progressive Web App (PWA)
+                        </h4>
+                        <p className="mt-0.5 text-xs text-secondary">
+                          Install SindriLab on your device for a dedicated app window and quick access.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 rounded-xl border border-subtle bg-app/50 p-3.5">
+                    {isPwaStandalone ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs text-secondary">
+                          SindriLab is currently running as an installed app.
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent-text">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          Installed (Standalone Mode)
+                        </span>
+                      </div>
+                    ) : canInstallPwa && onInstallPwa ? (
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <span className="text-xs text-secondary">
+                          Install SindriLab directly from your browser.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onInstallPwa}
+                          disabled={installingPwa}
+                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {installingPwa ? "Installing..." : "Install SindriLab App"}
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-secondary">
+                        To install on mobile or desktop, use your browser menu → &ldquo;Install App&rdquo; or &ldquo;Add to Home Screen&rdquo;
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

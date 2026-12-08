@@ -9,7 +9,6 @@ import {
   BookOpen,
   Settings,
   X,
-  Download,
   Moon,
   Monitor,
   Sun,
@@ -34,11 +33,8 @@ interface SidebarProps {
   loggingOut?: boolean;
   currentTheme: ThemeId;
   mobileOpen: boolean;
-  canInstallPwa?: boolean;
-  installingPwa?: boolean;
   onCloseMobile: () => void;
   onSelectTheme: (theme: ThemeId) => void;
-  onInstallPwa?: () => void;
   onSelectOverview: () => void;
   onSelectDocs: () => void;
   onSelect: (id: string) => void;
@@ -68,11 +64,8 @@ export function Sidebar({
   loggingOut,
   currentTheme,
   mobileOpen,
-  canInstallPwa = false,
-  installingPwa = false,
   onCloseMobile,
   onSelectTheme,
-  onInstallPwa,
   onSelectOverview,
   onSelectDocs,
   onSelect,
@@ -525,21 +518,6 @@ export function Sidebar({
           />
           <span>Docs</span>
         </button>
-
-        {canInstallPwa && onInstallPwa && (
-          <button
-            type="button"
-            onClick={() => {
-              onInstallPwa();
-              if (isDrawer) onCloseMobile();
-            }}
-            disabled={installingPwa}
-            className="flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/20 disabled:opacity-50 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            <span>{installingPwa ? "Installing..." : "Install App"}</span>
-          </button>
-        )}
 
         {isDrawer && (
           <div className="pt-1">
