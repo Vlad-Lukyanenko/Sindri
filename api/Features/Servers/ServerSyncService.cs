@@ -35,13 +35,43 @@ public partial class ServerSyncService(
 
         var importedServices = await SyncServicesAsync(server, ct);
         var importedApps = await SyncAppsAsync(server, ct);
+        var caddyUpdated = await SyncCaddyStatusAsync(server, ct);
 
-        if (importedServices > 0 || importedApps > 0)
+        if (importedServices > 0 || importedApps > 0 || caddyUpdated)
         {
             await db.SaveChangesAsync(ct);
         }
 
         return new ServerSyncResult(importedServices, importedApps);
+    }
+
+    private async Task<bool> SyncCaddyStatusAsync(Server server, CancellationToken ct)
+    {
+        if (!server.DockerInstalled)
+        {
+            return false;
+        }
+
+        try
+        {
+            var prefix = DockerCommandService.DockerPrefix(server);
+            var caddyCheck = await ssh.RunCommandAsync(
+                server,
+                $"{prefix}docker inspect -f '{{{{.State.Running}}}}' {AppComposeGenerator.CaddyContainerName} 2>/dev/null || echo false",
+                ct);
+            var isRunning = string.Equals(caddyCheck.StdOut.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+            if (isRunning && !server.CaddyEnabled)
+            {
+                server.CaddyEnabled = true;
+                return true;
+            }
+        }
+        catch
+        {
+            // Ignore Caddy check errors during sync
+        }
+
+        return false;
     }
 
     private async Task<int> SyncServicesAsync(Server server, CancellationToken ct)
@@ -150,7 +180,57 @@ public partial class ServerSyncService(
             try
             {
                 var appPath = $"/opt/devopstools/apps/{appName}";
+                var catalogComposeContent = await ReadRemoteFileAsync(server, $"{appPath}/docker-compose.yml", ct);
+                var gitComposeContent = await ReadRemoteFileAsync(server, $"{appPath}/docker-compose.devopstools.yml", ct);
+                var envContent = await ReadRemoteFileAsync(server, $"{appPath}/.env", ct);
+                var inspectJson = await RunDockerInspectAsync(server, prefix, appName, ct);
 
+                // 1. Check if this is an App Catalog deployment (docker-compose.yml + sindri.source=catalog / sindri.template)
+                var template = DetectCatalogTemplate(catalogComposeContent, inspectJson);
+                if (template is not null)
+                {
+                    var (domain, _, _, isRunning) = ExtractAppRoutingAndStatus(catalogComposeContent, inspectJson);
+                    var dockerImage = ExtractDockerImage(catalogComposeContent, inspectJson) ?? template.DockerImage;
+                    var extraPorts = ExtractCatalogExtraPorts(template, catalogComposeContent, inspectJson);
+                    var mappedPorts = ParsePortMappings(catalogComposeContent, inspectJson);
+                    int? effectiveHostPort = null;
+                    if (template.ExposeHostWebPort && string.IsNullOrEmpty(domain))
+                    {
+                        effectiveHostPort = mappedPorts.TryGetValue(template.InternalWebPort, out var webHostPort)
+                            ? webHostPort
+                            : template.DefaultHostPort;
+                    }
+
+                    db.WebApps.Add(new WebApp
+                    {
+                        Id = Guid.NewGuid(),
+                        ServerId = server.Id,
+                        Name = appName,
+                        SourceType = "Catalog",
+                        TemplateId = template.Id,
+                        DockerImage = dockerImage,
+                        ExtraPortsJson = extraPorts.Count > 0
+                            ? AppCatalogRegistry.SerializeExtraPorts(extraPorts)
+                            : null,
+                        RepoUrl = string.Empty,
+                        Branch = "main",
+                        EncryptedGitToken = null,
+                        DockerfilePath = "Dockerfile",
+                        InternalPort = template.InternalWebPort,
+                        Domain = domain,
+                        HostPort = effectiveHostPort,
+                        EncryptedEnvVars = string.IsNullOrEmpty(envContent) ? null : secretProtector.Protect(envContent),
+                        LastDeployStatus = isRunning ? "Running" : "Pending",
+                        LastDeployedAt = isRunning ? DateTime.UtcNow : null,
+                        CreatedAt = DateTime.UtcNow
+                    });
+
+                    existingNames.Add(appName);
+                    imported++;
+                    continue;
+                }
+
+                // 2. Otherwise try importing as a Git-deployed WebApp
                 var repoRes = await ssh.RunCommandAsync(
                     server,
                     $"git -C '{appPath}' remote get-url origin 2>/dev/null || true",
@@ -171,33 +251,30 @@ public partial class ServerSyncService(
                     branch = "main";
                 }
 
-                var composeContent = await ReadRemoteFileAsync(server, $"{appPath}/docker-compose.devopstools.yml", ct);
-                var envContent = await ReadRemoteFileAsync(server, $"{appPath}/.env", ct);
-                var inspectJson = await RunDockerInspectAsync(server, prefix, appName, ct);
-
-                var dockerfilePath = ExtractYamlScalar(composeContent, "dockerfile") ?? "Dockerfile";
+                var dockerfilePath = ExtractYamlScalar(gitComposeContent, "dockerfile") ?? "Dockerfile";
                 if (!WebAppValidators.IsValidDockerfilePath(dockerfilePath))
                 {
                     dockerfilePath = "Dockerfile";
                 }
 
-                var (domain, internalPort, hostPort, isRunning) = ExtractAppRoutingAndStatus(composeContent, inspectJson);
+                var (gitDomain, gitInternalPort, gitHostPort, gitIsRunning) = ExtractAppRoutingAndStatus(gitComposeContent, inspectJson);
 
                 db.WebApps.Add(new WebApp
                 {
                     Id = Guid.NewGuid(),
                     ServerId = server.Id,
                     Name = appName,
+                    SourceType = "Git",
                     RepoUrl = repoUrl,
                     Branch = branch,
                     EncryptedGitToken = null,
                     DockerfilePath = dockerfilePath,
-                    InternalPort = internalPort,
-                    Domain = domain,
-                    HostPort = string.IsNullOrEmpty(domain) ? hostPort : null,
+                    InternalPort = gitInternalPort,
+                    Domain = gitDomain,
+                    HostPort = string.IsNullOrEmpty(gitDomain) ? gitHostPort : null,
                     EncryptedEnvVars = string.IsNullOrEmpty(envContent) ? null : secretProtector.Protect(envContent),
-                    LastDeployStatus = isRunning ? "Running" : "Pending",
-                    LastDeployedAt = isRunning ? DateTime.UtcNow : null,
+                    LastDeployStatus = gitIsRunning ? "Running" : "Pending",
+                    LastDeployedAt = gitIsRunning ? DateTime.UtcNow : null,
                     CreatedAt = DateTime.UtcNow
                 });
 
@@ -240,6 +317,125 @@ public partial class ServerSyncService(
             $"{dockerPrefix}docker inspect '{containerName}' 2>/dev/null || true",
             ct);
         return res.ExitCode == 0 && !string.IsNullOrWhiteSpace(res.StdOut) ? res.StdOut : null;
+    }
+
+    private static CatalogAppTemplate? DetectCatalogTemplate(string? composeYaml, string? inspectJson)
+    {
+        // 1. Check sindri.template label in compose YAML
+        var templateId = ExtractYamlScalar(composeYaml, "sindri.template");
+        if (!string.IsNullOrWhiteSpace(templateId))
+        {
+            var matched = AppCatalogRegistry.GetById(templateId);
+            if (matched is not null)
+            {
+                return matched;
+            }
+        }
+
+        // 2. Check sindri.template label in docker inspect
+        if (!string.IsNullOrWhiteSpace(inspectJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(inspectJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0)
+                {
+                    var root = doc.RootElement[0];
+                    if (root.TryGetProperty("Config", out var cfg))
+                    {
+                        if (cfg.TryGetProperty("Labels", out var labels)
+                            && labels.ValueKind == JsonValueKind.Object
+                            && labels.TryGetProperty("sindri.template", out var tplProp)
+                            && tplProp.GetString() is string inspectedTpl)
+                        {
+                            var matched = AppCatalogRegistry.GetById(inspectedTpl);
+                            if (matched is not null)
+                            {
+                                return matched;
+                            }
+                        }
+
+                        if (cfg.TryGetProperty("Image", out var imgProp) && imgProp.GetString() is string img)
+                        {
+                            var byImg = InferCatalogTemplateFromImage(img);
+                            if (byImg is not null)
+                            {
+                                return byImg;
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // ignore JSON parse issues
+            }
+        }
+
+        // 3. Fallback: check image in docker-compose.yml (only when sindri.source is catalog or compose exists)
+        var composeImage = ExtractYamlScalar(composeYaml, "image");
+        return !string.IsNullOrWhiteSpace(composeImage)
+            ? InferCatalogTemplateFromImage(composeImage)
+            : null;
+    }
+
+    private static CatalogAppTemplate? InferCatalogTemplateFromImage(string image)
+    {
+        var lower = image.ToLowerInvariant();
+        if (lower.Contains("wg-easy")) return AppCatalogRegistry.GetById(AppCatalogRegistry.WgEasyTemplateId);
+        if (lower.Contains("adguard/adguardhome") || lower.Contains("adguardhome")) return AppCatalogRegistry.GetById(AppCatalogRegistry.AdGuardHomeTemplateId);
+        if (lower.Contains("nextcloud")) return AppCatalogRegistry.GetById(AppCatalogRegistry.NextcloudTemplateId);
+        if (lower.Contains("mattermost")) return AppCatalogRegistry.GetById(AppCatalogRegistry.MattermostTemplateId);
+        if (lower.Contains("matrixdotorg/synapse") || lower.Contains("synapse")) return AppCatalogRegistry.GetById(AppCatalogRegistry.MatrixTemplateId);
+        return null;
+    }
+
+    private static string? ExtractDockerImage(string? composeYaml, string? inspectJson)
+    {
+        if (!string.IsNullOrWhiteSpace(inspectJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(inspectJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array
+                    && doc.RootElement.GetArrayLength() > 0
+                    && doc.RootElement[0].TryGetProperty("Config", out var cfg)
+                    && cfg.TryGetProperty("Image", out var imgProp)
+                    && !string.IsNullOrWhiteSpace(imgProp.GetString()))
+                {
+                    return imgProp.GetString();
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        return ExtractYamlScalar(composeYaml, "image");
+    }
+
+    private static List<AppExtraPortDto> ExtractCatalogExtraPorts(
+        CatalogAppTemplate template,
+        string? composeYaml,
+        string? inspectJson)
+    {
+        if (template.ExtraPorts.Count == 0)
+        {
+            return [];
+        }
+
+        var mappedPorts = ParsePortMappings(composeYaml, inspectJson);
+        var result = new List<AppExtraPortDto>();
+        foreach (var extra in template.ExtraPorts)
+        {
+            var hostPort = mappedPorts.TryGetValue(extra.InternalPort, out var foundHostPort)
+                ? foundHostPort
+                : extra.DefaultHostPort;
+            result.Add(new AppExtraPortDto(hostPort, extra.InternalPort, extra.Protocol));
+        }
+
+        return result;
     }
 
     private static string? DetectServiceType(string? composeYaml, string? inspectJson)
