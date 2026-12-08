@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DevOpsTools.Api.Data;
@@ -573,17 +574,33 @@ public class AppsController(
                     return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
                 }
 
-                deployLogs.AppendLine($"Ensuring Synapse configuration exists for server_name={domain} (enable_registration: false)...");
+                deployLogs.AppendLine($"Ensuring Synapse configuration exists for server_name={domain} (private mode, local user directory enabled, external federation disabled)...");
+                const string matrixDefaultsPy =
+                    "import os, yaml\n" +
+                    "p = \"/data/homeserver.yaml\"\n" +
+                    "with open(p, \"r\", encoding=\"utf-8\") as f:\n" +
+                    "    cfg = yaml.safe_load(f) or {}\n" +
+                    "if not isinstance(cfg, dict):\n" +
+                    "    cfg = {}\n" +
+                    "cfg[\"enable_registration\"] = False\n" +
+                    "ud = cfg.get(\"user_directory\")\n" +
+                    "if not isinstance(ud, dict):\n" +
+                    "    ud = {}\n" +
+                    "ud.setdefault(\"enabled\", True)\n" +
+                    "ud.setdefault(\"search_all_users\", True)\n" +
+                    "cfg[\"user_directory\"] = ud\n" +
+                    "cfg.setdefault(\"federation_domain_whitelist\", [])\n" +
+                    "tmp = p + \".tmp\"\n" +
+                    "with open(tmp, \"w\", encoding=\"utf-8\") as f:\n" +
+                    "    yaml.safe_dump(cfg, f, sort_keys=False)\n" +
+                    "os.replace(tmp, p)";
+
                 var generateAndLockCmd = string.Join('\n',
                 [
                     $"if [ ! -f '{homeserverYaml}' ]; then",
                     $"  {prefix}docker run --rm -v '{dataDir}:/data' -e SYNAPSE_SERVER_NAME='{escapedDomain}' -e SYNAPSE_REPORT_STATS=no '{escapedImage}' generate",
                     "fi",
-                    $"if grep -qE '^[#[:space:]]*enable_registration:' '{homeserverYaml}'; then",
-                    $"  {prefix}sed -i -E 's/^[#[:space:]]*enable_registration:.*/enable_registration: false/' '{homeserverYaml}'",
-                    "else",
-                    $"  printf '\\nenable_registration: false\\n' | {prefix}tee -a '{homeserverYaml}' >/dev/null",
-                    "fi",
+                    $"{prefix}docker run --rm --entrypoint python3 -v '{dataDir}:/data' '{escapedImage}' -c '{matrixDefaultsPy}'",
                     $"{prefix}chown -R 991:991 '{dataDir}'"
                 ]);
                 var genRes = await ssh.RunCommandAsync(server, generateAndLockCmd, ct);
@@ -1635,7 +1652,10 @@ public class AppsController(
                 }
             }
 
-            return Ok(new MatrixUsersResponseDto(serverName, target.ContainerName, users));
+            var (config, msc4140Enabled) = await ReadMatrixStateAsync(server, target.ContainerName, ct);
+            var (callsEnabled, callsStatus) = await GetMatrixCallsStatusAsync(server, msc4140Enabled, ct);
+
+            return Ok(new MatrixUsersResponseDto(serverName, target.ContainerName, users, config, callsEnabled, callsStatus));
         }
         catch (JsonException)
         {
@@ -1644,6 +1664,1073 @@ public class AppsController(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("matrix/config")]
+    public async Task<ActionResult<MatrixConfigDto>> UpdateMatrixConfig(
+        Guid serverId,
+        [FromBody] UpdateMatrixConfigRequest request,
+        [FromQuery] Guid? appId = null,
+        CancellationToken ct = default)
+    {
+        var server = await db.Servers.FindAsync([serverId], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        if (!server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Docker is not installed on this server." });
+        }
+
+        try
+        {
+            var target = await ResolveMatrixTargetAsync(server, appId, ct);
+            if (target is null)
+            {
+                return NotFound(new { error = "No running Matrix (Synapse) container was found on this server." });
+            }
+
+            var prefix = DockerCommandService.DockerPrefix(server);
+            var searchAllPy = request.SearchAllUsers ? "True" : "False";
+            var disableFedPy = request.DisableFederation ? "True" : "False";
+            var updatePy =
+                "import json, os, yaml\n" +
+                "p = \"/data/homeserver.yaml\"\n" +
+                "st = os.stat(p)\n" +
+                "with open(p, \"r\", encoding=\"utf-8\") as f:\n" +
+                "    cfg = yaml.safe_load(f) or {}\n" +
+                "if not isinstance(cfg, dict):\n" +
+                "    cfg = {}\n" +
+                "ud = cfg.get(\"user_directory\")\n" +
+                "if not isinstance(ud, dict):\n" +
+                "    ud = {}\n" +
+                "    cfg[\"user_directory\"] = ud\n" +
+                "ud[\"enabled\"] = True\n" +
+                $"ud[\"search_all_users\"] = {searchAllPy}\n" +
+                $"if {disableFedPy}:\n" +
+                "    cfg[\"federation_domain_whitelist\"] = []\n" +
+                "else:\n" +
+                "    cfg.pop(\"federation_domain_whitelist\", None)\n" +
+                "tmp = p + \".tmp\"\n" +
+                "with open(tmp, \"w\", encoding=\"utf-8\") as f:\n" +
+                "    yaml.safe_dump(cfg, f, sort_keys=False)\n" +
+                "try:\n" +
+                "    os.chown(tmp, st.st_uid, st.st_gid)\n" +
+                "    os.chmod(tmp, st.st_mode)\n" +
+                "except PermissionError:\n" +
+                "    pass\n" +
+                "os.replace(tmp, p)\n" +
+                "wl = cfg.get(\"federation_domain_whitelist\", None)\n" +
+                "print(json.dumps({\"searchAllUsers\": bool(ud.get(\"search_all_users\", False)), \"disableFederation\": isinstance(wl, list) and len(wl) == 0}))";
+
+            var startedAt = DateTime.UtcNow;
+            var updateCmd = $"{prefix}docker exec '{target.ContainerName}' python3 -c '{updatePy}'";
+            var updateRes = await ssh.RunCommandAsync(server, updateCmd, ct);
+            if (updateRes.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(updateRes.StdErr)
+                    ? $"Failed to update Matrix Synapse configuration (exit {updateRes.ExitCode})."
+                    : updateRes.StdErr.Trim();
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            var updatedConfig = ParseMatrixConfigJson(updateRes.StdOut)
+                ?? new MatrixConfigDto(request.SearchAllUsers, request.DisableFederation);
+
+            var restartCmd = $"{prefix}docker restart '{target.ContainerName}'";
+            var restartRes = await ssh.RunCommandAsync(server, restartCmd, ct);
+            if (restartRes.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(restartRes.StdErr)
+                    ? $"Updated homeserver.yaml, but failed to restart container '{target.ContainerName}' (exit {restartRes.ExitCode})."
+                    : restartRes.StdErr.Trim();
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            var finishedAt = DateTime.UtcNow;
+            var dirLabel = updatedConfig.SearchAllUsers ? "ON" : "OFF";
+            var privLabel = updatedConfig.DisableFederation ? "ON" : "OFF";
+
+            db.DeploymentRecords.Add(new DeploymentRecord
+            {
+                Id = Guid.NewGuid(),
+                WebAppId = target.App?.Id,
+                ServerId = serverId,
+                AppName = target.App?.Name ?? target.ContainerName,
+                SourceType = "MatrixConfig",
+                CatalogImage = target.App?.DockerImage ?? "matrixdotorg/synapse:latest",
+                Status = "Success",
+                Branch = null,
+                CommitHash = null,
+                CommitMessage = $"Matrix config: Directory Search {dirLabel}, Private Mode {privLabel}",
+                Logs = $"Updated /data/homeserver.yaml in '{target.ContainerName}' (search_all_users={updatedConfig.SearchAllUsers}, disable_federation={updatedConfig.DisableFederation}) and restarted Synapse.",
+                StartedAt = startedAt,
+                FinishedAt = finishedAt
+            });
+            await db.SaveChangesAsync(ct);
+            cache.Remove(OverviewController.CacheKey);
+
+            return Ok(updatedConfig);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private sealed record MatrixStateSnapshot(
+        bool SearchAllUsers,
+        bool DisableFederation,
+        bool Msc4140Enabled);
+
+    private async Task<(MatrixConfigDto Config, bool Msc4140Enabled)> ReadMatrixStateAsync(
+        Server server,
+        string containerName,
+        CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        const string readPy =
+            "import json, yaml\n" +
+            "with open(\"/data/homeserver.yaml\", \"r\", encoding=\"utf-8\") as f:\n" +
+            "    cfg = yaml.safe_load(f) or {}\n" +
+            "if not isinstance(cfg, dict):\n" +
+            "    cfg = {}\n" +
+            "ud = cfg.get(\"user_directory\")\n" +
+            "search_all = bool(ud.get(\"search_all_users\", False)) if isinstance(ud, dict) else False\n" +
+            "wl = cfg.get(\"federation_domain_whitelist\", None)\n" +
+            "disable_fed = isinstance(wl, list) and len(wl) == 0\n" +
+            "ef = cfg.get(\"experimental_features\")\n" +
+            "msc4140 = bool(ef.get(\"msc4140_enabled\", False)) if isinstance(ef, dict) else False\n" +
+            "print(json.dumps({\"searchAllUsers\": search_all, \"disableFederation\": disable_fed, \"msc4140Enabled\": msc4140}))";
+
+        var readCmd = $"{prefix}docker exec '{containerName}' python3 -c '{readPy}'";
+        var readRes = await ssh.RunCommandAsync(server, readCmd, ct);
+        if (readRes.ExitCode != 0)
+        {
+            return (new MatrixConfigDto(false, false), false);
+        }
+
+        var snapshot = ParseMatrixStateJson(readRes.StdOut);
+        if (snapshot is null)
+        {
+            return (new MatrixConfigDto(false, false), false);
+        }
+
+        return (new MatrixConfigDto(snapshot.SearchAllUsers, snapshot.DisableFederation), snapshot.Msc4140Enabled);
+    }
+
+    private async Task<(bool CallsEnabled, string CallsStatus)> GetMatrixCallsStatusAsync(
+        Server server,
+        bool msc4140Enabled,
+        CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var inspectCmd =
+            $"{prefix}docker inspect -f '{{{{.Name}}}}|{{{{.State.Status}}}}' {AppComposeGenerator.MatrixLiveKitContainerName} {AppComposeGenerator.MatrixLkJwtContainerName} 2>/dev/null || true";
+        var res = await ssh.RunCommandAsync(server, inspectCmd, ct);
+
+        string? liveKitState = null;
+        string? lkJwtState = null;
+
+        if (!string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            foreach (var rawLine in res.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var parts = rawLine.Split('|', 2);
+                if (parts.Length < 2)
+                {
+                    continue;
+                }
+
+                var name = parts[0].Trim().TrimStart('/');
+                var state = parts[1].Trim().ToLowerInvariant();
+                if (string.Equals(name, AppComposeGenerator.MatrixLiveKitContainerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    liveKitState = state;
+                }
+                else if (string.Equals(name, AppComposeGenerator.MatrixLkJwtContainerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    lkJwtState = state;
+                }
+            }
+        }
+
+        if (liveKitState is null && lkJwtState is null)
+        {
+            return (false, "not_installed");
+        }
+
+        var bothRunning =
+            string.Equals(liveKitState, "running", StringComparison.Ordinal) &&
+            string.Equals(lkJwtState, "running", StringComparison.Ordinal);
+
+        if (bothRunning)
+        {
+            return (msc4140Enabled, "running");
+        }
+
+        return (false, "stopped");
+    }
+
+    private static MatrixStateSnapshot? ParseMatrixStateJson(string? stdOut)
+    {
+        if (string.IsNullOrWhiteSpace(stdOut))
+        {
+            return null;
+        }
+
+        var jsonLine = stdOut
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .LastOrDefault(line => line.StartsWith('{') && line.EndsWith('}'));
+
+        if (string.IsNullOrWhiteSpace(jsonLine))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<MatrixStateSnapshot>(jsonLine, MatrixJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    [HttpPost("matrix/calls")]
+    public async Task<ActionResult<MatrixCallsStatusDto>> UpdateMatrixCalls(
+        Guid serverId,
+        [FromBody] UpdateMatrixCallsRequest request,
+        [FromQuery] Guid? appId = null,
+        CancellationToken ct = default)
+    {
+        var server = await db.Servers.FindAsync([serverId], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        if (!server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Docker is not installed on this server." });
+        }
+
+        try
+        {
+            var target = await ResolveMatrixTargetAsync(server, appId, ct);
+            if (target is null)
+            {
+                return NotFound(new { error = "No running Matrix (Synapse) container was found on this server." });
+            }
+
+            var matrixDomain = target.ServerName.Trim();
+            if (string.IsNullOrWhiteSpace(matrixDomain) || !WebAppValidators.IsValidDomain(matrixDomain))
+            {
+                return BadRequest(new { error = "Could not determine a valid Matrix domain (server_name) for this Synapse instance." });
+            }
+
+            var prefix = DockerCommandService.DockerPrefix(server);
+            var isRoot = string.Equals(server.Username, "root", StringComparison.OrdinalIgnoreCase);
+            var sudo = isRoot ? string.Empty : "sudo -n ";
+            var startedAt = DateTime.UtcNow;
+            var logs = new StringBuilder();
+            var caddyMode = await DetectCaddyModeAsync(server, ct);
+
+            if (request.Enabled)
+            {
+                var dockerNetwork = await ResolveMatrixDockerNetworkAsync(server, target.ContainerName, caddyMode.ContainerName, ct);
+                logs.AppendLine($"Resolved Matrix container '{target.ContainerName}', domain '{matrixDomain}', network '{dockerNetwork}'.");
+
+                // 1. Configure Synapse homeserver.yaml with MatrixRTC MSC flags
+                var synapseRes = await ConfigureSynapseCallsFlagsAsync(server, target.ContainerName, enable: true, ct);
+                if (!synapseRes.Success)
+                {
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = synapseRes.Error });
+                }
+                logs.AppendLine("Updated Synapse /data/homeserver.yaml with MSC3266, MSC4222, MSC4140, and max_event_delay_duration=24h.");
+
+                // 2. Provision /opt/matrix-rtc (.env, livekit.yaml, docker-compose.yml)
+                var rtcDir = AppComposeGenerator.MatrixRtcInstallPath;
+                var safeUser = AppCatalogRegistry.EscapeSingleQuotes(server.Username);
+                var mkdirCmd = isRoot
+                    ? $"mkdir -p '{rtcDir}'"
+                    : $"sudo -n mkdir -p '{rtcDir}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{rtcDir}'";
+                var mkdirRes = await ssh.RunCommandAsync(server, mkdirCmd, ct);
+                if (mkdirRes.ExitCode != 0)
+                {
+                    var err = string.IsNullOrWhiteSpace(mkdirRes.StdErr)
+                        ? $"Failed to create '{rtcDir}' (exit {mkdirRes.ExitCode})."
+                        : mkdirRes.StdErr.Trim();
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+                }
+
+                var envPath = $"{rtcDir}/.env";
+                var existingEnvRes = await ssh.RunCommandAsync(server, $"cat '{envPath}' 2>/dev/null || true", ct);
+                var existingEnv = existingEnvRes.ExitCode == 0 ? existingEnvRes.StdOut : string.Empty;
+                var liveKitKey = AppCatalogRegistry.GetEnvVar(existingEnv, "LIVEKIT_KEY")?.Trim();
+                var liveKitSecret = AppCatalogRegistry.GetEnvVar(existingEnv, "LIVEKIT_SECRET")?.Trim();
+
+                if (string.IsNullOrWhiteSpace(liveKitKey) || string.IsNullOrWhiteSpace(liveKitSecret))
+                {
+                    liveKitKey = $"lk_sindri_{Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant()}";
+                    liveKitSecret = GenerateAlphanumericSecret(32);
+                    var envContent = $"LIVEKIT_KEY={liveKitKey}\nLIVEKIT_SECRET={liveKitSecret}\n";
+                    await ssh.WriteFileAsync(server, envPath, envContent, ct);
+                    await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
+                    logs.AppendLine("Generated and persisted LiveKit credentials in /opt/matrix-rtc/.env.");
+                }
+                else
+                {
+                    logs.AppendLine("Reusing existing LiveKit credentials from /opt/matrix-rtc/.env.");
+                }
+
+                var liveKitYaml = AppComposeGenerator.GenerateMatrixLiveKitConfig(liveKitKey, liveKitSecret);
+                await ssh.WriteFileAsync(server, $"{rtcDir}/livekit.yaml", liveKitYaml, ct);
+
+                var useDockerProxyLabels = caddyMode.Kind == MatrixCaddyModeKind.DockerProxy;
+                var rtcComposeYaml = AppComposeGenerator.GenerateMatrixRtcCompose(
+                    matrixDomain,
+                    dockerNetwork,
+                    liveKitKey,
+                    liveKitSecret,
+                    includeCaddyDockerProxyLabels: useDockerProxyLabels);
+                await ssh.WriteFileAsync(server, $"{rtcDir}/docker-compose.yml", rtcComposeYaml, ct);
+
+                if (!string.IsNullOrWhiteSpace(caddyMode.ContainerName))
+                {
+                    await ssh.RunCommandAsync(
+                        server,
+                        $"{prefix}docker network connect '{dockerNetwork}' '{caddyMode.ContainerName}' 2>/dev/null || true",
+                        ct);
+                }
+
+                var upRes = await ssh.RunCommandAsync(
+                    server,
+                    $"{prefix}docker compose -f '{rtcDir}/docker-compose.yml' up -d",
+                    ct);
+                if (upRes.ExitCode != 0)
+                {
+                    var err = string.IsNullOrWhiteSpace(upRes.StdErr)
+                        ? $"Failed to start LiveKit / MatrixRTC stack (exit {upRes.ExitCode})."
+                        : upRes.StdErr.Trim();
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+                }
+                logs.AppendLine("Started matrix-livekit and matrix-lk-jwt via /opt/matrix-rtc/docker-compose.yml.");
+
+                // 3. Firewall rules (UFW)
+                var ufwStatusRes = await ssh.RunCommandAsync(
+                    server,
+                    $"if {sudo}ufw status 2>/dev/null | grep -q 'Status: active'; then echo ACTIVE; else echo INACTIVE; fi",
+                    ct);
+                if (string.Equals(ufwStatusRes.StdOut.Trim(), "ACTIVE", StringComparison.Ordinal))
+                {
+                    await ssh.RunCommandAsync(server, $"{sudo}ufw allow 7881/tcp >/dev/null 2>&1 || true", ct);
+                    await ssh.RunCommandAsync(server, $"{sudo}ufw allow 50100:50200/udp >/dev/null 2>&1 || true", ct);
+                    logs.AppendLine("Allowed UFW ports 7881/tcp and 50100:50200/udp.");
+                }
+
+                // 4. Caddy reverse proxy & .well-known configuration
+                var caddyRes = await ApplyMatrixRtcCaddyConfigAsync(server, caddyMode, target, matrixDomain, enable: true, ct);
+                if (!caddyRes.Success)
+                {
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = caddyRes.Error });
+                }
+                logs.AppendLine(caddyRes.Summary);
+
+                // 5. Restart Synapse
+                var restartRes = await ssh.RunCommandAsync(server, $"{prefix}docker restart '{target.ContainerName}'", ct);
+                if (restartRes.ExitCode != 0)
+                {
+                    var err = string.IsNullOrWhiteSpace(restartRes.StdErr)
+                        ? $"Failed to restart Matrix container '{target.ContainerName}' (exit {restartRes.ExitCode})."
+                        : restartRes.StdErr.Trim();
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+                }
+                logs.AppendLine($"Restarted Matrix container '{target.ContainerName}'.");
+
+                var finishedAt = DateTime.UtcNow;
+                db.DeploymentRecords.Add(new DeploymentRecord
+                {
+                    Id = Guid.NewGuid(),
+                    WebAppId = target.App?.Id,
+                    ServerId = serverId,
+                    AppName = target.App?.Name ?? target.ContainerName,
+                    SourceType = "MatrixCalls",
+                    CatalogImage = target.App?.DockerImage ?? "matrixdotorg/synapse:latest",
+                    Status = "Success",
+                    Branch = null,
+                    CommitHash = null,
+                    CommitMessage = "Enabled Matrix voice & video calls (LiveKit / MatrixRTC)",
+                    Logs = logs.ToString().TrimEnd(),
+                    StartedAt = startedAt,
+                    FinishedAt = finishedAt
+                });
+                await db.SaveChangesAsync(ct);
+                cache.Remove(OverviewController.CacheKey);
+
+                return Ok(new MatrixCallsStatusDto(
+                    true,
+                    "running",
+                    "Voice & video calls enabled (LiveKit & MatrixRTC active)."));
+            }
+            else
+            {
+                // 1. Stop and remove /opt/matrix-rtc compose stack
+                var rtcComposePath = $"{AppComposeGenerator.MatrixRtcInstallPath}/docker-compose.yml";
+                var downCmd =
+                    $"if [ -f '{rtcComposePath}' ]; then {prefix}docker compose -f '{rtcComposePath}' down; fi && " +
+                    $"{prefix}docker rm -f {AppComposeGenerator.MatrixLiveKitContainerName} {AppComposeGenerator.MatrixLkJwtContainerName} 2>/dev/null || true";
+                var downRes = await ssh.RunCommandAsync(server, downCmd, ct);
+                if (downRes.ExitCode != 0)
+                {
+                    var err = string.IsNullOrWhiteSpace(downRes.StdErr)
+                        ? $"Failed to stop LiveKit / MatrixRTC stack (exit {downRes.ExitCode})."
+                        : downRes.StdErr.Trim();
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+                }
+                logs.AppendLine("Stopped and removed matrix-livekit and matrix-lk-jwt stack.");
+
+                // 2. Remove Caddy MatrixRTC configuration & reload Caddy
+                var caddyRes = await ApplyMatrixRtcCaddyConfigAsync(server, caddyMode, target, matrixDomain, enable: false, ct);
+                if (!caddyRes.Success)
+                {
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = caddyRes.Error });
+                }
+                logs.AppendLine(caddyRes.Summary);
+
+                // 3. Remove MSC flags from Synapse homeserver.yaml
+                var synapseRes = await ConfigureSynapseCallsFlagsAsync(server, target.ContainerName, enable: false, ct);
+                if (!synapseRes.Success)
+                {
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = synapseRes.Error });
+                }
+                logs.AppendLine("Removed MatrixRTC MSC flags from Synapse /data/homeserver.yaml.");
+
+                // 4. Restart Synapse
+                var restartRes = await ssh.RunCommandAsync(server, $"{prefix}docker restart '{target.ContainerName}'", ct);
+                if (restartRes.ExitCode != 0)
+                {
+                    var err = string.IsNullOrWhiteSpace(restartRes.StdErr)
+                        ? $"Failed to restart Matrix container '{target.ContainerName}' (exit {restartRes.ExitCode})."
+                        : restartRes.StdErr.Trim();
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+                }
+                logs.AppendLine($"Restarted Matrix container '{target.ContainerName}'.");
+
+                var finishedAt = DateTime.UtcNow;
+                db.DeploymentRecords.Add(new DeploymentRecord
+                {
+                    Id = Guid.NewGuid(),
+                    WebAppId = target.App?.Id,
+                    ServerId = serverId,
+                    AppName = target.App?.Name ?? target.ContainerName,
+                    SourceType = "MatrixCalls",
+                    CatalogImage = target.App?.DockerImage ?? "matrixdotorg/synapse:latest",
+                    Status = "Success",
+                    Branch = null,
+                    CommitHash = null,
+                    CommitMessage = "Disabled Matrix voice & video calls (LiveKit / MatrixRTC)",
+                    Logs = logs.ToString().TrimEnd(),
+                    StartedAt = startedAt,
+                    FinishedAt = finishedAt
+                });
+                await db.SaveChangesAsync(ct);
+                cache.Remove(OverviewController.CacheKey);
+
+                return Ok(new MatrixCallsStatusDto(
+                    false,
+                    "not_installed",
+                    "Voice & video calls disabled and LiveKit stack removed."));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private enum MatrixCaddyModeKind
+    {
+        None,
+        DockerCaddyfile,
+        HostCaddyfile,
+        DockerProxy
+    }
+
+    private sealed record MatrixCaddyMode(
+        MatrixCaddyModeKind Kind,
+        string? ContainerName,
+        string? HostCaddyfilePath);
+
+    private async Task<MatrixCaddyMode> DetectCaddyModeAsync(Server server, CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var psRes = await ssh.RunCommandAsync(
+            server,
+            $"{prefix}docker ps --filter status=running --format '{{{{.Names}}}}|{{{{.Image}}}}' 2>/dev/null || true",
+            ct);
+
+        string? proxyContainer = null;
+        string? standaloneContainer = null;
+
+        if (!string.IsNullOrWhiteSpace(psRes.StdOut))
+        {
+            foreach (var rawLine in psRes.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var parts = rawLine.Split('|', 2);
+                if (parts.Length < 2)
+                {
+                    continue;
+                }
+
+                var name = parts[0].Trim();
+                var image = parts[1].Trim();
+                if (!WebAppValidators.IsValidContainerName(name))
+                {
+                    continue;
+                }
+
+                if (image.Contains("caddy-docker-proxy", StringComparison.OrdinalIgnoreCase))
+                {
+                    proxyContainer ??= name;
+                }
+                else if (image.Contains("caddy", StringComparison.OrdinalIgnoreCase) ||
+                         name.Contains("caddy", StringComparison.OrdinalIgnoreCase))
+                {
+                    standaloneContainer ??= name;
+                }
+            }
+        }
+
+        if (standaloneContainer is not null)
+        {
+            var mountCmd =
+                $"{prefix}docker inspect -f '{{{{range .Mounts}}}}{{{{if eq .Destination \"/etc/caddy/Caddyfile\"}}}}{{{{.Source}}}}{{{{end}}}}{{{{end}}}}' '{standaloneContainer}' 2>/dev/null || true";
+            var mountRes = await ssh.RunCommandAsync(server, mountCmd, ct);
+            var hostPath = mountRes.StdOut.Trim();
+            return new MatrixCaddyMode(
+                MatrixCaddyModeKind.DockerCaddyfile,
+                standaloneContainer,
+                string.IsNullOrWhiteSpace(hostPath) ? null : hostPath);
+        }
+
+        var hostFileRes = await ssh.RunCommandAsync(
+            server,
+            "if [ -f /etc/caddy/Caddyfile ]; then echo YES; else echo NO; fi",
+            ct);
+        if (string.Equals(hostFileRes.StdOut.Trim(), "YES", StringComparison.Ordinal))
+        {
+            return new MatrixCaddyMode(MatrixCaddyModeKind.HostCaddyfile, null, "/etc/caddy/Caddyfile");
+        }
+
+        if (proxyContainer is not null)
+        {
+            return new MatrixCaddyMode(MatrixCaddyModeKind.DockerProxy, proxyContainer, null);
+        }
+
+        return new MatrixCaddyMode(MatrixCaddyModeKind.None, null, null);
+    }
+
+    private async Task<string> ResolveMatrixDockerNetworkAsync(
+        Server server,
+        string matrixContainerName,
+        string? caddyContainerName,
+        CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var inspectSynapse = await ssh.RunCommandAsync(
+            server,
+            $"{prefix}docker inspect -f '{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}}{{{{\"\\n\"}}}}{{{{end}}}}' '{matrixContainerName}' 2>/dev/null || true",
+            ct);
+
+        var synapseNetworks = inspectSynapse.StdOut
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(n => !string.Equals(n, "none", StringComparison.OrdinalIgnoreCase)
+                     && !string.Equals(n, "host", StringComparison.OrdinalIgnoreCase)
+                     && WebAppValidators.IsValidContainerName(n))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(caddyContainerName))
+        {
+            var inspectCaddy = await ssh.RunCommandAsync(
+                server,
+                $"{prefix}docker inspect -f '{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}}{{{{\"\\n\"}}}}{{{{end}}}}' '{caddyContainerName}' 2>/dev/null || true",
+                ct);
+
+            var caddyNetworks = inspectCaddy.StdOut
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var shared = synapseNetworks.FirstOrDefault(n =>
+                caddyNetworks.Contains(n) && !string.Equals(n, "bridge", StringComparison.OrdinalIgnoreCase));
+            if (shared is not null)
+            {
+                return shared;
+            }
+        }
+
+        if (synapseNetworks.Contains(AppComposeGenerator.SharedNetworkName, StringComparer.Ordinal))
+        {
+            return AppComposeGenerator.SharedNetworkName;
+        }
+
+        var nonDefault = synapseNetworks.FirstOrDefault(n => !string.Equals(n, "bridge", StringComparison.OrdinalIgnoreCase));
+        if (nonDefault is not null)
+        {
+            return nonDefault;
+        }
+
+        if (synapseNetworks.Count > 0)
+        {
+            return synapseNetworks[0];
+        }
+
+        await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(prefix), ct);
+        return AppComposeGenerator.SharedNetworkName;
+    }
+
+    private async Task<(bool Success, string? Error)> ConfigureSynapseCallsFlagsAsync(
+        Server server,
+        string containerName,
+        bool enable,
+        CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var script = enable
+            ? "import os, yaml\n" +
+              "p = \"/data/homeserver.yaml\"\n" +
+              "st = os.stat(p)\n" +
+              "with open(p, \"r\", encoding=\"utf-8\") as f:\n" +
+              "    cfg = yaml.safe_load(f) or {}\n" +
+              "if not isinstance(cfg, dict):\n" +
+              "    cfg = {}\n" +
+              "ef = cfg.get(\"experimental_features\")\n" +
+              "if not isinstance(ef, dict):\n" +
+              "    ef = {}\n" +
+              "    cfg[\"experimental_features\"] = ef\n" +
+              "ef[\"msc3266_enabled\"] = True\n" +
+              "ef[\"msc4222_enabled\"] = True\n" +
+              "ef[\"msc4140_enabled\"] = True\n" +
+              "cfg[\"max_event_delay_duration\"] = \"24h\"\n" +
+              "tmp = p + \".tmp\"\n" +
+              "with open(tmp, \"w\", encoding=\"utf-8\") as f:\n" +
+              "    yaml.safe_dump(cfg, f, sort_keys=False)\n" +
+              "try:\n" +
+              "    os.chown(tmp, st.st_uid, st.st_gid)\n" +
+              "    os.chmod(tmp, st.st_mode)\n" +
+              "except PermissionError:\n" +
+              "    pass\n" +
+              "os.replace(tmp, p)\n"
+            : "import os, yaml\n" +
+              "p = \"/data/homeserver.yaml\"\n" +
+              "st = os.stat(p)\n" +
+              "with open(p, \"r\", encoding=\"utf-8\") as f:\n" +
+              "    cfg = yaml.safe_load(f) or {}\n" +
+              "if not isinstance(cfg, dict):\n" +
+              "    cfg = {}\n" +
+              "ef = cfg.get(\"experimental_features\")\n" +
+              "if isinstance(ef, dict):\n" +
+              "    ef.pop(\"msc3266_enabled\", None)\n" +
+              "    ef.pop(\"msc4222_enabled\", None)\n" +
+              "    ef.pop(\"msc4140_enabled\", None)\n" +
+              "    if len(ef) == 0:\n" +
+              "        cfg.pop(\"experimental_features\", None)\n" +
+              "cfg.pop(\"max_event_delay_duration\", None)\n" +
+              "tmp = p + \".tmp\"\n" +
+              "with open(tmp, \"w\", encoding=\"utf-8\") as f:\n" +
+              "    yaml.safe_dump(cfg, f, sort_keys=False)\n" +
+              "try:\n" +
+              "    os.chown(tmp, st.st_uid, st.st_gid)\n" +
+              "    os.chmod(tmp, st.st_mode)\n" +
+              "except PermissionError:\n" +
+              "    pass\n" +
+              "os.replace(tmp, p)\n";
+
+        var res = await ssh.RunCommandAsync(server, $"{prefix}docker exec '{containerName}' python3 -c '{script}'", ct);
+        if (res.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(res.StdErr)
+                ? $"Failed to update Matrix Synapse homeserver.yaml (exit {res.ExitCode})."
+                : res.StdErr.Trim();
+            return (false, err);
+        }
+
+        return (true, null);
+    }
+
+    private async Task<(bool Success, string Summary, string? Error)> ApplyMatrixRtcCaddyConfigAsync(
+        Server server,
+        MatrixCaddyMode caddyMode,
+        MatrixContainerTarget target,
+        string matrixDomain,
+        bool enable,
+        CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var isRoot = string.Equals(server.Username, "root", StringComparison.OrdinalIgnoreCase);
+        var sudo = isRoot ? string.Empty : "sudo -n ";
+
+        if (caddyMode.Kind is MatrixCaddyModeKind.DockerCaddyfile or MatrixCaddyModeKind.HostCaddyfile)
+        {
+            var readCmd = caddyMode.Kind == MatrixCaddyModeKind.DockerCaddyfile && string.IsNullOrWhiteSpace(caddyMode.HostCaddyfilePath)
+                ? $"{prefix}docker exec '{caddyMode.ContainerName}' cat /etc/caddy/Caddyfile"
+                : $"{sudo}cat '{AppCatalogRegistry.EscapeSingleQuotes(caddyMode.HostCaddyfilePath!)}'";
+
+            var readRes = await ssh.RunCommandAsync(server, readCmd, ct);
+            if (readRes.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(readRes.StdErr)
+                    ? $"Failed to read Caddyfile (exit {readRes.ExitCode})."
+                    : readRes.StdErr.Trim();
+                return (false, string.Empty, err);
+            }
+
+            var originalContent = readRes.StdOut;
+            var updatedContent = UpdateMatrixRtcCaddyfile(originalContent, matrixDomain, enable);
+            if (updatedContent is null)
+            {
+                return (
+                    false,
+                    string.Empty,
+                    $"Could not find a '{matrixDomain}' site block in /etc/caddy/Caddyfile.");
+            }
+
+            async Task<SshCommandResult> WriteCaddyfileAsync(string content)
+            {
+                var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(content));
+                if (caddyMode.Kind == MatrixCaddyModeKind.DockerCaddyfile && string.IsNullOrWhiteSpace(caddyMode.HostCaddyfilePath))
+                {
+                    return await ssh.RunCommandAsync(
+                        server,
+                        $"printf '%s' '{b64}' | base64 -d | {prefix}docker exec -i '{caddyMode.ContainerName}' sh -c 'cat > /etc/caddy/Caddyfile'",
+                        ct);
+                }
+
+                var escapedPath = AppCatalogRegistry.EscapeSingleQuotes(caddyMode.HostCaddyfilePath!);
+                return await ssh.RunCommandAsync(
+                    server,
+                    $"printf '%s' '{b64}' | base64 -d | {sudo}tee '{escapedPath}' >/dev/null",
+                    ct);
+            }
+
+            var writeRes = await WriteCaddyfileAsync(updatedContent);
+            if (writeRes.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(writeRes.StdErr)
+                    ? $"Failed to write updated Caddyfile (exit {writeRes.ExitCode})."
+                    : writeRes.StdErr.Trim();
+                return (false, string.Empty, err);
+            }
+
+            var validateAndReloadCmd = caddyMode.Kind == MatrixCaddyModeKind.DockerCaddyfile
+                ? $"{prefix}docker exec '{caddyMode.ContainerName}' caddy validate --config /etc/caddy/Caddyfile && " +
+                  $"{prefix}docker exec '{caddyMode.ContainerName}' caddy reload --config /etc/caddy/Caddyfile"
+                : $"({sudo}caddy validate --config /etc/caddy/Caddyfile || true) && " +
+                  $"({sudo}systemctl reload caddy 2>/dev/null || {sudo}caddy reload --config /etc/caddy/Caddyfile)";
+
+            var reloadRes = await ssh.RunCommandAsync(server, validateAndReloadCmd, ct);
+            if (reloadRes.ExitCode != 0)
+            {
+                // Roll back Caddyfile so we never leave Caddy broken
+                await WriteCaddyfileAsync(originalContent);
+                var err = string.IsNullOrWhiteSpace(reloadRes.StdErr)
+                    ? $"Caddy validation/reload failed (exit {reloadRes.ExitCode}). Original Caddyfile restored."
+                    : $"Caddy validation/reload failed: {reloadRes.StdErr.Trim()}";
+                return (false, string.Empty, err);
+            }
+
+            var summary = enable
+                ? $"Updated /etc/caddy/Caddyfile for '{matrixDomain}' with MatrixRTC routes and reloaded Caddy."
+                : $"Removed MatrixRTC block from /etc/caddy/Caddyfile and reloaded Caddy.";
+            return (true, summary, null);
+        }
+
+        if (caddyMode.Kind == MatrixCaddyModeKind.DockerProxy)
+        {
+            var appName = target.App?.Name ?? target.ContainerName;
+            var appComposePath = $"/opt/devopstools/apps/{appName}/docker-compose.yml";
+            var composeRead = await ssh.RunCommandAsync(server, $"cat '{AppCatalogRegistry.EscapeSingleQuotes(appComposePath)}' 2>/dev/null || true", ct);
+            if (composeRead.ExitCode == 0 && !string.IsNullOrWhiteSpace(composeRead.StdOut))
+            {
+                var baseClientJson =
+                    $"{{\"m.homeserver\":{{\"base_url\":\"https://{matrixDomain}\"}},\"org.matrix.msc3575.proxy\":{{\"url\":\"https://{matrixDomain}\"}}}}";
+                var rtcClientJson =
+                    $"{{\"m.homeserver\":{{\"base_url\":\"https://{matrixDomain}\"}},\"org.matrix.msc3575.proxy\":{{\"url\":\"https://{matrixDomain}\"}},\"org.matrix.msc4143.rtc_foci\":[{{\"type\":\"livekit\",\"livekit_service_url\":\"https://{matrixDomain}/livekit/jwt\"}}]}}";
+
+                var updatedCompose = enable
+                    ? composeRead.StdOut.Replace(baseClientJson, rtcClientJson, StringComparison.Ordinal)
+                    : composeRead.StdOut.Replace(rtcClientJson, baseClientJson, StringComparison.Ordinal);
+
+                if (!string.Equals(updatedCompose, composeRead.StdOut, StringComparison.Ordinal))
+                {
+                    await ssh.WriteFileAsync(server, appComposePath, updatedCompose, ct);
+                    await ssh.RunCommandAsync(server, $"{prefix}docker compose -f '{AppCatalogRegistry.EscapeSingleQuotes(appComposePath)}' up -d", ct);
+                }
+            }
+
+            var summary = enable
+                ? $"Configured caddy-docker-proxy labels on LiveKit/JWT containers and updated '{matrixDomain}' .well-known metadata."
+                : $"Removed LiveKit/JWT caddy-docker-proxy containers and restored '{matrixDomain}' .well-known metadata.";
+            return (true, summary, null);
+        }
+
+        return (true, "No Caddy instance detected on this server; skipped Caddyfile update.", null);
+    }
+
+    private static string? UpdateMatrixRtcCaddyfile(string content, string matrixDomain, bool enable)
+    {
+        const string beginMarker = "# BEGIN SINDRI MATRIX-RTC";
+        const string endMarker = "# END SINDRI MATRIX-RTC";
+
+        var normalized = content.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var rawLines = normalized.Split('\n').ToList();
+
+        // 1. Strip any existing managed MatrixRTC marker block idempotently
+        var cleaned = new List<string>(rawLines.Count);
+        var insideManagedBlock = false;
+        foreach (var line in rawLines)
+        {
+            var trimmed = line.Trim();
+            if (!insideManagedBlock && string.Equals(trimmed, beginMarker, StringComparison.Ordinal))
+            {
+                insideManagedBlock = true;
+                continue;
+            }
+
+            if (insideManagedBlock)
+            {
+                if (string.Equals(trimmed, endMarker, StringComparison.Ordinal))
+                {
+                    insideManagedBlock = false;
+                }
+                continue;
+            }
+
+            cleaned.Add(line);
+        }
+
+        if (!enable)
+        {
+            return string.Join('\n', cleaned);
+        }
+
+        // 2. Locate the <matrixDomain> site block at brace depth 0
+        var depth = 0;
+        var siteStart = -1;
+        var siteEnd = -1;
+
+        for (var i = 0; i < cleaned.Count; i++)
+        {
+            var line = cleaned[i];
+            var (opens, closes) = InspectCaddyBraces(line);
+
+            if (depth == 0 && opens > 0 && CaddySiteHeaderMatchesDomain(line, matrixDomain))
+            {
+                siteStart = i;
+            }
+
+            depth = Math.Max(0, depth + opens - closes);
+
+            if (siteStart >= 0 && depth == 0)
+            {
+                siteEnd = i;
+                break;
+            }
+        }
+
+        if (siteStart < 0 || siteEnd < 0)
+        {
+            return null;
+        }
+
+        // 3. Find the catch-all reverse_proxy (or bare handle {) at depth == 1 inside the site block
+        var insertIndex = siteEnd;
+        var indent = "    ";
+        var innerDepth = 1;
+
+        for (var i = siteStart + 1; i < siteEnd; i++)
+        {
+            var line = cleaned[i];
+            var trimmed = line.Trim();
+            if (innerDepth == 1 && !string.IsNullOrEmpty(trimmed) && !trimmed.StartsWith('#'))
+            {
+                var leadingLen = line.Length - line.TrimStart().Length;
+                if (leadingLen > 0)
+                {
+                    indent = line[..leadingLen];
+                }
+
+                if (trimmed.StartsWith("reverse_proxy ", StringComparison.Ordinal)
+                    || trimmed.StartsWith("reverse_proxy\t", StringComparison.Ordinal)
+                    || string.Equals(trimmed, "handle {", StringComparison.Ordinal))
+                {
+                    insertIndex = i;
+                    break;
+                }
+            }
+
+            var (opens, closes) = InspectCaddyBraces(line);
+            innerDepth = Math.Max(0, innerDepth + opens - closes);
+        }
+
+        var wellKnownJson =
+            $"{{\"m.homeserver\":{{\"base_url\":\"https://{matrixDomain}\"}},\"org.matrix.msc4143.rtc_foci\":[{{\"type\":\"livekit\",\"livekit_service_url\":\"https://{matrixDomain}/livekit/jwt\"}}]}}";
+
+        var blockLines = new[]
+        {
+            $"{indent}{beginMarker}",
+            $"{indent}handle /.well-known/matrix/client {{",
+            $"{indent}    header Content-Type application/json",
+            $"{indent}    header Access-Control-Allow-Origin *",
+            $"{indent}    respond `{wellKnownJson}` 200",
+            $"{indent}}}",
+            $"{indent}handle_path /livekit/jwt/* {{",
+            $"{indent}    reverse_proxy {AppComposeGenerator.MatrixLkJwtContainerName}:8080",
+            $"{indent}}}",
+            $"{indent}handle_path /livekit/sfu/* {{",
+            $"{indent}    reverse_proxy {AppComposeGenerator.MatrixLiveKitContainerName}:7880",
+            $"{indent}}}",
+            $"{indent}{endMarker}"
+        };
+
+        cleaned.InsertRange(insertIndex, blockLines);
+        return string.Join('\n', cleaned);
+    }
+
+    private static (int Opens, int Closes) InspectCaddyBraces(string line)
+    {
+        var sb = new StringBuilder(line.Length);
+        var inBacktick = false;
+        var inDoubleQuote = false;
+        var escaped = false;
+
+        foreach (var ch in line)
+        {
+            if (inBacktick)
+            {
+                if (ch == '`') inBacktick = false;
+                continue;
+            }
+
+            if (inDoubleQuote)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\')
+                {
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"') inDoubleQuote = false;
+                continue;
+            }
+
+            if (ch == '#')
+            {
+                break;
+            }
+
+            if (ch == '`')
+            {
+                inBacktick = true;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inDoubleQuote = true;
+                continue;
+            }
+
+            sb.Append(ch);
+        }
+
+        var stripped = sb.ToString().Trim();
+        var opens = stripped.EndsWith('{') && (stripped.Length == 1 || char.IsWhiteSpace(stripped[^2])) ? 1 : 0;
+        var closes = stripped.StartsWith('}') && (stripped.Length == 1 || char.IsWhiteSpace(stripped[1])) ? 1 : 0;
+        return (opens, closes);
+    }
+
+    private static bool CaddySiteHeaderMatchesDomain(string line, string matrixDomain)
+    {
+        var braceIdx = line.IndexOf('{');
+        var header = (braceIdx >= 0 ? line[..braceIdx] : line).Trim();
+        if (string.IsNullOrWhiteSpace(header) || header.StartsWith('#'))
+        {
+            return false;
+        }
+
+        var tokens = header.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var rawToken in tokens)
+        {
+            var token = rawToken;
+            if (token.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                token = token["https://".Length..];
+            }
+            else if (token.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                token = token["http://".Length..];
+            }
+
+            var colonIdx = token.IndexOf(':');
+            if (colonIdx > 0)
+            {
+                token = token[..colonIdx];
+            }
+
+            if (string.Equals(token, matrixDomain, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string GenerateAlphanumericSecret(int length)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        var bytes = RandomNumberGenerator.GetBytes(length);
+        var chars = new char[length];
+        for (var i = 0; i < length; i++)
+        {
+            chars[i] = alphabet[bytes[i] % alphabet.Length];
+        }
+        return new string(chars);
+    }
+
+    private static MatrixConfigDto? ParseMatrixConfigJson(string? stdOut)
+    {
+        if (string.IsNullOrWhiteSpace(stdOut))
+        {
+            return null;
+        }
+
+        var jsonLine = stdOut
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .LastOrDefault(line => line.StartsWith('{') && line.EndsWith('}'));
+
+        if (string.IsNullOrWhiteSpace(jsonLine))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<MatrixConfigDto>(jsonLine, MatrixJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

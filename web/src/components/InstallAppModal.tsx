@@ -18,7 +18,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { appsApi } from "../api";
-import { ADGUARD_DOC_ID } from "../docs/docsRegistry";
+import { ADGUARD_DOC_ID, MATRIX_DOC_ID } from "../docs/docsRegistry";
 import type { CatalogAppTemplate, Server, WebApp } from "../types";
 
 interface InstallAppModalProps {
@@ -558,9 +558,21 @@ export function InstallAppModal({
                       <MessageCircle className="h-3.5 w-3.5 text-accent-text shrink-0" />
                       Private Invite-Only Matrix Homeserver
                     </div>
-                    <span className="rounded-full border border-subtle bg-card px-2 py-0.5 font-mono text-[10px] text-secondary">
-                      Matrix Synapse · Element X
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onOpenDocs && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenDocs(MATRIX_DOC_ID)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                        >
+                          <BookOpen className="h-3 w-3" />
+                          Element X setup guide
+                        </button>
+                      )}
+                      <span className="rounded-full border border-subtle bg-card px-2 py-0.5 font-mono text-[10px] text-secondary">
+                        Matrix Synapse · Element X
+                      </span>
+                    </div>
                   </div>
                   <p className="text-[11px] leading-relaxed text-secondary">
                     Deploys <span className="font-mono text-primary">matrixdotorg/synapse</span>{" "}

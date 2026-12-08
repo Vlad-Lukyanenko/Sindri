@@ -12,6 +12,9 @@ public static class AppComposeGenerator
     public const string AdGuardVpnStaticIp = "172.28.0.10";
     public const string CaddyContainerName = "devopstools-caddy";
     public const string CaddyInstallPath = "/opt/devopstools/system/caddy";
+    public const string MatrixRtcInstallPath = "/opt/matrix-rtc";
+    public const string MatrixLiveKitContainerName = "matrix-livekit";
+    public const string MatrixLkJwtContainerName = "matrix-lk-jwt";
 
     public static string GetAppImageName(string appName) => $"sindri-app-{appName}";
 
@@ -654,6 +657,85 @@ public static class AppComposeGenerator
         sb.AppendLine();
         sb.AppendLine("networks:");
         sb.AppendLine($"  {SharedNetworkName}:");
+        sb.AppendLine("    external: true");
+
+        return sb.ToString();
+    }
+
+    public static string GenerateMatrixLiveKitConfig(string liveKitKey, string liveKitSecret)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("port: 7880");
+        sb.AppendLine("rtc:");
+        sb.AppendLine("  tcp_port: 7881");
+        sb.AppendLine("  port_range_start: 50100");
+        sb.AppendLine("  port_range_end: 50200");
+        sb.AppendLine("  use_external_ip: true");
+        sb.AppendLine("keys:");
+        sb.AppendLine($"  {liveKitKey}: {liveKitSecret}");
+        return sb.ToString();
+    }
+
+    public static string GenerateMatrixRtcCompose(
+        string matrixDomain,
+        string dockerNetwork,
+        string liveKitKey,
+        string liveKitSecret,
+        bool includeCaddyDockerProxyLabels = false)
+    {
+        static string EscapeComposeEnv(string value) =>
+            value.Replace("$", "$$", StringComparison.Ordinal);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("services:");
+        sb.AppendLine("  livekit:");
+        sb.AppendLine("    image: livekit/livekit-server:latest");
+        sb.AppendLine($"    container_name: {MatrixLiveKitContainerName}");
+        sb.AppendLine("    restart: unless-stopped");
+        sb.AppendLine("    command: --config /etc/livekit.yaml");
+        sb.AppendLine("    volumes:");
+        sb.AppendLine("      - ./livekit.yaml:/etc/livekit.yaml:ro");
+        sb.AppendLine("    ports:");
+        sb.AppendLine("      - \"7881:7881/tcp\"");
+        sb.AppendLine("      - \"50100-50200:50100-50200/udp\"");
+        sb.AppendLine("    networks:");
+        sb.AppendLine($"      - {dockerNetwork}");
+        if (includeCaddyDockerProxyLabels)
+        {
+            sb.AppendLine("    labels:");
+            sb.AppendLine("      sindri.managed: \"true\"");
+            sb.AppendLine("      sindri.role: \"matrix-livekit\"");
+            sb.AppendLine($"      caddy: {YamlDoubleQuote(matrixDomain)}");
+            sb.AppendLine("      caddy.1_handle_path: \"/livekit/sfu/*\"");
+            sb.AppendLine("      caddy.1_handle_path.reverse_proxy: \"{{upstreams 7880}}\"");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("  lk-jwt:");
+        sb.AppendLine("    image: ghcr.io/element-hq/lk-jwt-service:latest");
+        sb.AppendLine($"    container_name: {MatrixLkJwtContainerName}");
+        sb.AppendLine("    restart: unless-stopped");
+        sb.AppendLine("    environment:");
+        sb.AppendLine("      - LK_JWT_PORT=8080");
+        sb.AppendLine($"      - LIVEKIT_URL=wss://{EscapeComposeEnv(matrixDomain)}/livekit/sfu");
+        sb.AppendLine($"      - LIVEKIT_KEY={EscapeComposeEnv(liveKitKey)}");
+        sb.AppendLine($"      - LIVEKIT_SECRET={EscapeComposeEnv(liveKitSecret)}");
+        sb.AppendLine($"      - LIVEKIT_FULL_ACCESS_HOMESERVERS={EscapeComposeEnv(matrixDomain)}");
+        sb.AppendLine("    networks:");
+        sb.AppendLine($"      - {dockerNetwork}");
+        if (includeCaddyDockerProxyLabels)
+        {
+            sb.AppendLine("    labels:");
+            sb.AppendLine("      sindri.managed: \"true\"");
+            sb.AppendLine("      sindri.role: \"matrix-lk-jwt\"");
+            sb.AppendLine($"      caddy: {YamlDoubleQuote(matrixDomain)}");
+            sb.AppendLine("      caddy.0_handle_path: \"/livekit/jwt/*\"");
+            sb.AppendLine("      caddy.0_handle_path.reverse_proxy: \"{{upstreams 8080}}\"");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("networks:");
+        sb.AppendLine($"  {dockerNetwork}:");
         sb.AppendLine("    external: true");
 
         return sb.ToString();

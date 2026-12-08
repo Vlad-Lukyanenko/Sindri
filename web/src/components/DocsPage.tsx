@@ -49,7 +49,7 @@ export function DocsPage({ activeDocId, onSelectDoc }: DocsPageProps) {
               Documentation
             </h2>
             <p className="mt-0.5 text-xs text-secondary">
-              Guides for connecting servers, building containers, Auto-HTTPS, and private WireGuard &amp; AdGuard DNS
+              Guides for connecting servers, building containers, Auto-HTTPS, private WireGuard &amp; AdGuard DNS, and Matrix (Synapse)
             </p>
           </div>
         </div>

@@ -13,9 +13,17 @@ import {
   AlertTriangle,
   CheckCircle2,
   KeyRound,
+  SlidersHorizontal,
+  Video,
 } from "lucide-react";
 import { appsApi } from "../api";
-import type { MatrixUser, Server, WebApp } from "../types";
+import type {
+  MatrixCallsStatus,
+  MatrixConfig,
+  MatrixUser,
+  Server,
+  WebApp,
+} from "../types";
 
 interface MatrixUsersModalProps {
   server: Server;
@@ -66,6 +74,17 @@ export function MatrixUsersModal({
 }: MatrixUsersModalProps) {
   const [users, setUsers] = useState<MatrixUser[]>([]);
   const [serverName, setServerName] = useState<string>(app.domain?.trim() ?? "");
+  const [config, setConfig] = useState<MatrixConfig>({
+    searchAllUsers: false,
+    disableFederation: false,
+  });
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [callsEnabled, setCallsEnabled] = useState(false);
+  const [callsStatus, setCallsStatus] = useState<MatrixCallsStatus>("not_installed");
+  const [savingCalls, setSavingCalls] = useState(false);
+  const [callsPendingEnable, setCallsPendingEnable] = useState<boolean | null>(null);
+  const [callsError, setCallsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -89,6 +108,11 @@ export function MatrixUsersModal({
       if (res.serverName) {
         setServerName(res.serverName);
       }
+      if (res.config) {
+        setConfig(res.config);
+      }
+      setCallsEnabled(Boolean(res.callsEnabled));
+      setCallsStatus(res.callsStatus ?? "not_installed");
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Failed to load Matrix users."
@@ -104,13 +128,74 @@ export function MatrixUsersModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !creating) {
+      if (e.key === "Escape" && !creating && !savingConfig && !savingCalls) {
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [creating, onClose]);
+  }, [creating, savingConfig, savingCalls, onClose]);
+
+  const handleToggleCalls = async (nextEnabled: boolean) => {
+    if (savingCalls || savingConfig || loading) return;
+
+    setSavingCalls(true);
+    setCallsPendingEnable(nextEnabled);
+    setCallsError(null);
+    try {
+      const updated = await appsApi.updateMatrixCalls(
+        server.id,
+        nextEnabled,
+        app.id
+      );
+      setCallsEnabled(updated.callsEnabled);
+      setCallsStatus(updated.callsStatus);
+      onUserCreated?.();
+    } catch (err) {
+      setCallsError(
+        err instanceof Error
+          ? err.message
+          : nextEnabled
+            ? "Failed to enable voice & video calls."
+            : "Failed to disable voice & video calls."
+      );
+    } finally {
+      setSavingCalls(false);
+      setCallsPendingEnable(null);
+    }
+  };
+
+  const handleToggleConfig = async (
+    key: keyof MatrixConfig,
+    nextValue: boolean
+  ) => {
+    if (savingConfig || loading) return;
+
+    const nextConfig: MatrixConfig = {
+      ...config,
+      [key]: nextValue,
+    };
+
+    setSavingConfig(true);
+    setConfigError(null);
+    try {
+      const updated = await appsApi.updateMatrixConfig(
+        server.id,
+        nextConfig,
+        app.id
+      );
+      setConfig(updated);
+      onUserCreated?.();
+    } catch (err) {
+      setConfigError(
+        err instanceof Error
+          ? err.message
+          : "Failed to update Matrix configuration."
+      );
+    } finally {
+      setSavingConfig(false);
+    }
+  };
 
   const normalizedUsername = username.trim().toLowerCase();
   const effectiveServerName = serverName || app.domain?.trim() || "your-server";
@@ -188,7 +273,7 @@ export function MatrixUsersModal({
       aria-labelledby="matrix-users-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !creating) {
+        if (e.target === e.currentTarget && !creating && !savingConfig && !savingCalls) {
           onClose();
         }
       }}
@@ -216,7 +301,7 @@ export function MatrixUsersModal({
           <button
             type="button"
             onClick={onClose}
-            disabled={creating}
+            disabled={creating || savingConfig || savingCalls}
             aria-label="Close Matrix users modal"
             className="rounded-lg p-1.5 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
           >
@@ -436,6 +521,197 @@ export function MatrixUsersModal({
               )}
             </button>
           </form>
+
+          {/* Server Discovery & Privacy */}
+          <section className="space-y-3 rounded-xl border border-subtle bg-elevated/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 shrink-0 text-accent-text" />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                  Server Discovery &amp; Privacy
+                </h3>
+              </div>
+              {savingConfig && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-medium text-accent-text ring-1 ring-accent/30">
+                  <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                  Applying settings &amp; restarting Synapse...
+                </span>
+              )}
+            </div>
+
+            {configError && (
+              <div className="flex items-start gap-2 rounded-lg border border-strong bg-card px-3 py-2 text-xs text-primary">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-text" />
+                <span className="min-w-0 break-words text-secondary">{configError}</span>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {/* Local User Directory Search */}
+              <div className="flex min-h-[44px] items-start justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2.5">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <span
+                    id="matrix-toggle-directory-label"
+                    className="block text-xs font-medium text-primary"
+                  >
+                    Local User Directory Search
+                  </span>
+                  <span className="block text-[11px] leading-relaxed text-secondary">
+                    Allow users to find each other by short username without typing the full domain
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.searchAllUsers}
+                  aria-labelledby="matrix-toggle-directory-label"
+                  disabled={loading || savingConfig}
+                  onClick={() =>
+                    void handleToggleConfig("searchAllUsers", !config.searchAllUsers)
+                  }
+                  className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                    config.searchAllUsers
+                      ? "border-accent bg-accent"
+                      : "border-strong bg-elevated"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4 w-4 rounded-full shadow-xs transition-transform ${
+                      config.searchAllUsers
+                        ? "translate-x-5.5 bg-white"
+                        : "translate-x-1 bg-primary"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Private Server Mode (Disable Federation) */}
+              <div className="flex min-h-[44px] items-start justify-between gap-3 rounded-lg border border-subtle bg-card px-3 py-2.5">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <span
+                    id="matrix-toggle-federation-label"
+                    className="block text-xs font-medium text-primary"
+                  >
+                    Private Server Mode (Disable Federation)
+                  </span>
+                  <span className="block text-[11px] leading-relaxed text-secondary">
+                    Restrict rooms to local users only and prevent external port 8448 invite timeouts
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.disableFederation}
+                  aria-labelledby="matrix-toggle-federation-label"
+                  disabled={loading || savingConfig}
+                  onClick={() =>
+                    void handleToggleConfig(
+                      "disableFederation",
+                      !config.disableFederation
+                    )
+                  }
+                  className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                    config.disableFederation
+                      ? "border-accent bg-accent"
+                      : "border-strong bg-elevated"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4 w-4 rounded-full shadow-xs transition-transform ${
+                      config.disableFederation
+                        ? "translate-x-5.5 bg-white"
+                        : "translate-x-1 bg-primary"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Voice & Video Calls (Element X / LiveKit) */}
+          <section className="space-y-3 rounded-xl border border-subtle bg-elevated/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Video className="h-4 w-4 shrink-0 text-accent-text" />
+                <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-secondary">
+                  Voice &amp; Video Calls (Element X / LiveKit)
+                </h3>
+              </div>
+              {callsEnabled && callsStatus === "running" ? (
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-medium text-accent-text ring-1 ring-accent/30">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  Enabled · LiveKit Active
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted ring-1 ring-strong/60">
+                  Disabled
+                </span>
+              )}
+            </div>
+
+            {callsError && (
+              <div className="flex items-start gap-2 rounded-lg border border-strong bg-card px-3 py-2 text-xs text-primary">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-text" />
+                <span className="min-w-0 break-words text-secondary">{callsError}</span>
+              </div>
+            )}
+
+            <div className="space-y-3 rounded-lg border border-subtle bg-card p-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-secondary">
+                  Deploys LiveKit &amp; MatrixRTC JWT service and configures Caddy{" "}
+                  <code className="rounded border border-subtle bg-elevated px-1 py-0.5 font-mono text-[10px] text-primary">
+                    .well-known
+                  </code>{" "}
+                  for native Element X audio/video calls.
+                </p>
+
+                <button
+                  type="button"
+                  disabled={loading || savingCalls || savingConfig}
+                  onClick={() => void handleToggleCalls(!callsEnabled)}
+                  className={
+                    callsEnabled
+                      ? "inline-flex min-h-[38px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-strong bg-elevated px-3.5 py-2 text-xs font-medium text-primary transition hover:border-accent/50 hover:bg-card-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
+                      : "inline-flex min-h-[38px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
+                  }
+                >
+                  {savingCalls ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                      {callsPendingEnable ? "Enabling..." : "Disabling..."}
+                    </>
+                  ) : callsEnabled ? (
+                    "Disable"
+                  ) : (
+                    <>
+                      <Video className="h-3.5 w-3.5 shrink-0" />
+                      Enable Video Calls
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {savingCalls && (
+                <div className="flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-[11px] font-medium text-accent-text">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  <span className="min-w-0 break-words">
+                    {callsPendingEnable
+                      ? "Deploying LiveKit & configuring Caddy..."
+                      : "Stopping LiveKit stack & updating Caddy..."}
+                  </span>
+                </div>
+              )}
+
+              {callsEnabled && !savingCalls && (
+                <p className="border-t border-subtle pt-2.5 text-[11px] text-secondary">
+                  Force-close and reopen Element X on each phone so it reloads the new call configuration.
+                </p>
+              )}
+            </div>
+          </section>
 
           {/* Existing Accounts List */}
           <div className="space-y-2.5">

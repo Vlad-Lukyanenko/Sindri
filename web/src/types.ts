@@ -353,10 +353,26 @@ export interface MatrixUser {
   deactivated: boolean;
 }
 
+export interface MatrixConfig {
+  searchAllUsers: boolean;
+  disableFederation: boolean;
+}
+
+export type MatrixCallsStatus = "running" | "stopped" | "not_installed";
+
 export interface MatrixUsersResponse {
   serverName: string;
   containerName: string;
   users: MatrixUser[];
+  config: MatrixConfig;
+  callsEnabled: boolean;
+  callsStatus: MatrixCallsStatus;
+}
+
+export interface MatrixCallsStatusResponse {
+  callsEnabled: boolean;
+  callsStatus: MatrixCallsStatus;
+  message: string;
 }
 
 export interface CreateMatrixUserRequest {
@@ -497,7 +513,7 @@ export interface OverviewActivity {
   appId: string | null;
   appName: string;
   status: "InProgress" | "Success" | "Failed" | string;
-  sourceType: "Git" | "Catalog" | "MatrixUser" | string;
+  sourceType: "Git" | "Catalog" | "MatrixUser" | "MatrixConfig" | "MatrixCalls" | string;
   catalogImage?: string | null;
   branch: string | null;
   commitHash: string | null;

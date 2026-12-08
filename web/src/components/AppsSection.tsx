@@ -34,7 +34,7 @@ import {
   X,
 } from "lucide-react";
 import type { CatalogAppTemplate, Server, WebApp } from "../types";
-import { ADGUARD_DOC_ID, WIREGUARD_DOC_ID } from "../docs/docsRegistry";
+import { ADGUARD_DOC_ID, MATRIX_DOC_ID, WIREGUARD_DOC_ID } from "../docs/docsRegistry";
 import { useConfirm } from "./ConfirmDialog";
 
 interface AppsSectionProps {
@@ -1058,11 +1058,17 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {(isWgEasy || isAdGuardHome) && (
+                      {(isWgEasy || isAdGuardHome || isMatrix) && (
                         <button
                           type="button"
                           onClick={() =>
-                            onOpenDocs(isAdGuardHome ? ADGUARD_DOC_ID : WIREGUARD_DOC_ID)
+                            onOpenDocs(
+                              isMatrix
+                                ? MATRIX_DOC_ID
+                                : isAdGuardHome
+                                ? ADGUARD_DOC_ID
+                                : WIREGUARD_DOC_ID
+                            )
                           }
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text ring-1 ring-accent/30 transition hover:bg-accent/25 cursor-pointer"
                         >

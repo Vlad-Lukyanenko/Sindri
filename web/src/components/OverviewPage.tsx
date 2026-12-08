@@ -17,8 +17,10 @@ import {
   RefreshCw,
   Server as ServerIcon,
   ShieldCheck,
+  SlidersHorizontal,
   Terminal,
   UserPlus,
+  Video,
   WifiOff,
   XCircle,
 } from "lucide-react";
@@ -796,6 +798,22 @@ export function OverviewPage({
                               >
                                 <UserPlus className="h-3 w-3 shrink-0 text-accent-text" />
                                 {item.message || "Matrix User Created"}
+                              </span>
+                            ) : item.sourceType?.toLowerCase() === "matrixconfig" ? (
+                              <span
+                                title={item.message ?? "Matrix config updated"}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2 py-0.5 font-sans text-[11px] font-medium text-secondary"
+                              >
+                                <SlidersHorizontal className="h-3 w-3 shrink-0 text-accent-text" />
+                                {item.message || "Matrix Config Updated"}
+                              </span>
+                            ) : item.sourceType?.toLowerCase() === "matrixcalls" ? (
+                              <span
+                                title={item.message ?? "Matrix voice & video calls updated"}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2 py-0.5 font-sans text-[11px] font-medium text-secondary"
+                              >
+                                <Video className="h-3 w-3 shrink-0 text-accent-text" />
+                                {item.message || "Matrix Calls Updated"}
                               </span>
                             ) : item.sourceType?.toLowerCase() === "catalog" ? (
                               <span

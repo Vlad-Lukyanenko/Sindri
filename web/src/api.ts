@@ -17,6 +17,8 @@ import type {
   InstallCatalogAppRequest,
   LinkServiceRequest,
   LinkServiceResponse,
+  MatrixCallsStatusResponse,
+  MatrixConfig,
   MatrixUsersResponse,
   OverviewResponse,
   SelfHostPanelRequest,
@@ -312,6 +314,30 @@ export const appsApi = {
       {
         method: "POST",
         body: JSON.stringify(data),
+      }
+    ),
+  updateMatrixConfig: (
+    serverId: string,
+    data: MatrixConfig,
+    appId?: string
+  ) =>
+    request<MatrixConfig>(
+      `/api/servers/${serverId}/apps/matrix/config${appId ? `?appId=${encodeURIComponent(appId)}` : ""}`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      }
+    ),
+  updateMatrixCalls: (
+    serverId: string,
+    enabled: boolean,
+    appId?: string
+  ) =>
+    request<MatrixCallsStatusResponse>(
+      `/api/servers/${serverId}/apps/matrix/calls${appId ? `?appId=${encodeURIComponent(appId)}` : ""}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ enabled }),
       }
     ),
   delete: (serverId: string, appId: string, removeVolumes = true) =>

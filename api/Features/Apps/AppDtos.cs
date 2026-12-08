@@ -52,10 +52,28 @@ public record MatrixUserDto(
     bool Admin,
     bool Deactivated);
 
+public record MatrixConfigDto(
+    bool SearchAllUsers,
+    bool DisableFederation);
+
 public record MatrixUsersResponseDto(
     string ServerName,
     string ContainerName,
-    IReadOnlyList<MatrixUserDto> Users);
+    IReadOnlyList<MatrixUserDto> Users,
+    MatrixConfigDto Config,
+    bool CallsEnabled,
+    string CallsStatus); // "running" | "stopped" | "not_installed"
+
+public record UpdateMatrixConfigRequest(
+    bool SearchAllUsers,
+    bool DisableFederation);
+
+public record UpdateMatrixCallsRequest(bool Enabled);
+
+public record MatrixCallsStatusDto(
+    bool CallsEnabled,
+    string CallsStatus, // "running" | "stopped" | "not_installed"
+    string Message);
 
 public record CreateMatrixUserRequest(
     [Required, MaxLength(64)] string Username,

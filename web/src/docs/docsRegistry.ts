@@ -3,6 +3,7 @@ import {
   FileCode2,
   Globe,
   KeyRound,
+  MessageCircle,
   Shield,
   ShieldCheck,
   type LucideIcon,
@@ -12,9 +13,11 @@ import { DeploymentGuideDoc } from "./articles/DeploymentGuideDoc";
 import { CustomDomainsDoc } from "./articles/CustomDomainsDoc";
 import { WireGuardGuideDoc } from "./articles/WireGuardGuideDoc";
 import { AdGuardWireGuardDoc } from "./articles/AdGuardWireGuardDoc";
+import { MatrixSynapseDoc } from "./articles/MatrixSynapseDoc";
 
 export const WIREGUARD_DOC_ID = "wireguard-vpn";
 export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
+export const MATRIX_DOC_ID = "matrix-synapse-element-x";
 
 export type DocCategory =
   | "Getting Started"
@@ -83,6 +86,15 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
       "Operate AdGuard Home and WireGuard (wg-easy) together as an encrypted, zero-exposure private DNS sinkhole inside SindriLab.",
     icon: ShieldCheck,
     component: AdGuardWireGuardDoc,
+  },
+  {
+    id: MATRIX_DOC_ID,
+    category: "Services",
+    title: "Matrix (Synapse) & Element X",
+    description:
+      "Onboard Element X clients to your private Caddy-backed Matrix Synapse homeserver and resolve common directory, federation, and terminal pitfalls.",
+    icon: MessageCircle,
+    component: MatrixSynapseDoc,
   },
 ] as const;
 
