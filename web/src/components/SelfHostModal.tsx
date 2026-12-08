@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   X,
   Rocket,
@@ -34,10 +34,59 @@ export function SelfHostModal({
   const [gitRepoUrl, setGitRepoUrl] = useState(DEFAULT_GIT_REPO_URL);
   const [branch, setBranch] = useState(DEFAULT_BRANCH);
   const [deploying, setDeploying] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorLogs, setErrorLogs] = useState<string | null>(null);
   const [result, setResult] = useState<SelfHostPanelResponse | null>(null);
   const [showLogs, setShowLogs] = useState(false);
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const waitForRestartAndReload = () => {
+    setRestarting(true);
+    let attempts = 0;
+    const maxAttempts = 30;
+
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const res = await fetch("/api/auth/status", {
+          cache: "no-store",
+          credentials: "include",
+        });
+        if (res.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // Container is still restarting
+      }
+
+      if (attempts >= maxAttempts) {
+        setRestarting(false);
+        setError(
+          "The panel is taking longer than expected to come back online. Please refresh the page manually."
+        );
+        return;
+      }
+
+      pollTimerRef.current = window.setTimeout(() => {
+        void poll();
+      }, 2000);
+    };
+
+    // Wait for the detached 2s container swap to begin before polling
+    pollTimerRef.current = window.setTimeout(() => {
+      void poll();
+    }, 4000);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,9 +105,13 @@ export function SelfHostModal({
       return;
     }
 
+    const isSelfTarget =
+      cleanedDomain.toLowerCase() === window.location.hostname.toLowerCase();
+
     setError(null);
     setErrorLogs(null);
     setResult(null);
+    setRestarting(false);
     setDeploying(true);
 
     try {
@@ -69,8 +122,20 @@ export function SelfHostModal({
       });
       setResult(response);
       onDeployed(response);
+      if (isSelfTarget) {
+        waitForRestartAndReload();
+      }
     } catch (err) {
-      if (err instanceof ApiError) {
+      const isProxyRestartDrop =
+        isSelfTarget &&
+        ((err instanceof ApiError &&
+          (err.status === 502 || err.status === 503 || err.status === 504) &&
+          !err.logs) ||
+          err instanceof TypeError);
+
+      if (isProxyRestartDrop) {
+        waitForRestartAndReload();
+      } else if (err instanceof ApiError) {
         setError(err.message);
         if (err.logs) {
           setErrorLogs(err.logs);
@@ -94,7 +159,7 @@ export function SelfHostModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !deploying) {
+        if (e.target === e.currentTarget && !deploying && !restarting) {
           onClose();
         }
       }}
@@ -118,7 +183,7 @@ export function SelfHostModal({
           <button
             type="button"
             onClick={onClose}
-            disabled={deploying}
+            disabled={deploying || restarting}
             className="rounded-lg p-1 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-40 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -221,6 +286,21 @@ export function SelfHostModal({
             </div>
           )}
 
+          {restarting && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-3 text-xs text-accent-text">
+              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+              <div>
+                <div className="font-medium text-primary">
+                  Restarting SindriLab Panel...
+                </div>
+                <p className="mt-0.5 text-[11px] text-secondary">
+                  Waiting for the new container to come online. This page will
+                  reload automatically once ready.
+                </p>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-3 text-xs text-rose-300">
               <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -299,20 +379,25 @@ export function SelfHostModal({
             <button
               type="button"
               onClick={onClose}
-              disabled={deploying}
+              disabled={deploying || restarting}
               className="rounded-lg border border-strong bg-elevated px-4 py-2 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
             >
               {result ? "Close" : "Cancel"}
             </button>
             <button
               type="submit"
-              disabled={deploying}
+              disabled={deploying || restarting}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
             >
               {deploying ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   Deploying...
+                </>
+              ) : restarting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Restarting...
                 </>
               ) : (
                 <>

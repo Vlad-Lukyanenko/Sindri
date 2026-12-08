@@ -557,7 +557,15 @@ public partial class ServersController(
                 logs.AppendLine("Synced local SMTP configuration into /opt/sindrilab/.env (mode 600).");
             }
 
-            var buildAndStartScript = $$"""
+            var panelRunningCheck = await ssh.RunCommandAsync(
+                server,
+                $"{dockerPrefix}docker inspect -f '{{{{.State.Running}}}}' sindrilab-panel 2>/dev/null || echo false",
+                ct);
+            var panelAlreadyRunning = string.Equals(panelRunningCheck.StdOut.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+            var isSelfUpdate = panelAlreadyRunning &&
+                string.Equals(Request.Host.Host, domain, StringComparison.OrdinalIgnoreCase);
+
+            var buildScript = $$"""
                 set -e
                 export LC_ALL=C
 
@@ -572,21 +580,40 @@ public partial class ServersController(
                 echo "==> [3/5] Ensuring Docker reverse-proxy network ({{AppComposeGenerator.SharedNetworkName}})..."
                 {{AppComposeGenerator.BuildEnsureNetworkCommand(dockerPrefix)}}
 
-                echo "==> [4/5] Building and starting sindrilab-panel container..."
-                {{dockerPrefix}}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml up -d --build
+                echo "==> [4/5] Building sindrilab-panel Docker image..."
+                {{dockerPrefix}}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml build
                 """;
 
-            var deployResult = await ssh.RunCommandAsync(server, buildAndStartScript, ct);
-            AppendCommandOutput(logs, deployResult);
+            var buildResult = await ssh.RunCommandAsync(server, buildScript, ct);
+            AppendCommandOutput(logs, buildResult);
 
-            if (deployResult.ExitCode != 0)
+            if (buildResult.ExitCode != 0)
             {
-                var err = !string.IsNullOrWhiteSpace(deployResult.StdErr)
-                    ? deployResult.StdErr.Trim()
-                    : $"Self-host deployment failed (exit {deployResult.ExitCode}).";
+                var err = !string.IsNullOrWhiteSpace(buildResult.StdErr)
+                    ? buildResult.StdErr.Trim()
+                    : $"Self-host image build failed (exit {buildResult.ExitCode}).";
 
                 await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+            }
+
+            if (!isSelfUpdate)
+            {
+                logs.AppendLine("==> Starting sindrilab-panel container...");
+                var upScript =
+                    $"trap '' HUP\n{dockerPrefix}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml up -d --no-build";
+                var upResult = await ssh.RunCommandAsync(server, upScript, ct);
+                AppendCommandOutput(logs, upResult);
+
+                if (upResult.ExitCode != 0)
+                {
+                    var err = !string.IsNullOrWhiteSpace(upResult.StdErr)
+                        ? upResult.StdErr.Trim()
+                        : $"Self-host container startup failed (exit {upResult.ExitCode}).";
+
+                    await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+                }
             }
 
             // Step 5: Configure Caddy reverse proxy & reload cleanly
@@ -720,13 +747,29 @@ public partial class ServersController(
 
             await db.SaveChangesAsync(ct);
 
-            var summaryMessage = action == "updated"
-                ? $"SindriLab Panel updated and restarted at {publicUrl}."
-                : $"SindriLab Panel deployed and running at {publicUrl}.";
+            var summaryMessage = isSelfUpdate
+                ? $"SindriLab Panel image built at {publicUrl}. Restarting container now..."
+                : action == "updated"
+                    ? $"SindriLab Panel updated and restarted at {publicUrl}."
+                    : $"SindriLab Panel deployed and running at {publicUrl}.";
 
             logs.AppendLine($"==> Done: {summaryMessage}");
 
             await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Success", logs.ToString(), startedAt, ct);
+
+            if (isSelfUpdate)
+            {
+                // Launch container swap in a detached session after a short delay so this HTTP 200 response
+                // reaches the browser before Docker stops the current sindrilab-panel container.
+                var detachedSwapCmd = $$"""
+                    if command -v setsid >/dev/null 2>&1; then
+                      setsid sh -c 'sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/tmp/sindrilab-redeploy.log 2>&1 &
+                    else
+                      nohup sh -c 'sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/tmp/sindrilab-redeploy.log 2>&1 &
+                    fi
+                    """;
+                await ssh.RunCommandAsync(server, detachedSwapCmd, ct);
+            }
 
             return Ok(new SelfHostPanelResponse(
                 true,
