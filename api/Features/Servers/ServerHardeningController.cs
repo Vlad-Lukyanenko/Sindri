@@ -139,7 +139,7 @@ public class ServerHardeningController(
         {
             return BadRequest(new
             {
-                error = "Refusing to disable SSH password authentication: this server is not configured with an SSH key in Sindri."
+                error = "Refusing to disable SSH password authentication: this server is not configured with an SSH key in SindriLab."
             });
         }
 
@@ -393,7 +393,7 @@ public class ServerHardeningController(
         {
             if (!usesSshKey)
             {
-                sshBlockedReason = "Server is not configured with an SSH key in Sindri.";
+                sshBlockedReason = "Server is not configured with an SSH key in SindriLab.";
             }
             else if (!hasAuthorizedKeys)
             {

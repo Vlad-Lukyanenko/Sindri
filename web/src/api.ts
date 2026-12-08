@@ -16,6 +16,8 @@ import type {
   LinkServiceRequest,
   LinkServiceResponse,
   OverviewResponse,
+  SelfHostPanelRequest,
+  SelfHostPanelResponse,
   Server,
   ServerHardeningAudit,
   ServerMetrics,
@@ -34,12 +36,14 @@ import { isValidThemeId, type ThemeId } from "./themes/themes";
 export class ApiError extends Error {
   status: number;
   code?: string;
+  logs?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, logs?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.logs = logs;
   }
 }
 
@@ -62,6 +66,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let errorMessage = `Request failed (${res.status})`;
     let errorCode: string | undefined;
+    let errorLogs: string | undefined;
     try {
       const body = await res.json();
       if (body?.error) {
@@ -72,6 +77,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       if (typeof body?.code === "string") {
         errorCode = body.code;
       }
+      if (typeof body?.logs === "string") {
+        errorLogs = body.logs;
+      }
     } catch {
       // ignore parse failure
     }
@@ -80,7 +88,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       unauthorizedHandler?.();
     }
 
-    throw new ApiError(errorMessage, res.status, errorCode);
+    throw new ApiError(errorMessage, res.status, errorCode, errorLogs);
   }
 
   if (res.status === 204) {
@@ -172,6 +180,11 @@ export const serversApi = {
   enableCaddy: (id: string) =>
     request<Server>(`/api/servers/${id}/caddy/enable`, {
       method: "POST",
+    }),
+  selfHost: (id: string, data: SelfHostPanelRequest) =>
+    request<SelfHostPanelResponse>(`/api/servers/${id}/self-host`, {
+      method: "POST",
+      body: JSON.stringify(data),
     }),
   getMetrics: (id: string) =>
     request<ServerMetrics>(`/api/servers/${id}/metrics`),

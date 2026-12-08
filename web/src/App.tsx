@@ -19,6 +19,7 @@ import { AppModal } from "./components/AppModal";
 import { InstallAppModal } from "./components/InstallAppModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
 import { ServerHardeningModal } from "./components/ServerHardeningModal";
+import { SelfHostModal } from "./components/SelfHostModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
 import { WebTerminal } from "./components/WebTerminal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -88,7 +89,7 @@ export default function App() {
       setAuthError(
         err instanceof Error
           ? err.message
-          : "Unable to connect to the Sindri API."
+          : "Unable to connect to the SindriLab API."
       );
     } finally {
       setAuthLoading(false);
@@ -244,6 +245,7 @@ export default function App() {
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
   const [hardeningOpen, setHardeningOpen] = useState(false);
+  const [selfHostOpen, setSelfHostOpen] = useState(false);
   const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
   const [metricsRefreshTrigger, setMetricsRefreshTrigger] = useState(0);
@@ -382,6 +384,7 @@ export default function App() {
       pendingHardeningServerIdRef.current === selectedServer.id;
     pendingHardeningServerIdRef.current = null;
     setHardeningOpen(shouldOpenHardening);
+    setSelfHostOpen(false);
     setUninstallDockerOpen(false);
     if (selectedServer) {
       void loadApps(selectedServer.id);
@@ -461,7 +464,7 @@ export default function App() {
     if (!selectedServer) return;
     const confirmed = await confirm({
       title: "Delete Server",
-      description: `Delete server "${selectedServer.name}"? This removes it from Sindri without touching the remote VM.`,
+      description: `Delete server "${selectedServer.name}"? This removes it from SindriLab without touching the remote VM.`,
       confirmLabel: "Delete Server",
       cancelLabel: "Cancel",
       variant: "danger",
@@ -836,7 +839,7 @@ export default function App() {
       <div className="flex h-screen items-center justify-center bg-app text-secondary">
         <div className="flex items-center gap-2.5 text-sm">
           <Loader2 className="h-5 w-5 animate-spin text-accent-text" />
-          <span>Loading Sindri...</span>
+          <span>Loading SindriLab...</span>
         </div>
       </div>
     );
@@ -847,7 +850,7 @@ export default function App() {
       <div className="flex h-screen items-center justify-center bg-app px-4 text-primary">
         <div className="w-full max-w-sm rounded-2xl border border-subtle bg-card p-6 text-center shadow-2xl">
           <h2 className="text-base font-semibold text-primary">
-            Unable to reach Sindri API
+            Unable to reach SindriLab API
           </h2>
           <p className="mt-2 text-xs text-secondary">
             {authError ?? "Check that the backend server is running and try again."}
@@ -923,6 +926,7 @@ export default function App() {
               onOpenHardening={() => setHardeningOpen(true)}
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
+              onOpenSelfHost={() => setSelfHostOpen(true)}
               onRefresh={() => void handleRefreshServer()}
               onEdit={() => {
                 setEditingServer(selectedServer);
@@ -1191,6 +1195,27 @@ export default function App() {
           onRequestUninstallDocker={() => {
             setHardeningOpen(false);
             setUninstallDockerOpen(true);
+          }}
+        />
+      )}
+
+      {selfHostOpen && selectedServer && (
+        <SelfHostModal
+          server={selectedServer}
+          onClose={() => setSelfHostOpen(false)}
+          onDeployed={(res) => {
+            setServers((prev) =>
+              prev.map((s) =>
+                s.id === selectedServer.id
+                  ? { ...s, caddyEnabled: res.caddyEnabled || s.caddyEnabled }
+                  : s
+              )
+            );
+            setOverviewRefreshTrigger((n) => n + 1);
+            if (selectedServer.dockerInstalled) {
+              void loadContainers(selectedServer);
+            }
+            showToast(res.message, "success");
           }}
         />
       )}

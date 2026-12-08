@@ -82,7 +82,7 @@ export function AdGuardWireGuardDoc() {
         </div>
 
         <p className="text-sm leading-relaxed text-secondary">
-          Inside Sindri&apos;s bunker architecture,{" "}
+          Inside SindriLab&apos;s bunker architecture,{" "}
           <InlineCode>wg-easy</InlineCode> (<InlineCode>172.28.0.2</InlineCode>)
           and <InlineCode>adguardhome</InlineCode> (
           <InlineCode>172.28.0.10</InlineCode>) operate together as a private
@@ -139,7 +139,7 @@ export function AdGuardWireGuardDoc() {
                   Port 53 Never Published to Host
                 </h4>
                 <p className="text-xs leading-relaxed text-secondary">
-                  Sindri never binds DNS port <InlineCode>53</InlineCode> to{" "}
+                  SindriLab never binds DNS port <InlineCode>53</InlineCode> to{" "}
                   <InlineCode>0.0.0.0</InlineCode> on the VPS host. This
                   eliminates port conflicts with Ubuntu/Debian&apos;s{" "}
                   <InlineCode>systemd-resolved</InlineCode> stub listener and
@@ -206,7 +206,7 @@ export function AdGuardWireGuardDoc() {
 
         <div className="rounded-xl border border-subtle bg-card p-5 space-y-5">
           <p className="text-xs leading-relaxed text-secondary">
-            Connect to your WireGuard VPN first (Sindri keeps existing WireGuard
+            Connect to your WireGuard VPN first (SindriLab keeps existing WireGuard
             DNS untouched during initial AdGuard installation so your active
             connection stays online), then complete the initial wizard:
           </p>
@@ -264,7 +264,7 @@ export function AdGuardWireGuardDoc() {
                 <span className="font-medium text-primary">
                   Link WireGuard DNS
                 </span>{" "}
-                on the AdGuard Home card in Sindri.
+                on the AdGuard Home card in SindriLab.
               </p>
               <CodeBlock
                 title="Permanent AdGuard Admin Dashboard URL"

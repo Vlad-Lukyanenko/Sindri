@@ -1,4 +1,4 @@
-import { Play, Square, RotateCw, Trash2, Terminal, Box, Loader2 } from "lucide-react";
+import { Play, Square, RotateCw, Trash2, Terminal, Box, Loader2, ShieldCheck } from "lucide-react";
 import type { ContainerAction, ContainerItem } from "../types";
 import { useConfirm } from "./ConfirmDialog";
 
@@ -136,11 +136,31 @@ export function ContainersTable({
             {containers.map((c) => {
               const isRunning = c.state.toLowerCase() === "running";
               const isBusy = busyContainerId === c.id;
+              const isProtected =
+                Boolean(c.isProtected) ||
+                c.names
+                  .split(",")
+                  .some(
+                    (n) =>
+                      n.replace(/^\/+/, "").trim().toLowerCase() ===
+                      "sindrilab-panel"
+                  );
 
               return (
                 <tr key={c.id} className="transition hover:bg-elevated/40">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-primary">{c.names}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-primary">{c.names}</span>
+                      {isProtected && (
+                        <span
+                          title="Core control panel container protected from stop/remove actions"
+                          className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent-text ring-1 ring-accent/30"
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          Core · Protected
+                        </span>
+                      )}
+                    </div>
                     <div className="font-mono text-[11px] text-muted">
                       {c.id.slice(0, 12)}
                     </div>
@@ -169,7 +189,7 @@ export function ContainersTable({
                             >
                               <Play className="h-3.5 w-3.5" />
                             </button>
-                          ) : (
+                          ) : !isProtected ? (
                             <button
                               onClick={async () => {
                                 const normalizedName = c.names
@@ -193,7 +213,7 @@ export function ContainersTable({
                             >
                               <Square className="h-3.5 w-3.5" />
                             </button>
-                          )}
+                          ) : null}
 
                           <button
                             onClick={() => onAction(c.id, "restart")}
@@ -212,24 +232,26 @@ export function ContainersTable({
                             Logs
                           </button>
 
-                          <button
-                            onClick={async () => {
-                              const confirmed = await confirm({
-                                title: "Remove Container",
-                                description: `Force remove container "${c.names}" (${c.id.slice(0, 12)})? This action cannot be undone.`,
-                                confirmLabel: "Remove",
-                                cancelLabel: "Cancel",
-                                variant: "danger",
-                              });
-                              if (confirmed) {
-                                onAction(c.id, "remove");
-                              }
-                            }}
-                            title="Force Remove"
-                            className="rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {!isProtected && (
+                            <button
+                              onClick={async () => {
+                                const confirmed = await confirm({
+                                  title: "Remove Container",
+                                  description: `Force remove container "${c.names}" (${c.id.slice(0, 12)})? This action cannot be undone.`,
+                                  confirmLabel: "Remove",
+                                  cancelLabel: "Cancel",
+                                  variant: "danger",
+                                });
+                                if (confirmed) {
+                                  onAction(c.id, "remove");
+                                }
+                              }}
+                              title="Force Remove"
+                              className="rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </>
                       )}
                     </div>

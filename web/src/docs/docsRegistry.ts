@@ -53,7 +53,7 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
     category: "Deployments",
     title: "Dockerfile & Git Deploy",
     description:
-      "How Sindri clones, builds, and runs Git repositories via Docker containers on your VMs.",
+      "How SindriLab clones, builds, and runs Git repositories via Docker containers on your VMs.",
     icon: FileCode2,
     component: DeploymentGuideDoc,
   },
@@ -80,7 +80,7 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
     category: "Networking",
     title: "AdGuard Home & WireGuard DNS",
     description:
-      "Operate AdGuard Home and WireGuard (wg-easy) together as an encrypted, zero-exposure private DNS sinkhole inside Sindri.",
+      "Operate AdGuard Home and WireGuard (wg-easy) together as an encrypted, zero-exposure private DNS sinkhole inside SindriLab.",
     icon: ShieldCheck,
     component: AdGuardWireGuardDoc,
   },

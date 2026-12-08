@@ -18,6 +18,7 @@ public class AppsController(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
+    DockerCommandService docker,
     IMemoryCache cache) : ControllerBase
 {
     [HttpGet]
@@ -200,7 +201,7 @@ public class AppsController(
         var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
         if (template.RequireDomain && string.IsNullOrEmpty(domain))
         {
-            return BadRequest(new { error = $"A custom domain is required for {template.Name} (e.g. matrix.sindri.dev)." });
+            return BadRequest(new { error = $"A custom domain is required for {template.Name} (e.g. matrix.sindrilab.dev)." });
         }
 
         if (!WebAppValidators.IsValidDomain(domain))
@@ -1409,6 +1410,13 @@ public class AppsController(
         if (!WebAppValidators.IsValidName(app.Name))
         {
             return BadRequest(new { error = "Invalid application name." });
+        }
+
+        if (await docker.IsContainerProtectedAsync(app.Server, app.Name, ct))
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new { error = "Cannot uninstall or remove a protected core container (sindri.protected=true)." });
         }
 
         var prefix = DockerCommandService.DockerPrefix(app.Server);

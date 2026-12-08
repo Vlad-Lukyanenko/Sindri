@@ -1,0 +1,128 @@
+# Deploying SindriLab on Ubuntu VPS (Docker + Caddy HTTPS)
+
+This guide covers deploying **SindriLab** to `/opt/sindrilab` on an Ubuntu VPS (e.g. `77.216.223.7`) behind Caddy Auto-HTTPS (`panel.sindrilab.com`), with persistent SQLite storage and self-protection enabled.
+
+---
+
+## 1. Prerequisites
+
+- Ubuntu/Debian VPS with **Docker Engine** and **Docker Compose v2** installed.
+- DNS `A` record pointing `panel.sindrilab.com` to `77.216.223.7`.
+- Caddy running on the shared external Docker network `devopstools-net`.
+
+If `devopstools-net` does not exist yet on the VPS, create it once:
+
+```bash
+docker network create devopstools-net
+```
+
+---
+
+## 2. Clone the Repository to `/opt/sindrilab`
+
+SSH into the VPS and clone SindriLab:
+
+```bash
+sudo mkdir -p /opt/sindrilab
+sudo chown "$USER:$USER" /opt/sindrilab
+git clone <YOUR_REPO_URL> /opt/sindrilab
+cd /opt/sindrilab
+mkdir -p /opt/sindrilab/data
+```
+
+Optionally create `/opt/sindrilab/.env` to customize settings (defaults shown):
+
+```env
+SINDRI_DOMAIN=panel.sindrilab.com
+SINDRI_PUBLIC_URL=https://panel.sindrilab.com
+# Set to true only for initial account creation if starting with an empty DB
+SINDRI_ALLOW_REGISTRATION=false
+```
+
+---
+
+## 3. Migrate an Existing Local SQLite Database (Optional)
+
+If you already configured servers and users locally, copy your local SQLite database into `/opt/sindrilab/data/sindri.db` before starting the container.
+
+> **Important:** Because SindriLab encrypts stored SSH private keys and passphrases with ASP.NET Core Data Protection, also copy your local `api/data/keys/` directory into `/opt/sindrilab/data/keys/` so existing secrets remain decryptable.
+
+From your local machine:
+
+```bash
+# Stop the local API first so SQLite WAL files are flushed cleanly
+scp api/data/devopstools.db root@77.216.223.7:/opt/sindrilab/data/sindri.db
+scp -r api/data/keys root@77.216.223.7:/opt/sindrilab/data/keys
+```
+
+*(If your local file is already named `sindri.db`, copy `sindri.db` instead of `devopstools.db`.)*
+
+---
+
+## 4. Configure Caddy Auto-HTTPS
+
+### Option A: Standalone Caddy (`Caddyfile`)
+
+Ensure your Caddy container is attached to `devopstools-net` and add the following site block to your `Caddyfile`:
+
+```caddyfile
+panel.sindrilab.com {
+    reverse_proxy sindrilab-panel:8080 {
+        flush_interval -1
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+```
+
+- `flush_interval -1` disables response buffering so Server-Sent Events (SSE) and SignalR streams flush immediately.
+- Caddy v2 automatically proxies WebSocket upgrades (`Connection: Upgrade` / `Upgrade: websocket`) for live logs and interactive SSH terminals.
+
+Reload Caddy after updating the `Caddyfile`:
+
+```bash
+docker exec <caddy-container-name> caddy reload --config /etc/caddy/Caddyfile
+```
+
+### Option B: SindriLab Built-in `caddy-docker-proxy`
+
+If the VPS already runs SindriLab's `devopstools-caddy` (`lucaslorentz/caddy-docker-proxy`) on `devopstools-net`, no manual `Caddyfile` edit is needed—`docker-compose.yml` already includes the `caddy`, `caddy.reverse_proxy`, and `caddy.reverse_proxy.flush_interval` labels.
+
+---
+
+## 5. Build and Start SindriLab
+
+```bash
+cd /opt/sindrilab
+docker compose up -d --build
+```
+
+Verify the container is healthy:
+
+```bash
+docker ps --filter name=sindrilab-panel
+docker logs -f --tail 100 sindrilab-panel
+```
+
+Open `https://panel.sindrilab.com` in your browser.
+
+### Managing the Host VPS from Inside the Container
+
+`docker-compose.yml` maps `host.docker.internal` to the host gateway (`host-gateway`). When adding the host VPS itself inside SindriLab, you can connect over SSH using either `host.docker.internal` or the VPS public IP (`77.216.223.7`).
+
+### Self-Protection
+
+`sindrilab-panel` carries the label `sindri.protected=true`. In the **Containers** table, it displays a **Protected · Core** badge, and both the UI and backend API block **Stop** and **Remove** actions so you cannot accidentally take down the running panel from inside itself.
+
+---
+
+## 6. Updating SindriLab
+
+To pull the latest changes and rebuild with zero data loss (SQLite DB and Data Protection keys persist in `/opt/sindrilab/data`):
+
+```bash
+cd /opt/sindrilab
+git pull && docker compose up -d --build
+```

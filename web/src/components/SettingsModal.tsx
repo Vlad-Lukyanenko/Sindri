@@ -15,7 +15,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "appearance",
     label: "Appearance",
-    description: "Customize the color theme and visual style of Sindri.",
+    description: "Customize the color theme and visual style of SindriLab.",
     icon: Palette,
   },
 ] as const;

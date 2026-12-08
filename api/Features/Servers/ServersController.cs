@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
@@ -15,7 +17,7 @@ namespace DevOpsTools.Api.Features.Servers;
 [Authorize]
 [ApiController]
 [Route("api/servers")]
-public class ServersController(
+public partial class ServersController(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
@@ -398,6 +400,412 @@ public class ServersController(
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
     }
+
+    [HttpPost("{id:guid}/self-host")]
+    public async Task<ActionResult<SelfHostPanelResponse>> SelfHostPanel(
+        Guid id,
+        [FromBody] SelfHostPanelRequest request,
+        CancellationToken ct)
+    {
+        var server = await db.Servers.FindAsync([id], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        if (!server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Docker must be installed before deploying SindriLab." });
+        }
+
+        var rawDomain = (request.Domain ?? string.Empty).Trim();
+        if (rawDomain.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            rawDomain = rawDomain["https://".Length..];
+        }
+        else if (rawDomain.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            rawDomain = rawDomain["http://".Length..];
+        }
+        var domain = rawDomain.TrimEnd('/').ToLowerInvariant();
+
+        if (!ValidDomainRegex().IsMatch(domain))
+        {
+            return BadRequest(new { error = "Please enter a valid domain name (e.g. panel.sindrilab.com)." });
+        }
+
+        var repoUrl = (request.GitRepoUrl ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(repoUrl)
+            || (!repoUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                && !repoUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                && !repoUrl.StartsWith("git@", StringComparison.OrdinalIgnoreCase))
+            || !ValidGitUrlRegex().IsMatch(repoUrl))
+        {
+            return BadRequest(new { error = "Please enter a valid Git repository URL (https://, http://, or git@)." });
+        }
+
+        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
+        if (branch.StartsWith('-') || branch.Contains("..", StringComparison.Ordinal) || !ValidBranchRegex().IsMatch(branch))
+        {
+            return BadRequest(new { error = "Invalid Git branch name." });
+        }
+
+        var startedAt = DateTime.UtcNow;
+        var logs = new StringBuilder();
+        var isRoot = string.Equals(server.Username, "root", StringComparison.Ordinal);
+        var sudo = isRoot ? string.Empty : "sudo -n ";
+        var dockerPrefix = DockerCommandService.DockerPrefix(server);
+        var safeUser = EscapeSingleQuotes(server.Username);
+        var safeDomain = EscapeSingleQuotes(domain);
+        var safeRepoUrl = EscapeSingleQuotes(repoUrl);
+        var safeBranch = EscapeSingleQuotes(branch);
+        var publicUrl = $"https://{domain}";
+        var safePublicUrl = EscapeSingleQuotes(publicUrl);
+
+        var action = "deployed";
+        string? commitHash = null;
+
+        try
+        {
+            // Step 1: Ensure git, /opt/sindrilab, /opt/sindrilab/data, and clone or pull repo
+            logs.AppendLine($"==> [1/5] Preparing /opt/sindrilab and syncing '{branch}' from {repoUrl}...");
+
+            var extraSshPortRule = server.Port != 22
+                ? $"{sudo}ufw allow from 172.16.0.0/12 to any port {server.Port} comment 'SindriLab Docker SSH' >/dev/null 2>&1 || true"
+                : string.Empty;
+
+            var deployScript = $$"""
+                set -e
+                export LC_ALL=C
+
+                if ! command -v git >/dev/null 2>&1; then
+                  echo "Installing git..."
+                  {{sudo}}DEBIAN_FRONTEND=noninteractive apt-get update -qq
+                  {{sudo}}DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git
+                fi
+
+                {{sudo}}mkdir -p /opt/sindrilab
+                {{(isRoot ? "" : $"{sudo}chown -R '{safeUser}':'{safeUser}' /opt/sindrilab")}}
+
+                if [ -d /opt/sindrilab/.git ]; then
+                  echo "===SINDRI_ACTION===updated"
+                  git -C /opt/sindrilab remote set-url origin '{{safeRepoUrl}}'
+                  git -C /opt/sindrilab fetch origin '{{safeBranch}}'
+                  git -C /opt/sindrilab checkout '{{safeBranch}}' 2>/dev/null || git -C /opt/sindrilab checkout -B '{{safeBranch}}' "origin/{{safeBranch}}"
+                  git -C /opt/sindrilab pull origin '{{safeBranch}}'
+                else
+                  echo "===SINDRI_ACTION===deployed"
+                  if [ -z "$(ls -A /opt/sindrilab 2>/dev/null)" ]; then
+                    git clone -b '{{safeBranch}}' '{{safeRepoUrl}}' /opt/sindrilab
+                  else
+                    git init /opt/sindrilab
+                    git -C /opt/sindrilab remote add origin '{{safeRepoUrl}}'
+                    git -C /opt/sindrilab fetch origin '{{safeBranch}}'
+                    git -C /opt/sindrilab checkout -B '{{safeBranch}}' "origin/{{safeBranch}}"
+                  fi
+                fi
+
+                mkdir -p /opt/sindrilab/data
+                COMMIT_HASH=$(git -C /opt/sindrilab rev-parse --short HEAD 2>/dev/null || true)
+                echo "===SINDRI_COMMIT===${COMMIT_HASH}"
+
+                ENV_FILE="/opt/sindrilab/.env"
+                touch "$ENV_FILE"
+                if grep -q '^SINDRI_DOMAIN=' "$ENV_FILE"; then
+                  sed -i "s|^SINDRI_DOMAIN=.*|SINDRI_DOMAIN={{safeDomain}}|" "$ENV_FILE"
+                else
+                  printf 'SINDRI_DOMAIN=%s\n' '{{safeDomain}}' >> "$ENV_FILE"
+                fi
+                if grep -q '^SINDRI_PUBLIC_URL=' "$ENV_FILE"; then
+                  sed -i "s|^SINDRI_PUBLIC_URL=.*|SINDRI_PUBLIC_URL={{safePublicUrl}}|" "$ENV_FILE"
+                else
+                  printf 'SINDRI_PUBLIC_URL=%s\n' '{{safePublicUrl}}' >> "$ENV_FILE"
+                fi
+
+                echo "==> [2/5] Checking UFW firewall rules for Docker bridge SSH..."
+                if command -v ufw >/dev/null 2>&1 && {{sudo}}ufw status 2>/dev/null | grep -qi "Status: active"; then
+                  {{sudo}}ufw allow from 172.16.0.0/12 to any port 22 comment 'SindriLab Docker SSH'
+                  {{extraSshPortRule}}
+                else
+                  echo "UFW is not active; skipping firewall rule."
+                fi
+
+                echo "==> [3/5] Ensuring Docker reverse-proxy network ({{AppComposeGenerator.SharedNetworkName}})..."
+                {{AppComposeGenerator.BuildEnsureNetworkCommand(dockerPrefix)}}
+
+                echo "==> [4/5] Building and starting sindrilab-panel container..."
+                {{dockerPrefix}}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml up -d --build
+                """;
+
+            var deployResult = await ssh.RunCommandAsync(server, deployScript, ct);
+            AppendCommandOutput(logs, deployResult);
+
+            var parsedAction = ExtractPrefixedValue(deployResult.StdOut, "===SINDRI_ACTION===");
+            if (!string.IsNullOrWhiteSpace(parsedAction))
+            {
+                action = parsedAction;
+            }
+
+            var parsedCommit = ExtractPrefixedValue(deployResult.StdOut, "===SINDRI_COMMIT===");
+            if (!string.IsNullOrWhiteSpace(parsedCommit))
+            {
+                commitHash = parsedCommit;
+            }
+
+            if (deployResult.ExitCode != 0)
+            {
+                var err = !string.IsNullOrWhiteSpace(deployResult.StdErr)
+                    ? deployResult.StdErr.Trim()
+                    : $"Self-host deployment failed (exit {deployResult.ExitCode}).";
+
+                await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+            }
+
+            // Step 5: Configure Caddy reverse proxy & reload cleanly
+            logs.AppendLine($"==> [5/5] Configuring Caddy Auto-HTTPS for {publicUrl} -> sindrilab-panel:8080...");
+
+            var caddyCheck = await ssh.RunCommandAsync(
+                server,
+                $"{dockerPrefix}docker inspect -f '{{{{.State.Running}}}}' {AppComposeGenerator.CaddyContainerName} 2>/dev/null || echo false",
+                ct);
+            var hasManagedCaddy = string.Equals(caddyCheck.StdOut.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+
+            if (hasManagedCaddy)
+            {
+                await ssh.RunCommandAsync(
+                    server,
+                    $"{dockerPrefix}docker network connect {AppComposeGenerator.SharedNetworkName} {AppComposeGenerator.CaddyContainerName} 2>/dev/null || true",
+                    ct);
+                logs.AppendLine($"Managed Caddy proxy ({AppComposeGenerator.CaddyContainerName}) is active; container labels route {publicUrl} -> sindrilab-panel:8080 with flush_interval -1 (WebSocket/SSE enabled).");
+                server.CaddyEnabled = true;
+            }
+            else
+            {
+                var standaloneCaddyCheck = await ssh.RunCommandAsync(
+                    server,
+                    $"{dockerPrefix}docker ps --filter status=running --format '{{{{.Names}}}}|{{{{.Image}}}}' | grep -i 'caddy' | head -n 1 || true",
+                    ct);
+
+                var standaloneLine = standaloneCaddyCheck.StdOut.Trim();
+                if (!string.IsNullOrWhiteSpace(standaloneLine))
+                {
+                    var parts = standaloneLine.Split('|', 2);
+                    var caddyContainer = parts[0].Trim();
+                    var caddyImage = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+
+                    if (!ContainerIdValidator.IsValid(caddyContainer))
+                    {
+                        var err = $"Detected Caddy container name '{caddyContainer}' is invalid.";
+                        await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+                    }
+
+                    await ssh.RunCommandAsync(
+                        server,
+                        $"{dockerPrefix}docker network connect {AppComposeGenerator.SharedNetworkName} {caddyContainer} 2>/dev/null || true",
+                        ct);
+
+                    if (caddyImage.Contains("caddy-docker-proxy", StringComparison.OrdinalIgnoreCase))
+                    {
+                        logs.AppendLine($"Detected caddy-docker-proxy container '{caddyContainer}'; connected to {AppComposeGenerator.SharedNetworkName} for automatic label discovery.");
+                    }
+                    else
+                    {
+                        var caddyBlock = $$"""
+
+                            {{domain}} {
+                                reverse_proxy sindrilab-panel:8080 {
+                                    flush_interval -1
+                                    header_up Host {host}
+                                    header_up X-Real-IP {remote_host}
+                                    header_up X-Forwarded-For {remote_host}
+                                    header_up X-Forwarded-Proto {scheme}
+                                }
+                            }
+                            """;
+                        var caddyBlockB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(caddyBlock + "\n"));
+
+                        var updateCaddyCmd = $$$"""
+                            set -e
+                            CADDYFILE_SRC=$({{{dockerPrefix}}}docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' {{{caddyContainer}}} 2>/dev/null || true)
+                            if [ -n "$CADDYFILE_SRC" ] && [ -f "$CADDYFILE_SRC" ]; then
+                              if ! grep -qF '{{{safeDomain}}}' "$CADDYFILE_SRC"; then
+                                printf '%s' '{{{caddyBlockB64}}}' | base64 -d | {{{sudo}}}tee -a "$CADDYFILE_SRC" >/dev/null
+                              fi
+                            else
+                              if ! {{{dockerPrefix}}}docker exec {{{caddyContainer}}} grep -qF '{{{safeDomain}}}' /etc/caddy/Caddyfile 2>/dev/null; then
+                                printf '%s' '{{{caddyBlockB64}}}' | base64 -d | {{{dockerPrefix}}}docker exec -i {{{caddyContainer}}} sh -c 'cat >> /etc/caddy/Caddyfile'
+                              fi
+                            fi
+                            {{{dockerPrefix}}}docker exec {{{caddyContainer}}} caddy reload --config /etc/caddy/Caddyfile
+                            """;
+
+                        var caddyReload = await ssh.RunCommandAsync(server, updateCaddyCmd, ct);
+                        AppendCommandOutput(logs, caddyReload);
+                        if (caddyReload.ExitCode != 0)
+                        {
+                            var err = !string.IsNullOrWhiteSpace(caddyReload.StdErr)
+                                ? $"Caddy reload failed: {caddyReload.StdErr.Trim()}"
+                                : $"Caddy reload failed (exit {caddyReload.ExitCode}).";
+                            await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                            return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+                        }
+                    }
+
+                    server.CaddyEnabled = true;
+                }
+                else
+                {
+                    // No Caddy running yet — deploy SindriLab's managed Caddy Auto-HTTPS container
+                    var installPath = AppComposeGenerator.CaddyInstallPath;
+                    var composePath = $"{installPath}/docker-compose.yml";
+                    var mkdirCmd = isRoot
+                        ? $"mkdir -p '{installPath}'"
+                        : $"sudo -n mkdir -p '{installPath}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{installPath}'";
+
+                    var mkdirRes = await ssh.RunCommandAsync(server, mkdirCmd, ct);
+                    if (mkdirRes.ExitCode != 0)
+                    {
+                        var err = $"Failed to create {installPath}: {mkdirRes.StdErr.Trim()}";
+                        await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+                    }
+
+                    await ssh.WriteFileAsync(server, composePath, AppComposeGenerator.GenerateCaddyCompose(), ct);
+                    var caddyUp = await ssh.RunCommandAsync(
+                        server,
+                        $"{dockerPrefix}docker compose --progress plain -f '{composePath}' up -d",
+                        ct);
+                    AppendCommandOutput(logs, caddyUp);
+                    if (caddyUp.ExitCode != 0)
+                    {
+                        var err = !string.IsNullOrWhiteSpace(caddyUp.StdErr)
+                            ? $"Failed to start Caddy Auto-HTTPS: {caddyUp.StdErr.Trim()}"
+                            : $"Failed to start Caddy Auto-HTTPS (exit {caddyUp.ExitCode}).";
+                        await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+                    }
+
+                    server.CaddyEnabled = true;
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            var summaryMessage = action == "updated"
+                ? $"SindriLab Panel updated and restarted at {publicUrl}."
+                : $"SindriLab Panel deployed and running at {publicUrl}.";
+
+            logs.AppendLine($"==> Done: {summaryMessage}");
+
+            await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Success", logs.ToString(), startedAt, ct);
+
+            return Ok(new SelfHostPanelResponse(
+                true,
+                action,
+                domain,
+                publicUrl,
+                branch,
+                commitHash,
+                summaryMessage,
+                logs.ToString(),
+                server.CaddyEnabled));
+        }
+        catch (Exception ex)
+        {
+            logs.AppendLine($"ERROR: {ex.Message}");
+            await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, CancellationToken.None);
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message, logs = logs.ToString() });
+        }
+    }
+
+    private async Task RecordSelfHostActivityAsync(
+        Server server,
+        string action,
+        string domain,
+        string branch,
+        string? commitHash,
+        string status,
+        string logs,
+        DateTime startedAt,
+        CancellationToken ct)
+    {
+        try
+        {
+            var verb = string.Equals(action, "updated", StringComparison.OrdinalIgnoreCase)
+                ? "Updated"
+                : "Deployed";
+
+            db.DeploymentRecords.Add(new DeploymentRecord
+            {
+                Id = Guid.NewGuid(),
+                WebAppId = null,
+                ServerId = server.Id,
+                AppName = "SindriLab Panel",
+                SourceType = "Git",
+                Status = status,
+                Branch = branch,
+                CommitHash = commitHash,
+                CommitMessage = $"{verb} SindriLab Panel at https://{domain}",
+                Logs = logs,
+                StartedAt = startedAt,
+                FinishedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync(ct);
+            cache.Remove(OverviewController.CacheKey);
+        }
+        catch
+        {
+            // Activity logging should not mask the deployment result
+        }
+    }
+
+    private static void AppendCommandOutput(StringBuilder sb, SshCommandResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.StdOut))
+        {
+            foreach (var line in result.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!line.StartsWith("===SINDRI_", StringComparison.Ordinal))
+                {
+                    sb.AppendLine(line);
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.StdErr))
+        {
+            sb.AppendLine(result.StdErr.Trim());
+        }
+    }
+
+    private static string? ExtractPrefixedValue(string output, string prefix)
+    {
+        using var reader = new StringReader(output);
+        string? line;
+        while ((line = reader.ReadLine()) is not null)
+        {
+            if (line.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return line[prefix.Length..].Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static string EscapeSingleQuotes(string value) =>
+        value.Replace("'", "'\\''");
+
+    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$", RegexOptions.Compiled)]
+    private static partial Regex ValidDomainRegex();
+
+    [GeneratedRegex(@"^[a-zA-Z0-9._:/@+-]+$", RegexOptions.Compiled)]
+    private static partial Regex ValidGitUrlRegex();
+
+    [GeneratedRegex(@"^[a-zA-Z0-9._/-]+$", RegexOptions.Compiled)]
+    private static partial Regex ValidBranchRegex();
 
     private static long ParseMarkerLong(string output, string marker)
     {

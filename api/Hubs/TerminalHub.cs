@@ -17,7 +17,8 @@ namespace DevOpsTools.Api.Hubs;
 public class TerminalHub(
     AppDbContext db,
     SecretProtector secretProtector,
-    SshClientService ssh) : Hub
+    SshClientService ssh,
+    DockerCommandService docker) : Hub
 {
     public async IAsyncEnumerable<TerminalChunk> StreamDockerInstall(
         Guid serverId,
@@ -167,6 +168,18 @@ public class TerminalHub(
             yield break;
         }
 
+        if (await docker.HasProtectedContainersAsync(server, cancellationToken))
+        {
+            yield return new TerminalChunk(
+                "stderr",
+                "Cannot uninstall Docker on a server running a protected core container (sindri.protected=true / sindrilab-panel).",
+                DateTimeOffset.UtcNow,
+                IsCompleted: true,
+                ExitCode: -1,
+                DockerInstalled: server.DockerInstalled);
+            yield break;
+        }
+
         yield return new TerminalChunk(
             "system",
             $"Connecting to {server.Name} ({server.Username}@{server.Host}:{server.Port}) to uninstall Docker{(wipeData ? " and wipe /opt/devopstools" : "")}...",
@@ -251,7 +264,7 @@ public class TerminalHub(
 
             yield return new TerminalChunk(
                 "system",
-                "Docker uninstalled successfully. Server applications, deployments, and managed services were cleared from Sindri.",
+                "Docker uninstalled successfully. Server applications, deployments, and managed services were cleared from SindriLab.",
                 DateTimeOffset.UtcNow,
                 IsCompleted: true,
                 ExitCode: 0,

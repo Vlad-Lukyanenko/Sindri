@@ -54,6 +54,10 @@ public class ContainersController(
             await docker.ExecuteActionAsync(server, containerId, actionName, ct);
             return Ok(new { success = true });
         }
+        catch (ProtectedContainerException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (ArgumentException ex)
         {
             return BadRequest(new { error = ex.Message });

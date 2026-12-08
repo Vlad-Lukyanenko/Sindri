@@ -79,6 +79,24 @@ export interface DockerPruneResult {
   details: string;
 }
 
+export interface SelfHostPanelRequest {
+  domain: string;
+  gitRepoUrl: string;
+  branch?: string;
+}
+
+export interface SelfHostPanelResponse {
+  success: boolean;
+  action: "deployed" | "updated" | string;
+  domain: string;
+  url: string;
+  branch: string;
+  commitHash: string | null;
+  message: string;
+  logs: string;
+  caddyEnabled: boolean;
+}
+
 export type HardeningCheckStatus = "ok" | "warning";
 
 export interface SwapAuditItem {
@@ -138,6 +156,7 @@ export interface ContainerItem {
   status: string;
   ports: string;
   createdAt: string;
+  isProtected?: boolean;
 }
 
 export type ContainerAction = "start" | "stop" | "restart" | "remove";

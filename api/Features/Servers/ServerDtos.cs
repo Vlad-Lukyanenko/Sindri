@@ -75,3 +75,19 @@ public record ServerMetricsDto(
 public record DockerPruneResultDto(
     long ReclaimedBytes,
     string Details);
+
+public record SelfHostPanelRequest(
+    [Required, MaxLength(255)] string Domain,
+    [Required, MaxLength(500)] string GitRepoUrl,
+    [MaxLength(120)] string? Branch = "main");
+
+public record SelfHostPanelResponse(
+    bool Success,
+    string Action,
+    string Domain,
+    string Url,
+    string Branch,
+    string? CommitHash,
+    string Message,
+    string Logs,
+    bool CaddyEnabled);

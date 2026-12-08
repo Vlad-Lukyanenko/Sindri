@@ -223,7 +223,7 @@ export function InstallAppModal({
 
     const trimmedDomain = domain.trim().toLowerCase();
     if (selectedTemplate.requireDomain && !trimmedDomain) {
-      setError(`A custom domain is required for ${selectedTemplate.name} (e.g. matrix.sindri.dev).`);
+      setError(`A custom domain is required for ${selectedTemplate.name} (e.g. matrix.sindrilab.dev).`);
       return;
     }
 
@@ -707,11 +707,11 @@ export function InstallAppModal({
                     onChange={(e) => setDomain(e.target.value)}
                     placeholder={
                       selectedTemplate.id === "matrix"
-                        ? "matrix.sindri.dev (required for Element X & HTTPS discovery)"
+                        ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
                         : selectedTemplate.id === "nextcloud"
-                        ? "cloud.sindri.dev (recommended for HTTPS sync clients)"
+                        ? "cloud.sindrilab.dev (recommended for HTTPS sync clients)"
                         : selectedTemplate.id === "mattermost"
-                        ? "chat.sindri.dev (recommended for HTTPS & mobile apps)"
+                        ? "chat.sindrilab.dev (recommended for HTTPS & mobile apps)"
                         : selectedTemplate.exposeHostWebPort
                         ? "vpn.example.com (leave empty to expose a host port)"
                         : "adguard.example.com (leave empty to keep UI private inside WireGuard VPN)"

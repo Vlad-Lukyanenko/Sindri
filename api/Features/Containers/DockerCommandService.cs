@@ -6,10 +6,50 @@ namespace DevOpsTools.Api.Features.Containers;
 
 public class DockerCommandService(SshClientService ssh)
 {
+    public const string ProtectedLabelKey = "sindri.protected";
+    public const string ProtectedContainerName = "sindrilab-panel";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
+
+    public static bool IsProtectedContainer(string? names, string? labels)
+    {
+        if (!string.IsNullOrWhiteSpace(names))
+        {
+            foreach (var rawName in names.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var normalized = rawName.Trim().TrimStart('/');
+                if (string.Equals(normalized, ProtectedContainerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(labels))
+        {
+            foreach (var entry in labels.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var sepIndex = entry.IndexOf('=');
+                if (sepIndex <= 0)
+                {
+                    continue;
+                }
+
+                var key = entry[..sepIndex].Trim();
+                var value = entry[(sepIndex + 1)..].Trim();
+                if (string.Equals(key, ProtectedLabelKey, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     public static string DockerPrefix(Server server) =>
         string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
@@ -35,7 +75,7 @@ public class DockerCommandService(SshClientService ssh)
             "echo '==> [4/5] Removing Docker system directories...'",
             $"{sudo}rm -rf /var/lib/docker /var/lib/containerd /etc/docker",
             wipeData
-                ? "echo '==> [5/5] Wiping Sindri data directory (/opt/devopstools)...'"
+                ? "echo '==> [5/5] Wiping SindriLab data directory (/opt/devopstools)...'"
                 : "echo '==> [5/5] Keeping /opt/devopstools (wipeData=false).'",
         };
 
@@ -95,10 +135,52 @@ public class DockerCommandService(SshClientService ssh)
                 parsed.State ?? string.Empty,
                 parsed.Status ?? string.Empty,
                 parsed.Ports ?? string.Empty,
-                parsed.CreatedAt ?? string.Empty));
+                parsed.CreatedAt ?? string.Empty,
+                IsProtectedContainer(parsed.Names, parsed.Labels)));
         }
 
         return containers;
+    }
+
+    public async Task<bool> IsContainerProtectedAsync(Server server, string containerId, CancellationToken ct)
+    {
+        if (!ContainerIdValidator.IsValid(containerId))
+        {
+            return false;
+        }
+
+        if (string.Equals(containerId.TrimStart('/'), ProtectedContainerName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var inspectCmd =
+            $"{DockerPrefix(server)}docker inspect --format '{{{{.Name}}}}|{{{{index .Config.Labels \"{ProtectedLabelKey}\"}}}}' {containerId}";
+        var inspectResult = await ssh.RunCommandAsync(server, inspectCmd, ct);
+        if (inspectResult.ExitCode != 0)
+        {
+            return false;
+        }
+
+        var parts = inspectResult.StdOut.Trim().Split('|', 2);
+        var name = parts.Length > 0 ? parts[0].Trim().TrimStart('/') : string.Empty;
+        var protectedLabel = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+
+        return string.Equals(name, ProtectedContainerName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(protectedLabel, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<bool> HasProtectedContainersAsync(Server server, CancellationToken ct)
+    {
+        try
+        {
+            var containers = await ListContainersAsync(server, ct);
+            return containers.Any(c => c.IsProtected);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public async Task ExecuteActionAsync(Server server, string containerId, string action, CancellationToken ct)
@@ -108,7 +190,8 @@ public class DockerCommandService(SshClientService ssh)
             throw new ArgumentException("Invalid container ID.", nameof(containerId));
         }
 
-        var subCommand = action.ToLowerInvariant() switch
+        var normalizedAction = action.ToLowerInvariant();
+        var subCommand = normalizedAction switch
         {
             "start" => "start",
             "stop" => "stop",
@@ -116,6 +199,13 @@ public class DockerCommandService(SshClientService ssh)
             "remove" => "rm -f",
             _ => throw new ArgumentException($"Unsupported action '{action}'. Allowed: start, stop, restart, remove.", nameof(action))
         };
+
+        if (normalizedAction is "stop" or "remove"
+            && await IsContainerProtectedAsync(server, containerId, ct))
+        {
+            throw new ProtectedContainerException(
+                "Cannot stop or remove a protected core container (sindri.protected=true).");
+        }
 
         var cmd = $"{DockerPrefix(server)}docker {subCommand} {containerId}";
         var result = await ssh.RunCommandAsync(server, cmd, ct);

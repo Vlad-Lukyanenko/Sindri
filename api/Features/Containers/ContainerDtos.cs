@@ -10,7 +10,8 @@ public record ContainerDto(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("ports")] string Ports,
-    [property: JsonPropertyName("createdAt")] string CreatedAt);
+    [property: JsonPropertyName("createdAt")] string CreatedAt,
+    [property: JsonPropertyName("isProtected")] bool IsProtected = false);
 
 internal sealed record DockerPsLine(
     [property: JsonPropertyName("ID")] string? ID,
@@ -19,7 +20,10 @@ internal sealed record DockerPsLine(
     [property: JsonPropertyName("State")] string? State,
     [property: JsonPropertyName("Status")] string? Status,
     [property: JsonPropertyName("Ports")] string? Ports,
-    [property: JsonPropertyName("CreatedAt")] string? CreatedAt);
+    [property: JsonPropertyName("CreatedAt")] string? CreatedAt,
+    [property: JsonPropertyName("Labels")] string? Labels);
+
+public sealed class ProtectedContainerException(string message) : Exception(message);
 
 public static partial class ContainerIdValidator
 {

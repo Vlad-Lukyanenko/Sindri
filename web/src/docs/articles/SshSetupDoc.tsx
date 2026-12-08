@@ -8,7 +8,7 @@ const REQUIRED_PORTS = [
     required: "Required",
     badgeClass: "bg-accent/15 text-accent-text ring-accent/30",
     details:
-      "All Sindri operations (Docker, metrics, deployments, live logs, and terminal) run agentlessly over SSH. Custom SSH ports are supported.",
+      "All SindriLab operations (Docker, metrics, deployments, live logs, and terminal) run agentlessly over SSH. Custom SSH ports are supported.",
   },
   {
     port: "80 / TCP",
@@ -40,7 +40,7 @@ export function SshSetupDoc() {
           </h3>
         </div>
         <p className="text-sm leading-relaxed text-secondary">
-          Sindri connects to your Ubuntu/Debian servers using SSH key authentication and encrypts private keys at rest. Generate a dedicated{" "}
+          SindriLab connects to your Ubuntu/Debian servers using SSH key authentication and encrypts private keys at rest. Generate a dedicated{" "}
           <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-primary">
             ed25519
           </code>{" "}
@@ -100,7 +100,7 @@ chmod 600 ~/.ssh/authorized_keys`}
 
         <div className="rounded-xl border border-subtle bg-card p-5 space-y-3">
           <p className="text-xs leading-relaxed text-secondary">
-            You can connect as <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">root</code> or a non-root user (such as <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">ubuntu</code> or <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">debian</code>). Because Sindri executes non-interactive SSH scripts to install Docker, configure Server Hardening (UFW, Fail2Ban, Swap), and manage <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">/opt/devopstools</code>, a non-root user must have <span className="font-medium text-primary">passwordless sudo</span>:
+            You can connect as <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">root</code> or a non-root user (such as <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">ubuntu</code> or <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">debian</code>). Because SindriLab executes non-interactive SSH scripts to install Docker, configure Server Hardening (UFW, Fail2Ban, Swap), and manage <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">/opt/devopstools</code>, a non-root user must have <span className="font-medium text-primary">passwordless sudo</span>:
           </p>
 
           <CodeBlock
@@ -121,11 +121,11 @@ sudo chmod 440 /etc/sudoers.d/sindri`}
         <div className="flex items-center gap-2">
           <Network className="h-4 w-4 text-amber-400" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            4. Ports Used by Sindri
+            4. Ports Used by SindriLab
           </h3>
         </div>
         <p className="text-sm leading-relaxed text-secondary">
-          Ensure your cloud firewall (Security Group) allows these inbound ports. Sindri <span className="font-medium text-primary">never</span> exposes Docker TCP port <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-primary">2375</code>.
+          Ensure your cloud firewall (Security Group) allows these inbound ports. SindriLab <span className="font-medium text-primary">never</span> exposes Docker TCP port <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-primary">2375</code>.
         </p>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

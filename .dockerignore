@@ -1,0 +1,24 @@
+.git
+.gitignore
+.env
+*.md
+Dockerfile
+docker-compose.yml
+
+# Local persistence & databases
+data/
+api/data/
+*.db
+*.db-shm
+*.db-wal
+
+# .NET build artifacts
+api/bin/
+api/obj/
+api/appsettings.Development.json
+
+# Node / Vite artifacts
+web/node_modules/
+web/dist/
+web/.vite/
+web/tsconfig.tsbuildinfo

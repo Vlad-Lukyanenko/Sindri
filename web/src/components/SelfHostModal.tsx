@@ -1,0 +1,329 @@
+import { useState } from "react";
+import {
+  X,
+  Rocket,
+  Globe,
+  GitBranch,
+  GitFork,
+  Loader2,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+} from "lucide-react";
+import { ApiError, serversApi } from "../api";
+import type { SelfHostPanelResponse, Server } from "../types";
+
+const DEFAULT_GIT_REPO_URL = "https://github.com/Vlad-Lukyanenko/Sindri.git";
+const DEFAULT_BRANCH = "main";
+
+interface SelfHostModalProps {
+  server: Server;
+  onClose: () => void;
+  onDeployed: (result: SelfHostPanelResponse) => void;
+}
+
+export function SelfHostModal({
+  server,
+  onClose,
+  onDeployed,
+}: SelfHostModalProps) {
+  const [domain, setDomain] = useState("");
+  const [gitRepoUrl, setGitRepoUrl] = useState(DEFAULT_GIT_REPO_URL);
+  const [branch, setBranch] = useState(DEFAULT_BRANCH);
+  const [deploying, setDeploying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorLogs, setErrorLogs] = useState<string | null>(null);
+  const [result, setResult] = useState<SelfHostPanelResponse | null>(null);
+  const [showLogs, setShowLogs] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedDomain = domain
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/+$/, "");
+
+    if (!cleanedDomain) {
+      setError("Panel domain is required (e.g. panel.sindrilab.com).");
+      return;
+    }
+
+    if (!gitRepoUrl.trim()) {
+      setError("Git repository URL is required.");
+      return;
+    }
+
+    setError(null);
+    setErrorLogs(null);
+    setResult(null);
+    setDeploying(true);
+
+    try {
+      const response = await serversApi.selfHost(server.id, {
+        domain: cleanedDomain,
+        gitRepoUrl: gitRepoUrl.trim(),
+        branch: branch.trim() || DEFAULT_BRANCH,
+      });
+      setResult(response);
+      onDeployed(response);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+        if (err.logs) {
+          setErrorLogs(err.logs);
+          setShowLogs(true);
+        }
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to deploy SindriLab panel."
+        );
+      }
+    } finally {
+      setDeploying(false);
+    }
+  };
+
+  const activeLogs = result?.logs ?? errorLogs;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !deploying) {
+          onClose();
+        }
+      }}
+    >
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-subtle bg-card shadow-2xl">
+        <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
+              <Rocket className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-primary">
+                Deploy / Update SindriLab Panel
+              </h2>
+              <p className="text-xs text-secondary">
+                {server.name} ({server.host})
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={deploying}
+            className="rounded-lg p-1 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-40 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+        >
+          <div className="rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs leading-relaxed text-secondary">
+            Clones or updates SindriLab in{" "}
+            <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
+              /opt/sindrilab
+            </code>
+            , allows Docker bridge SSH in UFW if active, builds{" "}
+            <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
+              sindrilab-panel
+            </code>{" "}
+            with persistent SQLite storage, and configures Caddy Auto-HTTPS.
+          </div>
+
+          <div>
+            <label
+              htmlFor="self-host-domain"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
+            >
+              <Globe className="h-3.5 w-3.5 text-accent-text" />
+              Panel Domain <span className="text-rose-400">*</span>
+            </label>
+            <input
+              id="self-host-domain"
+              type="text"
+              required
+              disabled={deploying}
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="panel.sindrilab.com"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
+            />
+            <p className="mt-1 text-[11px] text-muted">
+              Point an A record for this domain to{" "}
+              <span className="font-mono text-secondary">{server.host}</span>{" "}
+              for automatic HTTPS certificate issuance.
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="self-host-repo"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
+            >
+              <GitFork className="h-3.5 w-3.5 text-accent-text" />
+              Git Repository URL <span className="text-rose-400">*</span>
+            </label>
+            <input
+              id="self-host-repo"
+              type="text"
+              required
+              disabled={deploying}
+              value={gitRepoUrl}
+              onChange={(e) => setGitRepoUrl(e.target.value)}
+              placeholder={DEFAULT_GIT_REPO_URL}
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="self-host-branch"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
+            >
+              <GitBranch className="h-3.5 w-3.5 text-accent-text" />
+              Branch
+            </label>
+            <input
+              id="self-host-branch"
+              type="text"
+              disabled={deploying}
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              placeholder="main"
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
+            />
+          </div>
+
+          {deploying && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-3 text-xs text-accent-text">
+              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+              <div>
+                <div className="font-medium text-primary">
+                  Deploying SindriLab Panel on {server.name}...
+                </div>
+                <p className="mt-0.5 text-[11px] text-secondary">
+                  Building the multi-stage Docker image (.NET 10 + React) and
+                  configuring Caddy HTTPS. This may take a few minutes on the
+                  first build.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-3 text-xs text-rose-300">
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <div className="min-w-0 flex-1 break-words">
+                <div className="font-medium text-rose-200">
+                  Deployment failed
+                </div>
+                <p className="mt-0.5 font-mono text-[11px]">{error}</p>
+              </div>
+            </div>
+          )}
+
+          {result && (
+            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-emerald-300">
+                    {result.action === "updated"
+                      ? "SindriLab Panel Updated"
+                      : "SindriLab Panel Deployed"}
+                  </div>
+                  <p className="mt-0.5 text-secondary">
+                    {result.message}
+                    {result.commitHash && (
+                      <span className="ml-1.5 font-mono text-[11px] text-muted">
+                        ({result.branch}@{result.commitHash})
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/20 pt-2.5">
+                <a
+                  href={result.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500"
+                >
+                  Open {result.url}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Core · Protected
+                </span>
+              </div>
+            </div>
+          )}
+
+          {activeLogs && (
+            <div className="rounded-xl border border-subtle bg-elevated/40">
+              <button
+                type="button"
+                onClick={() => setShowLogs((prev) => !prev)}
+                className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-secondary transition hover:text-primary cursor-pointer"
+              >
+                <span>Deployment Output Log</span>
+                {showLogs ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {showLogs && (
+                <pre className="max-h-56 overflow-auto border-t border-code-border bg-code p-3 font-mono text-[11px] leading-relaxed text-code-text">
+                  {activeLogs}
+                </pre>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={deploying}
+              className="rounded-lg border border-strong bg-elevated px-4 py-2 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+            >
+              {result ? "Close" : "Cancel"}
+            </button>
+            <button
+              type="submit"
+              disabled={deploying}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+            >
+              {deploying ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Deploying...
+                </>
+              ) : (
+                <>
+                  <Rocket className="h-3.5 w-3.5" />
+                  {result ? "Redeploy / Update" : "Deploy / Update Panel"}
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

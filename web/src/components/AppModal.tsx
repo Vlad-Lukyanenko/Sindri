@@ -571,7 +571,7 @@ export function AppModal({
                       isPrivateVpnApp
                         ? "adguard.example.com (leave empty for VPN-only access)"
                         : isMatrixApp
-                        ? "matrix.sindri.dev (required for Element X & HTTPS discovery)"
+                        ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
                         : "app.example.com (leave empty to expose a host port)"
                     }
                     className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"

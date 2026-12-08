@@ -216,7 +216,7 @@ export function Sidebar({
             viewBox="0 0 32 32"
             fill="none"
             className="h-8 w-8 shrink-0"
-            aria-label="Sindri logo"
+            aria-label="SindriLab logo"
           >
             <rect width="32" height="32" rx="8" fill="#0F172A" />
             <rect
@@ -248,8 +248,11 @@ export function Sidebar({
             </defs>
           </svg>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight text-primary">
-              Sindri
+            <h1 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-primary">
+              <span>Sindri</span>
+              <span className="rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wider text-accent-text">
+                Lab
+              </span>
             </h1>
             <p className="text-[11px] text-secondary">Infrastructure Forge</p>
           </div>

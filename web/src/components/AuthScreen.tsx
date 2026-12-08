@@ -44,7 +44,7 @@ function resolveView(
   return "login";
 }
 
-function SindriLogo() {
+function SindriLabLogo() {
   return (
     <div className="mb-6 flex flex-col items-center text-center">
       <svg
@@ -52,7 +52,7 @@ function SindriLogo() {
         viewBox="0 0 32 32"
         fill="none"
         className="mb-3 h-12 w-12"
-        aria-label="Sindri logo"
+        aria-label="SindriLab logo"
       >
         <rect width="32" height="32" rx="8" fill="#0F172A" />
         <rect
@@ -83,10 +83,13 @@ function SindriLogo() {
           </linearGradient>
         </defs>
       </svg>
-      <h1 className="text-xl font-semibold tracking-tight text-primary">
-        Sindri
+      <h1 className="flex items-center justify-center gap-2 text-xl font-semibold tracking-tight text-primary">
+        <span>Sindri</span>
+        <span className="rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-xs font-semibold uppercase leading-none tracking-wider text-accent-text">
+          Lab
+        </span>
       </h1>
-      <p className="text-xs text-secondary">Infrastructure Forge</p>
+      <p className="mt-1 text-xs text-secondary">Infrastructure Forge</p>
     </div>
   );
 }
@@ -123,7 +126,7 @@ export function AuthScreen({
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.12),transparent_55%)]" />
 
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-card/90 p-7 shadow-2xl backdrop-blur-sm">
-        <SindriLogo />
+        <SindriLabLogo />
 
         {view === "login" && (
           <LoginView
@@ -439,7 +442,7 @@ function RegisterView({
         Create an account
       </h2>
       <p className="mb-5 text-center text-xs text-secondary">
-        Register a new Sindri account
+        Register a new SindriLab account
       </p>
 
       {error && (
@@ -774,7 +777,7 @@ function ResetPasswordView({
         Choose a new password
       </h2>
       <p className="mb-5 text-center text-xs text-secondary">
-        Enter a new password for your Sindri account
+        Enter a new password for your SindriLab account
       </p>
 
       {error && (

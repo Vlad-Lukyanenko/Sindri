@@ -22,7 +22,7 @@ export const THEMES: readonly ThemeDefinition[] = [
   {
     id: "midnight",
     name: "Midnight Blue",
-    description: "Deep navy-slate palette — the classic Sindri look.",
+    description: "Deep navy-slate palette — the classic SindriLab look.",
     isDark: true,
     preview: {
       bg: "#020617",

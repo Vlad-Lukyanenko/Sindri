@@ -8,19 +8,48 @@ using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var configuredDbPath = builder.Configuration["SINDRI_DB_PATH"]
+    ?? builder.Configuration["Storage:DatabasePath"];
+
 var dataDir = Path.Combine(
     builder.Environment.ContentRootPath,
     builder.Configuration["Storage:DataDirectory"] ?? "data");
+
+string dbPath;
+if (!string.IsNullOrWhiteSpace(configuredDbPath))
+{
+    dbPath = Path.IsPathRooted(configuredDbPath)
+        ? configuredDbPath
+        : Path.Combine(builder.Environment.ContentRootPath, configuredDbPath);
+    var dbDir = Path.GetDirectoryName(dbPath);
+    if (!string.IsNullOrWhiteSpace(dbDir))
+    {
+        dataDir = dbDir;
+    }
+}
+else
+{
+    dbPath = Path.Combine(dataDir, "devopstools.db");
+}
+
 var keysDir = Path.Combine(dataDir, "keys");
 Directory.CreateDirectory(dataDir);
 Directory.CreateDirectory(keysDir);
 
-var dbPath = Path.Combine(dataDir, "devopstools.db");
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+        | ForwardedHeaders.XForwardedProto
+        | ForwardedHeaders.XForwardedHost;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite($"Data Source={dbPath}"));
@@ -132,11 +161,16 @@ using (var scope = app.Services.CreateScope())
     await db.Database.MigrateAsync();
 }
 
+app.UseForwardedHeaders();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapControllers();
 app.MapHub<TerminalHub>("/hubs/terminal");
 app.MapHub<SshShellHub>("/hubs/shell");
+app.MapFallbackToFile("index.html");
 
 app.Run();

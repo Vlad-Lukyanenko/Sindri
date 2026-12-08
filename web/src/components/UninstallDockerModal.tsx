@@ -60,7 +60,7 @@ export function UninstallDockerModal({
               and Docker Engine itself will be stopped and permanently removed from{" "}
               <span className="font-mono font-medium text-rose-100">{server.host}</span>.
               All applications, deployment history, and managed services registered
-              for this server in Sindri will also be cleared.
+              for this server in SindriLab will also be cleared.
             </p>
           </div>
 

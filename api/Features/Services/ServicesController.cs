@@ -15,6 +15,7 @@ public class ServicesController(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
+    DockerCommandService docker,
     IEnumerable<IServiceLinkProvider> linkProviders) : ControllerBase
 {
     private readonly Dictionary<string, IServiceLinkProvider> _linkProviders =
@@ -263,6 +264,13 @@ public class ServicesController(
         if (!InstanceNameValidator.IsValid(service.InstanceName))
         {
             return BadRequest(new { error = "Invalid service instance name." });
+        }
+
+        if (await docker.IsContainerProtectedAsync(service.Server, service.InstanceName, ct))
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new { error = "Cannot remove a protected core container (sindri.protected=true)." });
         }
 
         var prefix = DockerCommandService.DockerPrefix(service.Server);

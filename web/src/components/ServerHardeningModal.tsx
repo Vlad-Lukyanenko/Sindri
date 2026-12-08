@@ -318,7 +318,7 @@ export function ServerHardeningModal({
                 {confirmingAction === "ssh" && (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
                     <span>
-                      Disable SSH password login? Sindri verified your SSH key and{" "}
+                      Disable SSH password login? SindriLab verified your SSH key and{" "}
                       <code className="font-mono text-amber-100">~/.ssh/authorized_keys</code>, and will validate{" "}
                       <code className="font-mono text-amber-100">sshd -t</code> before reloading.
                     </span>
@@ -502,7 +502,7 @@ export function ServerHardeningModal({
                   </div>
                   <p className="mt-0.5 text-xs text-secondary">
                     Uninstall Docker Engine, stop and delete all containers, images,
-                    volumes, and reset this VM in Sindri.
+                    volumes, and reset this VM in SindriLab.
                   </p>
                 </div>
               </div>

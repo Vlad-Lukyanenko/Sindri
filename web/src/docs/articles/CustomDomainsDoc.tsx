@@ -55,7 +55,7 @@ export function CustomDomainsDoc() {
             A
           </code>{" "}
           record pointing your domain or subdomain to the public IPv4 address of
-          your Sindri VM:
+          your SindriLab VM:
         </p>
 
         <div className="overflow-x-auto rounded-xl border border-subtle bg-card">
@@ -114,7 +114,7 @@ export function CustomDomainsDoc() {
                 <span className="font-medium text-primary">
                   Enable Auto-HTTPS
                 </span>{" "}
-                in the server header once per VM. Sindri deploys a lightweight{" "}
+                in the server header once per VM. SindriLab deploys a lightweight{" "}
                 <span className="font-medium text-primary">Caddy</span> reverse
                 proxy container listening on ports{" "}
                 <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">
@@ -129,7 +129,7 @@ export function CustomDomainsDoc() {
               <p>
                 Whenever you deploy or update an app with a{" "}
                 <span className="font-medium text-primary">Custom Domain</span>,
-                Sindri attaches Caddy routing labels and Caddy automatically
+                SindriLab attaches Caddy routing labels and Caddy automatically
                 completes the ACME challenge with Let&apos;s Encrypt, provisions
                 your TLS certificate, redirects HTTP to HTTPS, and renews the
                 certificate before it expires.

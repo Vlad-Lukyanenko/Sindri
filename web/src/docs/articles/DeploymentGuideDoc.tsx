@@ -195,7 +195,7 @@ const MANDATORY_RULES = [
     iconBg: "bg-violet-500/15 text-violet-400 ring-violet-500/30",
     description: (
       <>
-        Sindri always runs{" "}
+        SindriLab always runs{" "}
         <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-primary">
           docker build
         </code>{" "}
@@ -354,7 +354,7 @@ export function DeploymentGuideDoc() {
                 </h4>
                 <p className="mt-1 text-xs leading-relaxed text-secondary">
                   Never hardcode secrets or database URLs in your repository or
-                  Docker image. Sindri manages runtime configuration and
+                  Docker image. SindriLab manages runtime configuration and
                   internal container networking for you.
                 </p>
               </div>

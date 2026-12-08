@@ -14,7 +14,7 @@ public sealed class SmtpOptions
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public string FromEmail { get; set; } = string.Empty;
-    public string FromName { get; set; } = "Sindri";
+    public string FromName { get; set; } = "SindriLab";
 }
 
 public interface IEmailSender
@@ -52,7 +52,7 @@ public sealed class SmtpEmailSender(
 
         using var message = new MailMessage
         {
-            From = new MailAddress(_options.FromEmail, string.IsNullOrWhiteSpace(_options.FromName) ? "Sindri" : _options.FromName),
+            From = new MailAddress(_options.FromEmail, string.IsNullOrWhiteSpace(_options.FromName) ? "SindriLab" : _options.FromName),
             Subject = subject,
             Body = htmlBody,
             IsBodyHtml = true

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   Loader2,
+  Rocket,
 } from "lucide-react";
 import type { Server, TestConnectionResponse } from "../types";
 
@@ -25,6 +26,7 @@ interface ServerHeaderProps {
   onOpenHardening: () => void;
   onInstallDocker: () => void;
   onEnableCaddy: () => void;
+  onOpenSelfHost: () => void;
   onRefresh: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -41,6 +43,7 @@ export function ServerHeader({
   onOpenHardening,
   onInstallDocker,
   onEnableCaddy,
+  onOpenSelfHost,
   onRefresh,
   onEdit,
   onDelete,
@@ -109,6 +112,17 @@ export function ServerHeader({
               <ShieldCheck className="h-4 w-4 text-secondary" />
             )}
           </button>
+
+          {server.dockerInstalled && (
+            <button
+              onClick={onOpenSelfHost}
+              title="Deploy or update SindriLab Panel on this server"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            >
+              <Rocket className="h-3.5 w-3.5" />
+              Self-Host Panel
+            </button>
+          )}
 
           {server.dockerInstalled && !server.caddyEnabled && (
             <button
