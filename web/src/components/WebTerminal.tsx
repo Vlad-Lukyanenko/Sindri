@@ -188,9 +188,9 @@ export function WebTerminal({ server }: WebTerminalProps) {
   }, [server.id, reconnectTick, setStatus]);
 
   return (
-    <div className="terminal-surface flex h-full min-h-[480px] flex-col overflow-hidden rounded-xl border border-subtle bg-[#090D16] shadow-lg">
-      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5 text-xs">
+    <div className="terminal-surface flex h-full min-h-[55dvh] sm:min-h-[480px] flex-col overflow-hidden rounded-xl border border-subtle bg-[#090D16] shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 text-xs">
           <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
@@ -213,7 +213,7 @@ export function WebTerminal({ server }: WebTerminalProps) {
         <button
           onClick={() => setReconnectTick((t) => t + 1)}
           disabled={connState === "connecting"}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
         >
           <RefreshCw className={`h-3 w-3 ${connState === "connecting" ? "animate-spin" : ""}`} />
           Reconnect

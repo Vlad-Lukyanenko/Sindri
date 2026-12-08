@@ -12,6 +12,7 @@ export interface ThemeDefinition {
   name: string;
   description: string;
   isDark: boolean;
+  themeColor: string;
   preview: ThemePreview;
 }
 
@@ -24,6 +25,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     name: "Midnight Blue",
     description: "Deep navy-slate palette — the classic SindriLab look.",
     isDark: true,
+    themeColor: "#0b1222",
     preview: {
       bg: "#020617",
       sidebar: "#0b1222",
@@ -36,6 +38,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     name: "Graphite",
     description: "Neutral dark gray palette inspired by JetBrains Rider.",
     isDark: true,
+    themeColor: "#2b2d30",
     preview: {
       bg: "#1e1f22",
       sidebar: "#2b2d30",
@@ -48,6 +51,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     name: "Light",
     description: "Clean light palette with crisp contrast and soft borders.",
     isDark: false,
+    themeColor: "#f1f5f9",
     preview: {
       bg: "#f8fafc",
       sidebar: "#f1f5f9",
@@ -87,6 +91,16 @@ export function applyTheme(themeId: ThemeId, persist = true): ThemeId {
 
   document.documentElement.dataset.theme = resolved;
   document.documentElement.classList.toggle("dark", def.isDark);
+
+  let themeColorMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]'
+  );
+  if (!themeColorMeta) {
+    themeColorMeta = document.createElement("meta");
+    themeColorMeta.name = "theme-color";
+    document.head.appendChild(themeColorMeta);
+  }
+  themeColorMeta.content = def.themeColor;
 
   if (persist) {
     try {

@@ -8,7 +8,13 @@ import {
   LayoutGrid,
   BookOpen,
   Settings,
+  X,
+  Download,
+  Moon,
+  Monitor,
+  Sun,
 } from "lucide-react";
+import { THEMES, type ThemeId } from "../themes/themes";
 import type { Server } from "../types";
 
 const DRAG_THRESHOLD_PX = 4;
@@ -26,6 +32,13 @@ interface SidebarProps {
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
   loggingOut?: boolean;
+  currentTheme: ThemeId;
+  mobileOpen: boolean;
+  canInstallPwa?: boolean;
+  installingPwa?: boolean;
+  onCloseMobile: () => void;
+  onSelectTheme: (theme: ThemeId) => void;
+  onInstallPwa?: () => void;
   onSelectOverview: () => void;
   onSelectDocs: () => void;
   onSelect: (id: string) => void;
@@ -35,6 +48,17 @@ interface SidebarProps {
   onLogout: () => void;
 }
 
+function getThemeIcon(themeId: ThemeId) {
+  switch (themeId) {
+    case "midnight":
+      return <Moon className="h-3.5 w-3.5" />;
+    case "graphite":
+      return <Monitor className="h-3.5 w-3.5" />;
+    case "light":
+      return <Sun className="h-3.5 w-3.5" />;
+  }
+}
+
 export function Sidebar({
   servers,
   selectedServerId,
@@ -42,6 +66,13 @@ export function Sidebar({
   onlineStatus,
   userEmail,
   loggingOut,
+  currentTheme,
+  mobileOpen,
+  canInstallPwa = false,
+  installingPwa = false,
+  onCloseMobile,
+  onSelectTheme,
+  onInstallPwa,
   onSelectOverview,
   onSelectDocs,
   onSelect,
@@ -69,12 +100,26 @@ export function Sidebar({
     };
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
   const handleCardPointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
     serverId: string,
     startIndex: number
   ) => {
-    if (e.button !== 0 || serversRef.current.length < 2) return;
+    // Only initiate drag-to-reorder on primary mouse pointer (avoid hijacking touch scroll on mobile)
+    if (e.pointerType !== "mouse" || e.button !== 0 || serversRef.current.length < 2) {
+      return;
+    }
 
     cleanupDragListenersRef.current?.();
 
@@ -202,12 +247,19 @@ export function Sidebar({
     dragState.dropIndex !== dragState.startIndex &&
     dragState.dropIndex !== dragState.startIndex + 1;
 
-  return (
-    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-subtle bg-sidebar">
-      <div className="flex items-center justify-between border-b border-subtle px-4 py-4">
+  const renderSidebarContent = (isDrawer: boolean) => (
+    <>
+      <div
+        className={`flex items-center justify-between border-b border-subtle px-4 pb-4 ${
+          isDrawer ? "pt-[max(1rem,env(safe-area-inset-top))]" : "pt-4"
+        }`}
+      >
         <button
           type="button"
-          onClick={onSelectOverview}
+          onClick={() => {
+            onSelectOverview();
+            if (isDrawer) onCloseMobile();
+          }}
           title="Go to Fleet Overview"
           className="flex items-center gap-2.5 text-left transition hover:opacity-90 cursor-pointer"
         >
@@ -231,11 +283,11 @@ export function Sidebar({
             <path d="M16 5.5L18.2 8.8L16 12.1L13.8 8.8L16 5.5Z" fill="#F59E0B" />
             <path
               d="M6.5 14.5H25.5L22.5 18.5H19.5L21.5 24.5H10.5L12.5 18.5H9.5L6.5 14.5Z"
-              fill="url(#sindri_sidebar_grad)"
+              fill={isDrawer ? "url(#sindri_drawer_grad)" : "url(#sindri_sidebar_grad)"}
             />
             <defs>
               <linearGradient
-                id="sindri_sidebar_grad"
+                id={isDrawer ? "sindri_drawer_grad" : "sindri_sidebar_grad"}
                 x1="6.5"
                 y1="14.5"
                 x2="25.5"
@@ -257,13 +309,27 @@ export function Sidebar({
             <p className="text-[11px] text-secondary">Infrastructure Forge</p>
           </div>
         </button>
+
+        {isDrawer && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-strong bg-elevated text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       <div className="space-y-2 p-3">
         <button
           type="button"
-          onClick={onSelectOverview}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+          onClick={() => {
+            onSelectOverview();
+            if (isDrawer) onCloseMobile();
+          }}
+          className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
             isOverviewActive
               ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
               : "text-secondary hover:bg-card-hover/60 hover:text-primary"
@@ -278,8 +344,12 @@ export function Sidebar({
         </button>
 
         <button
-          onClick={onAddServer}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+          type="button"
+          onClick={() => {
+            onAddServer();
+            if (isDrawer) onCloseMobile();
+          }}
+          className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           Add Server
@@ -291,7 +361,7 @@ export function Sidebar({
       </div>
 
       <nav
-        ref={navRef}
+        ref={isDrawer ? undefined : navRef}
         className="flex-1 space-y-1 overflow-y-auto px-2 pt-0.5 pb-4"
       >
         {servers.length === 0 ? (
@@ -302,19 +372,21 @@ export function Sidebar({
           servers.map((server, index) => {
             const isSelected = server.id === selectedServerId;
             const status = onlineStatus[server.id] ?? "unknown";
-            const isDraggingThis = dragState?.serverId === server.id;
+            const isDraggingThis = !isDrawer && dragState?.serverId === server.id;
             const showIndicatorBefore =
-              showDropIndicator && dragState.dropIndex === index;
+              !isDrawer && showDropIndicator && dragState.dropIndex === index;
             const showIndicatorAfter =
+              !isDrawer &&
               showDropIndicator &&
               index === servers.length - 1 &&
               dragState.dropIndex === servers.length;
-            const canDrag = servers.length > 1;
+            const canDrag = !isDrawer && servers.length > 1;
 
             return (
               <div
                 key={server.id}
                 ref={(el) => {
+                  if (isDrawer) return;
                   if (el) {
                     itemRefs.current.set(server.id, el);
                   } else {
@@ -335,13 +407,18 @@ export function Sidebar({
 
                 <button
                   type="button"
-                  onPointerDown={(e) => handleCardPointerDown(e, server.id, index)}
+                  onPointerDown={
+                    isDrawer
+                      ? undefined
+                      : (e) => handleCardPointerDown(e, server.id, index)
+                  }
                   onClick={() => {
-                    if (suppressClickRef.current) {
+                    if (!isDrawer && suppressClickRef.current) {
                       suppressClickRef.current = false;
                       return;
                     }
                     onSelect(server.id);
+                    if (isDrawer) onCloseMobile();
                   }}
                   className={`group flex w-full items-center gap-1 rounded-lg py-2.5 pr-3 text-left transition select-none ${
                     canDrag ? "pl-1.5" : "pl-3"
@@ -428,11 +505,14 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="border-t border-subtle px-3 py-2">
+      <div className="space-y-1.5 border-t border-subtle px-3 py-2">
         <button
           type="button"
-          onClick={onSelectDocs}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+          onClick={() => {
+            onSelectDocs();
+            if (isDrawer) onCloseMobile();
+          }}
+          className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
             isDocsActive
               ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
               : "text-secondary hover:bg-card-hover/60 hover:text-primary"
@@ -445,9 +525,56 @@ export function Sidebar({
           />
           <span>Docs</span>
         </button>
+
+        {canInstallPwa && onInstallPwa && (
+          <button
+            type="button"
+            onClick={() => {
+              onInstallPwa();
+              if (isDrawer) onCloseMobile();
+            }}
+            disabled={installingPwa}
+            className="flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/20 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>{installingPwa ? "Installing..." : "Install App"}</span>
+          </button>
+        )}
+
+        {isDrawer && (
+          <div className="pt-1">
+            <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+              Theme
+            </p>
+            <div className="grid grid-cols-3 gap-1 rounded-lg border border-subtle bg-card/60 p-1">
+              {THEMES.map((t) => {
+                const active = t.id === currentTheme;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onSelectTheme(t.id)}
+                    className={`flex min-h-[34px] items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+                      active
+                        ? "bg-elevated text-primary ring-1 ring-accent/40"
+                        : "text-secondary hover:text-primary"
+                    }`}
+                  >
+                    {getThemeIcon(t.id)}
+                    <span>{t.id === "midnight" ? "Midnight" : t.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="border-t border-subtle bg-sidebar px-3 py-3">
+      <div
+        className={`border-t border-subtle bg-sidebar px-3 pt-3 ${
+          isDrawer ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "pb-3"
+        }`}
+      >
         <div className="flex items-center justify-between gap-1.5">
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
@@ -463,19 +590,25 @@ export function Sidebar({
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={onOpenSettings}
+              onClick={() => {
+                onOpenSettings();
+                if (isDrawer) onCloseMobile();
+              }}
               title="Settings"
               aria-label="Settings"
-              className="inline-flex items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+              className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              onClick={onLogout}
+              onClick={() => {
+                onLogout();
+                if (isDrawer) onCloseMobile();
+              }}
               disabled={loggingOut}
               title="Logout"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
               Logout
@@ -483,6 +616,38 @@ export function Sidebar({
           </div>
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop fixed left sidebar */}
+      <aside className="hidden h-full w-72 shrink-0 flex-col border-r border-subtle bg-sidebar lg:flex">
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Mobile slide-over navigation drawer */}
+      <div
+        aria-hidden={!mobileOpen}
+        className={`fixed inset-0 z-50 lg:hidden transition-opacity duration-200 ${
+          mobileOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        <div
+          onClick={onCloseMobile}
+          className="absolute inset-0 bg-[var(--overlay-backdrop)] backdrop-blur-xs"
+        />
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          className={`relative flex h-full w-[min(19rem,86vw)] max-w-full flex-col border-r border-subtle bg-sidebar shadow-2xl transition-transform duration-200 ease-out ${
+            mobileOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          {renderSidebarContent(true)}
+        </aside>
+      </div>
+    </>
   );
 }

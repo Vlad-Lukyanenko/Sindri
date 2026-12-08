@@ -170,15 +170,15 @@ export function AppsSection({
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
           Applications ({apps.length})
         </h3>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onInstallCatalogApp}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:border-accent/50 hover:bg-card-hover cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:border-accent/50 hover:bg-card-hover cursor-pointer"
           >
             <PackagePlus className="h-3.5 w-3.5 text-accent-text" />
             Install App
@@ -186,7 +186,7 @@ export function AppsSection({
           <button
             type="button"
             onClick={onCreateApp}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             Deploy App
@@ -223,7 +223,7 @@ export function AppsSection({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {apps.map((app) => {
             const isCatalog = app.sourceType === "Catalog";
             const isWgEasy = isCatalog && app.templateId?.toLowerCase() === "wg-easy";
@@ -293,7 +293,7 @@ export function AppsSection({
             return (
               <div
                 key={app.id}
-                className="flex flex-col justify-between rounded-xl border border-subtle bg-card/60 p-4"
+                className="flex min-w-0 flex-col justify-between rounded-xl border border-subtle bg-card/60 p-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
@@ -390,9 +390,9 @@ export function AppsSection({
                       </div>
 
                       {isCatalog ? (
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-secondary">
+                        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-secondary">
                           {app.dockerImage && (
-                            <span className="truncate font-mono text-[11px] text-secondary">
+                            <span className="max-w-full break-all font-mono text-[11px] text-secondary">
                               {app.dockerImage}
                             </span>
                           )}
@@ -406,8 +406,8 @@ export function AppsSection({
                           ))}
                         </div>
                       ) : (
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-secondary">
-                          <span className="truncate font-mono text-[11px] text-secondary">
+                        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-secondary">
+                          <span className="max-w-full break-all font-mono text-[11px] text-secondary">
                             {app.repoUrl}
                           </span>
                           <span className="inline-flex items-center gap-1 rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-secondary">
@@ -420,16 +420,16 @@ export function AppsSection({
                     <StatusBadge status={app.lastDeployStatus} />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                     {appUrl ? (
                       <a
                         href={appUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-xs text-sky-400 hover:text-sky-300 hover:underline"
+                        className="inline-flex max-w-full items-center gap-1 break-all font-mono text-xs text-sky-400 hover:text-sky-300 hover:underline"
                       >
-                        {appUrl}
-                        <ExternalLink className="h-3 w-3" />
+                        <span className="truncate">{appUrl}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
                       </a>
                     ) : (
                       <span className="font-mono text-xs text-muted">
@@ -963,7 +963,7 @@ export function AppsSection({
                   )}
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-end gap-1.5 border-t border-subtle/80 pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-subtle/80 pt-3">
                   {isDeleting ? (
                     <span className="inline-flex items-center gap-1.5 text-xs text-secondary">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" />
@@ -977,7 +977,7 @@ export function AppsSection({
                             type="button"
                             disabled={isRestarting || isStopping}
                             onClick={() => onRestartApp(app)}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
                           >
                             {isRestarting ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
@@ -1004,7 +1004,7 @@ export function AppsSection({
                                 }
                                 onStopApp(app);
                               }}
-                              className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/15 disabled:opacity-50 cursor-pointer"
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/15 disabled:opacity-50 cursor-pointer"
                             >
                               {isStopping ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1019,7 +1019,7 @@ export function AppsSection({
                         <>
                           <button
                             onClick={() => onDeployApp(app)}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
                           >
                             <Rocket className="h-3.5 w-3.5" />
                             {app.lastDeployedAt ? "Redeploy" : "Deploy"}
@@ -1034,7 +1034,7 @@ export function AppsSection({
                                 ? `Rollback to ${app.previousCommitHash}`
                                 : "No previous release available"
                             }
-                            className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:text-amber-200 disabled:cursor-not-allowed disabled:text-muted disabled:ring-strong/50 disabled:hover:bg-elevated cursor-pointer"
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:text-amber-200 disabled:cursor-not-allowed disabled:text-muted disabled:ring-strong/50 disabled:hover:bg-elevated cursor-pointer"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             Rollback
@@ -1048,7 +1048,7 @@ export function AppsSection({
                           onClick={() =>
                             onOpenDocs(isAdGuardHome ? ADGUARD_DOC_ID : WIREGUARD_DOC_ID)
                           }
-                          className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text ring-1 ring-accent/30 transition hover:bg-accent/25 cursor-pointer"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text ring-1 ring-accent/30 transition hover:bg-accent/25 cursor-pointer"
                         >
                           <BookOpen className="h-3.5 w-3.5" />
                           Setup Guide
@@ -1057,7 +1057,7 @@ export function AppsSection({
 
                       <button
                         onClick={() => onOpenLogs(app)}
-                        className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
                       >
                         <Terminal className="h-3.5 w-3.5" />
                         Logs
@@ -1066,7 +1066,7 @@ export function AppsSection({
                       {!isCatalog && (
                         <button
                           onClick={() => onOpenHistory(app)}
-                          className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
                         >
                           <History className="h-3.5 w-3.5" />
                           History
@@ -1075,7 +1075,7 @@ export function AppsSection({
 
                       <button
                         onClick={() => onEditApp(app)}
-                        className="inline-flex items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
                       >
                         <Settings className="h-3.5 w-3.5" />
                         Settings / .env
@@ -1112,7 +1112,7 @@ export function AppsSection({
                           }
                         }}
                         title="Delete Application"
-                        className="rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1129,12 +1129,12 @@ export function AppsSection({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget) setUninstallCandidate(null);
           }}
         >
-          <div className="w-full max-w-md overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
+          <div className="w-[calc(100%-1.5rem)] max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl">
             <div className="flex items-center justify-between border-b border-subtle px-5 py-3.5">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-strong bg-elevated text-accent-text">
@@ -1299,12 +1299,12 @@ export function AppsSection({
 
       {rollbackCandidate && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget) setRollbackCandidate(null);
           }}
         >
-          <div className="w-full max-w-md overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
+          <div className="w-[calc(100%-1.5rem)] max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl">
             <div className="flex items-center justify-between border-b border-subtle px-5 py-3.5">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">

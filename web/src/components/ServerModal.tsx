@@ -78,8 +78,8 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-xl border border-subtle bg-card shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs">
+      <div className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-accent-text" />

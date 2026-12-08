@@ -38,13 +38,13 @@ export function DeployedServicesSection({
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
           Managed Services ({services.length})
         </h3>
         <button
           onClick={onDeployService}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
           Deploy Service
@@ -96,7 +96,7 @@ export function DeployedServicesSection({
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-end gap-2 border-t border-subtle/80 pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-subtle/80 pt-3">
                   {isRemoving ? (
                     <span className="inline-flex items-center gap-1.5 text-xs text-secondary">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" />
@@ -106,7 +106,7 @@ export function DeployedServicesSection({
                     <>
                       <button
                         onClick={() => onOpenConnection(svc)}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-accent-hover/25 cursor-pointer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-accent-hover/25 cursor-pointer"
                       >
                         <KeyRound className="h-3.5 w-3.5" />
                         Connection
@@ -117,7 +117,7 @@ export function DeployedServicesSection({
                           setConfirmService(svc);
                         }}
                         title="Remove Service"
-                        className="rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -131,8 +131,8 @@ export function DeployedServicesSection({
       )}
 
       {confirmService && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-xl border border-subtle bg-card p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs">
+          <div className="w-[calc(100%-1.5rem)] max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-subtle bg-card p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-primary">
               Remove &ldquo;{confirmService.instanceName}&rdquo;?
             </h3>

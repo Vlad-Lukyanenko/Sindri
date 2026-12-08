@@ -122,7 +122,7 @@ export function AuthScreen({
     : resolveView(cleanPath, authStatus.registrationAllowed);
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-app px-4 py-10 text-primary">
+    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-app px-4 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-primary">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.12),transparent_55%)]" />
 
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-card/90 p-7 shadow-2xl backdrop-blur-sm">

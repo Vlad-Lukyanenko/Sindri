@@ -224,8 +224,8 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
   if (initialLoading) {
     return (
-      <div className="border-b border-subtle bg-card/30 px-6 py-3.5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-3 sm:px-6 sm:py-3.5">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((idx) => (
             <div
               key={idx}
@@ -243,7 +243,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
   if (!metrics && error) {
     return (
-      <div className="flex items-center justify-between border-b border-subtle bg-card/30 px-6 py-2.5">
+      <div className="flex shrink-0 items-center justify-between border-b border-subtle bg-card/30 px-4 py-2.5 sm:px-6">
         <span
           title={error}
           className="inline-flex items-center gap-1.5 rounded-full bg-elevated/90 px-2.5 py-1 text-xs text-secondary ring-1 ring-strong"
@@ -269,24 +269,24 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
   const load1m = metrics.loadAverage.split(/\s+/)[0] ?? "0.00";
 
   return (
-    <div className="border-b border-subtle bg-card/30 px-6 py-3.5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-3 sm:px-6 sm:py-3.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         {/* CPU */}
         <div
           title={`Load average (1/5/15m): ${metrics.loadAverage}`}
-          className="rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5"
+          className="min-w-0 rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5"
         >
-          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
-            <span className="inline-flex items-center gap-1.5">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
+            <span className="inline-flex shrink-0 items-center gap-1.5">
               <Cpu className="h-3.5 w-3.5 text-accent-text" />
               CPU
             </span>
-            <span className="font-mono text-[11px] text-muted">
-              {metrics.cpuCores} {metrics.cpuCores === 1 ? "core" : "cores"} · load {load1m}
+            <span className="truncate font-mono text-[10px] text-muted sm:text-[11px]">
+              {metrics.cpuCores}c · {load1m}
             </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className={`text-lg font-semibold tabular-nums ${getPercentTextColor(metrics.cpuPercent)}`}>
+            <span className={`text-base font-semibold tabular-nums sm:text-lg ${getPercentTextColor(metrics.cpuPercent)}`}>
               {metrics.cpuPercent.toFixed(1)}%
             </span>
           </div>
@@ -299,18 +299,18 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Memory */}
-        <div className="rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
-            <span className="inline-flex items-center gap-1.5">
+        <div className="min-w-0 rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
+            <span className="inline-flex shrink-0 items-center gap-1.5">
               <MemoryStick className="h-3.5 w-3.5 text-sky-400" />
               Memory
             </span>
-            <span className="font-mono text-[11px] text-muted">
+            <span className="truncate font-mono text-[10px] text-muted sm:text-[11px]">
               {formatBytes(metrics.ramUsedBytes)} / {formatBytes(metrics.ramTotalBytes)}
             </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className={`text-lg font-semibold tabular-nums ${getPercentTextColor(metrics.ramPercent)}`}>
+            <span className={`text-base font-semibold tabular-nums sm:text-lg ${getPercentTextColor(metrics.ramPercent)}`}>
               {metrics.ramPercent.toFixed(1)}%
             </span>
           </div>
@@ -323,14 +323,14 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Disk / */}
-        <div className="relative rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
-            <span className="inline-flex items-center gap-1.5">
+        <div className="relative min-w-0 rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
+            <span className="inline-flex shrink-0 items-center gap-1.5">
               <HardDrive className="h-3.5 w-3.5 text-violet-400" />
               Disk /
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-[11px] text-muted">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="truncate font-mono text-[10px] text-muted sm:text-[11px]">
                 {formatBytes(metrics.diskUsedBytes)} / {formatBytes(metrics.diskTotalBytes)}
               </span>
               <button
@@ -340,7 +340,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
                 disabled={pruning}
                 title="Prune unused Docker images & build cache"
                 aria-label="Prune unused Docker images & build cache"
-                className="rounded p-0.5 text-secondary transition hover:bg-elevated hover:text-violet-300 disabled:opacity-50 cursor-pointer"
+                className="shrink-0 rounded p-0.5 text-secondary transition hover:bg-elevated hover:text-violet-300 disabled:opacity-50 cursor-pointer"
               >
                 {pruning ? (
                   <Loader2 className="h-3 w-3 animate-spin text-violet-400" />
@@ -351,7 +351,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
             </div>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className={`text-lg font-semibold tabular-nums ${getPercentTextColor(metrics.diskPercent)}`}>
+            <span className={`text-base font-semibold tabular-nums sm:text-lg ${getPercentTextColor(metrics.diskPercent)}`}>
               {metrics.diskPercent.toFixed(1)}%
             </span>
             {pruneNotice && (
@@ -381,7 +381,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               ref={popoverRef}
               role="dialog"
               aria-label="Confirm Docker prune"
-              className="absolute right-0 top-9 z-40 w-72 rounded-xl border border-strong/90 bg-card/95 p-3.5 shadow-2xl backdrop-blur-sm"
+              className="absolute left-0 top-9 z-40 w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-strong/90 bg-card/95 p-3.5 shadow-2xl backdrop-blur-sm sm:left-auto sm:right-0"
             >
               <p className="text-xs leading-relaxed text-secondary">
                 Remove dangling Docker images and build cache? Running containers and volumes will not be affected.
@@ -407,9 +407,9 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
         </div>
 
         {/* Uptime */}
-        <div className="flex flex-col justify-between rounded-lg border border-subtle bg-card/70 px-3.5 py-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
-            <span className="inline-flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-subtle bg-card/70 px-3 py-2.5 sm:px-3.5">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-secondary">
+            <span className="inline-flex shrink-0 items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-emerald-400" />
               Uptime
             </span>
@@ -432,10 +432,10 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
               </button>
             </div>
           </div>
-          <div className="mt-1 text-lg font-semibold tabular-nums text-primary">
+          <div className="mt-1 truncate text-base font-semibold tabular-nums text-primary sm:text-lg">
             {formatUptime(metrics.uptimeSeconds)}
           </div>
-          <div className="mt-1.5 text-[11px] text-muted">
+          <div className="mt-1.5 truncate text-[10px] text-muted sm:text-[11px]">
             Updated {new Date(metrics.collectedAt).toLocaleTimeString()}
           </div>
         </div>
@@ -443,7 +443,7 @@ export function ServerMetricsBar({ serverId, refreshTrigger = 0 }: ServerMetrics
 
       {pruneNotice && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2 rounded-lg border bg-card/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
+          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-5 sm:bottom-5 z-50 flex sm:max-w-sm items-center gap-2 rounded-lg border bg-card/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
             pruneNotice.kind === "freed"
               ? "border-emerald-500/40 text-emerald-300"
               : pruneNotice.kind === "empty"

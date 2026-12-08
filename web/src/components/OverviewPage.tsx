@@ -261,7 +261,7 @@ export function OverviewPage({
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       {/* Page Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-card/50 px-6 py-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-subtle bg-card/50 px-4 py-4 sm:px-6">
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-primary">
             Fleet Overview
@@ -278,7 +278,7 @@ export function OverviewPage({
             type="button"
             onClick={() => void fetchOverview(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated/80 px-3 py-1.5 text-xs font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated/80 px-3 py-1.5 text-xs font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
             Refresh
@@ -287,7 +287,7 @@ export function OverviewPage({
           <button
             type="button"
             onClick={onAddServer}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover active:bg-accent cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover active:bg-accent cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Server
@@ -295,7 +295,7 @@ export function OverviewPage({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-6xl space-y-6">
           {error && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
@@ -315,11 +315,11 @@ export function OverviewPage({
 
           {/* Layer 1 — Fleet Summary Bar */}
           {initialLoading ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
               {[0, 1, 2, 3].map((idx) => (
                 <div
                   key={idx}
-                  className="animate-pulse rounded-xl border border-subtle bg-card/70 p-4"
+                  className="animate-pulse rounded-xl border border-subtle bg-card/70 p-3.5 sm:p-4"
                 >
                   <div className="h-3 w-20 rounded bg-elevated" />
                   <div className="mt-3 h-6 w-28 rounded bg-elevated" />
@@ -328,7 +328,7 @@ export function OverviewPage({
               ))}
             </div>
           ) : (
-            <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <section className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
               {/* 1. Servers */}
               <div className="rounded-xl border border-subtle bg-card/70 p-4">
                 <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
@@ -496,7 +496,7 @@ export function OverviewPage({
                 </button>
 
                 {alertsOpen && alerts.length > 0 && (
-                  <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-xl border border-strong bg-card/95 p-2 shadow-2xl backdrop-blur-sm">
+                  <div className="absolute right-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-strong bg-card/95 p-2 shadow-2xl backdrop-blur-sm">
                     <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-secondary">
                       Active Alerts ({alerts.length})
                     </div>

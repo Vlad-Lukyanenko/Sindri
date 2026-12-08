@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut } from "lucide-react";
+import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut, Menu } from "lucide-react";
 import { appCatalogApi, appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
+import { usePwaInstall } from "./hooks/usePwaInstall";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
@@ -58,6 +59,8 @@ export default function App() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeId>(() => getStoredTheme());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const { canInstall: canInstallPwa, installing: installingPwa, promptInstall } = usePwaInstall();
   const [savingTheme, setSavingTheme] = useState(false);
   const [themeError, setThemeError] = useState<string | null>(null);
   const [locationState, setLocationState] = useState(() => ({
@@ -836,7 +839,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-app text-secondary">
+      <div className="flex h-[100dvh] items-center justify-center bg-app text-secondary">
         <div className="flex items-center gap-2.5 text-sm">
           <Loader2 className="h-5 w-5 animate-spin text-accent-text" />
           <span>Loading SindriLab...</span>
@@ -847,7 +850,7 @@ export default function App() {
 
   if (!authStatus) {
     return (
-      <div className="flex h-screen items-center justify-center bg-app px-4 text-primary">
+      <div className="flex h-[100dvh] items-center justify-center bg-app px-4 text-primary">
         <div className="w-full max-w-sm rounded-2xl border border-subtle bg-card p-6 text-center shadow-2xl">
           <h2 className="text-base font-semibold text-primary">
             Unable to reach SindriLab API
@@ -883,8 +886,12 @@ export default function App() {
     );
   }
 
+  const selectedServerStatus = selectedServer
+    ? onlineStatus[selectedServer.id] ?? "unknown"
+    : null;
+
   return (
-    <div className="flex h-screen overflow-hidden bg-app text-primary">
+    <div className="flex h-[100dvh] overflow-hidden bg-app text-primary">
       <Sidebar
         servers={servers}
         selectedServerId={selectedServerId}
@@ -894,6 +901,13 @@ export default function App() {
         onlineStatus={onlineStatus}
         userEmail={authStatus.email ?? ""}
         loggingOut={loggingOut}
+        currentTheme={theme}
+        mobileOpen={mobileNavOpen}
+        canInstallPwa={canInstallPwa}
+        installingPwa={installingPwa}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
+        onInstallPwa={() => void promptInstall()}
         onSelectOverview={() => {
           setShowDocs(false);
           setSelectedServerId(null);
@@ -912,7 +926,102 @@ export default function App() {
         onLogout={() => setLogoutConfirmOpen(true)}
       />
 
-      <main className="flex flex-1 flex-col overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Sticky Mobile Top Header */}
+        <header className="sticky top-0 z-30 flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-sidebar/95 px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur-sm lg:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-strong bg-elevated text-primary transition hover:bg-card-hover cursor-pointer"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDocs(false);
+                setSelectedServerId(null);
+              }}
+              className="flex shrink-0 items-center gap-2 text-left cursor-pointer"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 32 32"
+                fill="none"
+                className="h-7 w-7 shrink-0"
+                aria-label="SindriLab logo"
+              >
+                <rect width="32" height="32" rx="8" fill="#0F172A" />
+                <rect
+                  x="0.75"
+                  y="0.75"
+                  width="30.5"
+                  height="30.5"
+                  rx="7.25"
+                  stroke="#334155"
+                  strokeWidth="1.5"
+                />
+                <path d="M16 5.5L18.2 8.8L16 12.1L13.8 8.8L16 5.5Z" fill="#F59E0B" />
+                <path
+                  d="M6.5 14.5H25.5L22.5 18.5H19.5L21.5 24.5H10.5L12.5 18.5H9.5L6.5 14.5Z"
+                  fill="url(#sindri_mobile_grad)"
+                />
+                <defs>
+                  <linearGradient
+                    id="sindri_mobile_grad"
+                    x1="6.5"
+                    y1="14.5"
+                    x2="25.5"
+                    y2="24.5"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop stopColor="#6366F1" />
+                    <stop offset="1" stopColor="#3B82F6" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              <span className="flex items-center gap-1 text-sm font-semibold tracking-tight text-primary">
+                <span>Sindri</span>
+                <span className="rounded border border-accent/30 bg-accent/10 px-1 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wider text-accent-text">
+                  Lab
+                </span>
+              </span>
+            </button>
+          </div>
+
+          <div className="flex min-w-0 max-w-[44%] items-center gap-1.5 rounded-full border border-subtle bg-card/80 px-2.5 py-1 text-xs">
+            {selectedServer ? (
+              <>
+                <span
+                  aria-label={
+                    selectedServerStatus === "online"
+                      ? "Online"
+                      : selectedServerStatus === "offline"
+                      ? "Offline"
+                      : "Unknown status"
+                  }
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    selectedServerStatus === "online"
+                      ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
+                      : selectedServerStatus === "offline"
+                      ? "bg-rose-500"
+                      : "bg-muted"
+                  }`}
+                />
+                <span className="truncate font-medium text-primary">
+                  {selectedServer.name}
+                </span>
+              </>
+            ) : (
+              <span className="truncate font-medium text-secondary">
+                {showDocs ? "Docs" : "Overview"}
+              </span>
+            )}
+          </div>
+        </header>
+
         {selectedServer ? (
           <>
             <ServerHeader
@@ -940,16 +1049,16 @@ export default function App() {
               refreshTrigger={metricsRefreshTrigger}
             />
 
-            <div className="flex items-center gap-1 border-b border-subtle bg-card/50 px-6">
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-subtle bg-card/50 px-3 sm:px-6">
               <button
                 onClick={() => setActiveTab("apps")}
-                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "apps"
                     ? "border-accent text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
-                <Code2 className="h-3.5 w-3.5" />
+                <Code2 className="h-3.5 w-3.5 shrink-0" />
                 Applications
                 <span className="rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-secondary">
                   {apps.length}
@@ -958,13 +1067,13 @@ export default function App() {
 
               <button
                 onClick={() => setActiveTab("services")}
-                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "services"
                     ? "border-accent text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
-                <Layers className="h-3.5 w-3.5" />
+                <Layers className="h-3.5 w-3.5 shrink-0" />
                 Services
                 <span className="rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-secondary">
                   {deployedServices.length}
@@ -973,13 +1082,13 @@ export default function App() {
 
               <button
                 onClick={() => setActiveTab("containers")}
-                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "containers"
                     ? "border-accent text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
-                <Box className="h-3.5 w-3.5" />
+                <Box className="h-3.5 w-3.5 shrink-0" />
                 Containers
                 <span className="rounded-full bg-elevated px-1.5 py-0.5 text-[10px] text-secondary">
                   {containers.length}
@@ -988,18 +1097,18 @@ export default function App() {
 
               <button
                 onClick={() => setActiveTab("terminal")}
-                className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "terminal"
                     ? "border-accent text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
-                <TerminalIcon className="h-3.5 w-3.5" />
+                <TerminalIcon className="h-3.5 w-3.5 shrink-0" />
                 Terminal
               </button>
             </div>
 
-            <div className={`flex-1 ${activeTab === "terminal" ? "flex flex-col overflow-hidden p-4" : "overflow-y-auto p-6"}`}>
+            <div className={`min-h-0 flex-1 ${activeTab === "terminal" ? "flex flex-col overflow-hidden p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"}`}>
               {activeTab === "apps" && (
                 <AppsSection
                   server={selectedServer}
@@ -1252,14 +1361,14 @@ export default function App() {
 
       {logoutConfirmOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget && !loggingOut) {
               setLogoutConfirmOpen(false);
             }
           }}
         >
-          <div className="w-full max-w-sm rounded-2xl border border-subtle bg-card p-6 shadow-2xl">
+          <div className="w-[calc(100%-1.5rem)] max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-subtle bg-card p-5 sm:p-6 shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/30">
                 <LogOut className="h-5 w-5" />
@@ -1304,7 +1413,7 @@ export default function App() {
       {toast && (
         <div
           role={toast.variant === "error" ? "alert" : "status"}
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border bg-card/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
+          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-5 sm:bottom-5 z-50 flex items-center gap-2 rounded-lg border bg-card/95 px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xs ${
             toast.variant === "error"
               ? "border-rose-500/40 text-rose-300"
               : "border-emerald-500/40 text-emerald-300"

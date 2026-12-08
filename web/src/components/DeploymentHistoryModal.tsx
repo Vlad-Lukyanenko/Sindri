@@ -120,12 +120,12 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-[82vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
+      <div className="flex h-[85dvh] max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-5xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-subtle px-5 py-3.5">
           <div className="flex items-center gap-2.5 min-w-0">

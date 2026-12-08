@@ -39,7 +39,7 @@ export function DocsPage({ activeDocId, onSelectDoc }: DocsPageProps) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-card/50 px-6 py-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-subtle bg-card/50 px-4 py-4 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-text ring-1 ring-accent/30">
             <BookOpen className="h-4.5 w-4.5" />
@@ -107,7 +107,7 @@ export function DocsPage({ activeDocId, onSelectDoc }: DocsPageProps) {
           </aside>
 
           {/* Right Column: Reading Area (max-w-4xl) */}
-          <div className="flex-1 px-6 py-6 lg:px-10 lg:py-8">
+          <div className="min-w-0 flex-1 px-4 py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:px-10 lg:py-8">
             <article className="mx-auto max-w-4xl space-y-8">
               {/* Article Title Header */}
               <div className="border-b border-subtle pb-5">
