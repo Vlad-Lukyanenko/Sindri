@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   X,
-  Users,
   UserPlus,
   Shield,
   RefreshCw,
@@ -115,7 +114,7 @@ export function MatrixUsersModal({
       setCallsStatus(res.callsStatus ?? "not_installed");
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : "Failed to load Matrix users."
+        err instanceof Error ? err.message : "Failed to load Matrix settings."
       );
     } finally {
       setLoading(false);
@@ -270,7 +269,7 @@ export function MatrixUsersModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="matrix-users-modal-title"
+      aria-labelledby="matrix-settings-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !creating && !savingConfig && !savingCalls) {
@@ -283,14 +282,14 @@ export function MatrixUsersModal({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-subtle bg-card px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-text ring-1 ring-accent/30">
-              <Users className="h-4.5 w-4.5" />
+              <SlidersHorizontal className="h-4.5 w-4.5" />
             </div>
             <div className="min-w-0">
               <h2
-                id="matrix-users-modal-title"
+                id="matrix-settings-modal-title"
                 className="truncate text-sm font-semibold text-primary"
               >
-                Matrix Users — {app.name}
+                Matrix Settings — {app.name}
               </h2>
               <p className="truncate font-mono text-[11px] text-secondary">
                 {effectiveServerName}
@@ -302,7 +301,7 @@ export function MatrixUsersModal({
             type="button"
             onClick={onClose}
             disabled={creating || savingConfig || savingCalls}
-            aria-label="Close Matrix users modal"
+            aria-label="Close Matrix settings modal"
             className="rounded-lg p-1.5 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -706,8 +705,12 @@ export function MatrixUsersModal({
               )}
 
               {callsEnabled && !savingCalls && (
-                <p className="border-t border-subtle pt-2.5 text-[11px] text-secondary">
-                  Force-close and reopen Element X on each phone so it reloads the new call configuration.
+                <p className="border-t border-subtle pt-2.5 text-[11px] leading-relaxed text-secondary">
+                  Force-close and reopen Element X on each phone to reload call settings. If calls still appear disabled due to cached{" "}
+                  <code className="rounded border border-subtle bg-elevated px-1 py-0.5 font-mono text-[10px] text-primary">
+                    .well-known
+                  </code>{" "}
+                  discovery, verify your Recovery Key is saved, then sign out and sign in again.
                 </p>
               )}
             </div>

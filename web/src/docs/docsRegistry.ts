@@ -92,7 +92,7 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
     category: "Services",
     title: "Matrix (Synapse) & Element X",
     description:
-      "Onboard Element X clients to your private Caddy-backed Matrix Synapse homeserver and resolve common directory, federation, and terminal pitfalls.",
+      "Manage users, discovery, federation privacy, and LiveKit voice/video calls from Matrix Settings, and onboard Element X clients.",
     icon: MessageCircle,
     component: MatrixSynapseDoc,
   },

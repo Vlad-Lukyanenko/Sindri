@@ -3,12 +3,13 @@ import {
   AlertTriangle,
   KeyRound,
   Lock,
-  MessageCircle,
+  RefreshCw,
   Search,
   Server,
   ShieldAlert,
+  SlidersHorizontal,
   Smartphone,
-  Users,
+  Video,
   WifiOff,
 } from "lucide-react";
 import { CodeBlock } from "../components/CodeBlock";
@@ -50,7 +51,7 @@ const ARCHITECTURE_ITEMS = [
     component: "Caddy Auto-HTTPS",
     endpoint: "https://matrix.<your-domain>",
     badge: "Public TLS",
-    role: "Terminates Let's Encrypt HTTPS, proxies Matrix Client-Server API traffic, and serves /.well-known/matrix/client & server discovery.",
+    role: "Terminates Let's Encrypt HTTPS, proxies Matrix Client-Server API traffic, serves /.well-known/matrix/client & server discovery, and routes /livekit/* when calls are enabled.",
   },
   {
     component: "matrix-synapse",
@@ -59,22 +60,28 @@ const ARCHITECTURE_ITEMS = [
     role: "Runs matrixdotorg/synapse behind Caddy with enable_registration: false. Port 8008 is never published directly to the internet.",
   },
   {
+    component: "matrix-livekit + matrix-lk-jwt",
+    endpoint: "7881/tcp · 50100-50200/udp",
+    badge: "Optional Calls",
+    role: "Provides MatrixRTC SFU media relay and JWT token issuance for native Element X voice and video calls when enabled in Matrix Settings.",
+  },
+  {
     component: "Element X Client",
     endpoint: "iOS / Android / Desktop",
     badge: "E2EE Native",
-    role: "Connects directly to your custom homeserver URL with end-to-end encrypted messaging and device-verified recovery keys.",
+    role: "Connects directly to your custom homeserver URL with end-to-end encrypted messaging, MatrixRTC calls, and device-verified recovery keys.",
   },
 ] as const;
 
 export function MatrixSynapseDoc() {
   return (
     <div className="space-y-8">
-      {/* 1. Overview & Private Server Model */}
+      {/* 1. Overview & Centralized Management */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Server className="h-4 w-4 text-accent-text" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Overview &amp; Private Server Model
+            Overview &amp; Centralized Management
           </h3>
         </div>
 
@@ -83,13 +90,12 @@ export function MatrixSynapseDoc() {
           <span className="font-medium text-primary">Matrix Synapse</span>{" "}
           homeserver at <InlineCode>matrix.&lt;your-domain&gt;</InlineCode>{" "}
           behind <span className="font-medium text-primary">Caddy Auto-HTTPS</span>{" "}
-          for fast, encrypted messaging with{" "}
+          for fast, encrypted messaging and calls with{" "}
           <span className="font-medium text-primary">Element X</span> mobile and
-          desktop clients. Caddy handles automatic Let&apos;s Encrypt TLS
-          certificates and serves the required{" "}
-          <InlineCode>/.well-known/matrix/client</InlineCode> discovery endpoint
-          while keeping Synapse&apos;s internal port{" "}
-          <InlineCode>8008</InlineCode> unexposed.
+          desktop clients. Public self-registration is disabled by default (
+          <InlineCode>enable_registration: false</InlineCode>), and Synapse&apos;s
+          internal port <InlineCode>8008</InlineCode> is never exposed directly
+          to the internet.
         </p>
 
         <div className="overflow-x-auto rounded-xl border border-subtle bg-card">
@@ -133,7 +139,7 @@ export function MatrixSynapseDoc() {
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <h4 className="text-sm font-semibold text-primary">
-                  Invite-Only Registration Disabled by Default
+                  Invite-Only Registration Disabled
                 </h4>
                 <p className="text-xs leading-relaxed text-secondary">
                   Public self-registration is strictly disabled (
@@ -147,17 +153,20 @@ export function MatrixSynapseDoc() {
           <div className="rounded-xl border border-subtle bg-card p-4">
             <div className="flex items-start gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-accent-text ring-1 ring-subtle">
-                <Users className="h-4 w-4" />
+                <SlidersHorizontal className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <h4 className="text-sm font-semibold text-primary">
-                  Admin-Provisioned Accounts
+                  One-Click Matrix Settings
                 </h4>
                 <p className="text-xs leading-relaxed text-secondary">
-                  All family or team accounts are provisioned by the server
-                  administrator via the Matrix card&apos;s{" "}
-                  <span className="font-medium text-primary">Users</span> modal
-                  in SindriLab.
+                  User provisioning, directory discovery, federation privacy,
+                  and LiveKit voice/video calls are all configured with one
+                  click from{" "}
+                  <span className="font-medium text-primary">
+                    Applications &rarr; Matrix &rarr; Settings
+                  </span>{" "}
+                  without manual SSH edits.
                 </p>
               </div>
             </div>
@@ -165,12 +174,12 @@ export function MatrixSynapseDoc() {
         </div>
       </section>
 
-      {/* 2. Client Onboarding Guide (Element X) */}
+      {/* 2. Onboarding Family / Team Members in Element X */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Smartphone className="h-4 w-4 text-accent-text" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Client Onboarding Guide (Element X)
+            Onboarding Family &amp; Team Members in Element X
           </h3>
         </div>
 
@@ -183,22 +192,21 @@ export function MatrixSynapseDoc() {
           </p>
 
           <ol className="space-y-5">
-            <StepItem step={1} title="Step 1 — Provision User">
+            <StepItem step={1} title="Provision Account">
               <p>
-                Open SindriLab, navigate to{" "}
+                Open{" "}
                 <span className="font-medium text-primary">
-                  Applications &rarr; Matrix &rarr; Users
+                  Applications &rarr; Matrix &rarr; Settings
                 </span>
                 , create the new user account, and copy the generated
-                credentials (username, full Matrix ID, and temporary or
-                generated password).
+                credentials (username, full Matrix ID, and generated password).
               </p>
             </StepItem>
 
-            <StepItem step={2} title="Step 2 — Custom Homeserver Login">
+            <StepItem step={2} title="Sign In (Not Create Account)">
               <p>
-                Open <span className="font-medium text-primary">Element X</span>{" "}
-                and tap <span className="font-semibold text-primary">Sign in</span>{" "}
+                In <span className="font-medium text-primary">Element X</span>,
+                tap <span className="font-semibold text-primary">Sign in</span>{" "}
                 (do <span className="font-semibold text-primary">not</span> tap{" "}
                 <span className="italic text-primary">Create account</span>,
                 because public registration is disabled).
@@ -218,11 +226,11 @@ export function MatrixSynapseDoc() {
               />
             </StepItem>
 
-            <StepItem step={3} title="Step 3 — Save Recovery Key">
+            <StepItem step={3} title="Back Up Recovery Key">
               <p>
                 Immediately save the End-to-End Encryption (E2EE){" "}
                 <span className="font-semibold text-primary">Recovery Key</span>{" "}
-                in a password manager upon first sign-in.
+                in a password manager before signing out or changing devices.
               </p>
               <div className="rounded-lg border border-accent/30 bg-accent/10 p-3.5">
                 <div className="flex items-start gap-2.5">
@@ -232,8 +240,8 @@ export function MatrixSynapseDoc() {
                       Important:
                     </span>{" "}
                     Without the Recovery Key (or another verified active
-                    session), encrypted message history cannot be decrypted if
-                    Element X is reinstalled or the device is replaced.
+                    session), encrypted message history cannot be recovered if
+                    you sign out, reinstall Element X, or replace your device.
                   </p>
                 </div>
               </div>
@@ -242,192 +250,209 @@ export function MatrixSynapseDoc() {
         </div>
       </section>
 
-      {/* 3. Known Pitfalls & Troubleshooting */}
+      {/* 3. Discovery & Federation Privacy Controls */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-accent-text" />
+          <SlidersHorizontal className="h-4 w-4 text-accent-text" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Known Pitfalls &amp; Troubleshooting
+            Discovery &amp; Federation Privacy Controls
           </h3>
         </div>
 
         <p className="text-sm leading-relaxed text-secondary">
-          Common operational issues encountered when running a private
-          family/team Synapse server behind Caddy, along with their exact fixes:
+          Manage local user discovery and external federation directly from{" "}
+          <span className="font-medium text-primary">
+            Applications &rarr; Matrix &rarr; Settings
+          </span>
+          . Toggling either switch updates{" "}
+          <InlineCode>/data/homeserver.yaml</InlineCode> and restarts Synapse
+          automatically:
         </p>
 
-        <div className="space-y-4">
-          {/* Pitfall 1 */}
-          <div className="rounded-xl border border-subtle bg-card p-4 space-y-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="rounded-xl border border-subtle bg-card p-4 space-y-3 sm:p-5">
             <div className="flex items-start gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
                 <Search className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted ring-1 ring-subtle">
-                    Pitfall 1
-                  </span>
-                  <h4 className="text-sm font-semibold text-primary">
-                    &ldquo;No results&rdquo; When Searching for Users
-                  </h4>
-                </div>
+                <h4 className="text-sm font-semibold text-primary">
+                  Local User Directory Search
+                </h4>
+                <InlineCode>search_all_users: true</InlineCode>
               </div>
             </div>
-
-            <div className="space-y-3 text-xs leading-relaxed text-secondary sm:text-sm">
-              <div className="rounded-lg border border-subtle bg-elevated/50 p-3.5">
-                <p>
-                  <span className="font-semibold text-primary">Cause:</span> By
-                  default, Synapse only searches users who already share a room,
-                  and Element X requires the leading{" "}
-                  <InlineCode>@</InlineCode> and full domain (
-                  <InlineCode>@username:matrix.&lt;your-domain&gt;</InlineCode>)
-                  to trigger a direct invite.
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <p>
-                  <span className="font-semibold text-primary">Fix:</span>{" "}
-                  Either enter the complete Matrix ID including{" "}
-                  <InlineCode>@</InlineCode> and tap{" "}
-                  <span className="font-medium text-primary">Invite</span> in
-                  the top-right corner, or enable global local directory search
-                  in <InlineCode>/data/homeserver.yaml</InlineCode> and restart
-                  the container:
-                </p>
-                <CodeBlock
-                  title="/data/homeserver.yaml"
-                  subtitle="Enable local user directory search"
-                  code={`user_directory:
-  enabled: true
-  search_all_users: true`}
-                />
-              </div>
-            </div>
+            <p className="text-xs leading-relaxed text-secondary sm:text-sm">
+              Allows local users to find each other by short username without
+              typing the full Matrix ID (
+              <InlineCode>@username:matrix.&lt;your-domain&gt;</InlineCode>).
+              Without this enabled, Synapse only returns users who already share
+              a room.
+            </p>
           </div>
 
-          {/* Pitfall 2 */}
-          <div className="rounded-xl border border-subtle bg-card p-4 space-y-4 sm:p-5">
+          <div className="rounded-xl border border-subtle bg-card p-4 space-y-3 sm:p-5">
             <div className="flex items-start gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
                 <ShieldAlert className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted ring-1 ring-subtle">
-                    Pitfall 2
-                  </span>
-                  <h4 className="text-sm font-semibold text-primary">
-                    Hanging Invites &amp; Federation Timeouts (Port{" "}
-                    <InlineCode>8448</InlineCode>)
-                  </h4>
-                </div>
+                <h4 className="text-sm font-semibold text-primary">
+                  Private Server Mode
+                </h4>
+                <InlineCode>federation_domain_whitelist: []</InlineCode>
               </div>
             </div>
-
-            <div className="space-y-3 text-xs leading-relaxed text-secondary sm:text-sm">
-              <div className="rounded-lg border border-subtle bg-elevated/50 p-3.5">
-                <p>
-                  <span className="font-semibold text-primary">Cause:</span>{" "}
-                  Sending an invite with a mistyped domain or omitting the{" "}
-                  <InlineCode>matrix.</InlineCode> subdomain (for example,{" "}
-                  <InlineCode>@user:sindrilab.com</InlineCode> instead of{" "}
-                  <InlineCode>@user:matrix.sindrilab.com</InlineCode>) causes
-                  Synapse to treat the target as a remote federated server and
-                  repeatedly time out trying to reach port{" "}
-                  <InlineCode>8448</InlineCode>.
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <p>
-                  <span className="font-semibold text-primary">Fix:</span> Lock
-                  a private family/team server to local-only delivery by
-                  disabling external federation in{" "}
-                  <InlineCode>/data/homeserver.yaml</InlineCode> and restarting
-                  the container:
-                </p>
-                <CodeBlock
-                  title="/data/homeserver.yaml"
-                  subtitle="Disable external federation (local-only mode)"
-                  code={`federation_domain_whitelist: []`}
-                />
-              </div>
-            </div>
+            <p className="text-xs leading-relaxed text-secondary sm:text-sm">
+              Disables external federation so invites with mistyped domains or
+              missing <InlineCode>matrix.</InlineCode> subdomains (for example,{" "}
+              <InlineCode>@user:example.com</InlineCode> instead of{" "}
+              <InlineCode>@user:matrix.example.com</InlineCode>) do not hang for
+              30 seconds trying to reach remote port{" "}
+              <InlineCode>8448</InlineCode>.
+            </p>
           </div>
+        </div>
+      </section>
 
-          {/* Pitfall 3 */}
-          <div className="rounded-xl border border-subtle bg-card p-4 space-y-4 sm:p-5">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
-                <WifiOff className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted ring-1 ring-subtle">
-                    Pitfall 3
-                  </span>
-                  <h4 className="text-sm font-semibold text-primary">
-                    Web Terminal Disconnect (<InlineCode>WebSocket 1001</InlineCode>)
-                    on Container Restart
-                  </h4>
-                </div>
-              </div>
-            </div>
+      {/* 4. Voice & Video Calls (Element X / MatrixRTC + LiveKit) */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Video className="h-4 w-4 text-accent-text" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Voice &amp; Video Calls (Element X / MatrixRTC + LiveKit)
+          </h3>
+        </div>
 
-            <div className="space-y-3 text-xs leading-relaxed text-secondary sm:text-sm">
-              <div className="rounded-lg border border-subtle bg-elevated/50 p-3.5">
-                <p>
-                  <span className="font-semibold text-primary">Cause:</span>{" "}
-                  Running <InlineCode>docker restart matrix-synapse</InlineCode>{" "}
-                  inside SindriLab&apos;s browser terminal may close the active
-                  WebSocket connection (<InlineCode>status code: 1001</InlineCode>
-                  ) while the container cycles or your mobile screen sleeps.
+        <div className="rounded-xl border border-subtle bg-card p-4 space-y-4 sm:p-5">
+          <p className="text-xs leading-relaxed text-secondary sm:text-sm">
+            <span className="font-medium text-primary">Element X</span> uses{" "}
+            <span className="font-medium text-primary">MatrixRTC</span> (
+            <InlineCode>livekit-server</InlineCode> +{" "}
+            <InlineCode>lk-jwt-service</InlineCode>) rather than legacy
+            peer-to-peer WebRTC. Clicking{" "}
+            <span className="font-semibold text-primary">
+              Enable Video Calls
+            </span>{" "}
+            in{" "}
+            <span className="font-medium text-primary">
+              Applications &rarr; Matrix &rarr; Settings
+            </span>{" "}
+            automates the entire server-side stack:
+          </p>
+
+          <ul className="space-y-2.5 text-xs leading-relaxed text-secondary sm:text-sm">
+            <li className="flex items-start gap-2.5">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span>
+                Enables the required Synapse experimental MSC flags (
+                <InlineCode>msc3266</InlineCode>,{" "}
+                <InlineCode>msc4222</InlineCode>, and{" "}
+                <InlineCode>msc4140</InlineCode>) and restarts Synapse.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span>
+                Deploys the <InlineCode>matrix-livekit</InlineCode> SFU and{" "}
+                <InlineCode>matrix-lk-jwt</InlineCode> authentication service
+                containers.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span>
+                Opens the required UFW firewall ports (
+                <InlineCode>7881/tcp</InlineCode> and{" "}
+                <InlineCode>50100-50200/udp</InlineCode>) for WebRTC media
+                traffic.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span>
+                Configures{" "}
+                <InlineCode>/.well-known/matrix/client</InlineCode> (advertising{" "}
+                <InlineCode>org.matrix.msc4143.rtc_foci</InlineCode>) and{" "}
+                <InlineCode>/livekit/*</InlineCode> reverse-proxy routes in
+                Caddy.
+              </span>
+            </li>
+          </ul>
+
+          {/* Client .well-known Cache Pitfall */}
+          <div className="rounded-lg border border-accent/30 bg-accent/10 p-3.5 sm:p-4">
+            <div className="flex items-start gap-2.5">
+              <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-accent-text" />
+              <div className="min-w-0 flex-1 space-y-1.5 text-xs leading-relaxed text-secondary">
+                <p className="font-semibold text-primary">
+                  Client <InlineCode>.well-known</InlineCode> Cache Pitfall
                 </p>
-              </div>
-
-              <div className="space-y-2.5">
                 <p>
-                  <span className="font-semibold text-primary">Fix:</span> This
-                  is normal browser session behavior—the background Docker
-                  command still completes on the server. Reload the terminal tab
-                  and verify the container status:
+                  Element X caches{" "}
+                  <InlineCode>.well-known/matrix/client</InlineCode>{" "}
+                  aggressively. If the call button still says calls are disabled
+                  after enabling LiveKit on the server, tapping{" "}
+                  <span className="italic text-primary">Clear Cache</span> alone
+                  may not refresh <InlineCode>.well-known</InlineCode>.
                 </p>
-                <CodeBlock
-                  title="Verify Synapse container status"
-                  subtitle="Run after reloading the terminal"
-                  code={`docker ps`}
-                />
+                <p>
+                  Verify your{" "}
+                  <span className="font-semibold text-primary">
+                    Recovery Key
+                  </span>{" "}
+                  is safely backed up, then{" "}
+                  <span className="font-semibold text-primary">Sign out</span>{" "}
+                  and <span className="font-semibold text-primary">Sign in</span>{" "}
+                  again on each phone to load the updated server capabilities.
+                </p>
               </div>
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Summary Tip */}
-        <div className="rounded-xl border border-accent/30 bg-accent/10 p-4">
+      {/* 5. Web Terminal Troubleshooting Note */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 text-accent-text" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Web Terminal Note
+          </h3>
+        </div>
+
+        <div className="rounded-xl border border-subtle bg-card p-4 space-y-4 sm:p-5">
           <div className="flex items-start gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
-              <MessageCircle className="h-4 w-4" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
+              <WifiOff className="h-4 w-4" />
             </div>
-            <div className="min-w-0 flex-1 space-y-1 text-xs leading-relaxed text-secondary">
-              <p className="font-semibold text-primary">
-                Applying <InlineCode>homeserver.yaml</InlineCode> Changes
+            <div className="min-w-0 flex-1 space-y-1">
+              <h4 className="text-sm font-semibold text-primary">
+                Web Terminal Disconnect (<InlineCode>WebSocket 1001</InlineCode>
+                ) on Container Restart
+              </h4>
+              <p className="text-xs leading-relaxed text-secondary sm:text-sm">
+                Running <InlineCode>docker restart matrix-synapse</InlineCode>{" "}
+                inside SindriLab&apos;s browser terminal may disconnect the
+                active WebSocket session (
+                <InlineCode>status code: 1001</InlineCode>) while Docker
+                finishes restarting the container in the background or your
+                mobile screen sleeps.
               </p>
-              <p>
-                After editing <InlineCode>/data/homeserver.yaml</InlineCode>,
-                restart Synapse so the updated directory or federation settings
-                take effect:
-              </p>
-              <div className="pt-1">
-                <CodeBlock
-                  title="Restart Matrix Synapse"
-                  subtitle="SSH or SindriLab Web Terminal"
-                  code={`docker restart matrix-synapse`}
-                />
-              </div>
             </div>
+          </div>
+
+          <div className="space-y-2.5 text-xs leading-relaxed text-secondary sm:text-sm">
+            <p>
+              This is normal browser session behavior—the restart still
+              completes on the server. Reload the terminal tab and verify that
+              Synapse (and LiveKit containers, if enabled) are running:
+            </p>
+            <CodeBlock
+              title="Verify Matrix container status"
+              subtitle="Run after reloading the terminal"
+              code={`docker ps`}
+            />
           </div>
         </div>
       </section>

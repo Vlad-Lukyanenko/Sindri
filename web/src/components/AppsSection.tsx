@@ -9,7 +9,7 @@ import {
   MessageSquare,
   MessageCircle,
   User,
-  Users,
+  SlidersHorizontal,
   Layers,
   AlertTriangle,
   Rocket,
@@ -1053,8 +1053,8 @@ export function AppsSection({
                           onClick={() => onOpenMatrixUsers(app)}
                           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text ring-1 ring-accent/30 transition hover:bg-accent/25 cursor-pointer"
                         >
-                          <Users className="h-3.5 w-3.5" />
-                          Users
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          Settings
                         </button>
                       )}
 
