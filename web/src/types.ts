@@ -95,6 +95,7 @@ export interface SelfHostPanelResponse {
   message: string;
   logs: string;
   caddyEnabled: boolean;
+  selfRestarting?: boolean;
 }
 
 export type HardeningCheckStatus = "ok" | "warning";

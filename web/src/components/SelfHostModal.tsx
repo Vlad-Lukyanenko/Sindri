@@ -49,24 +49,44 @@ export function SelfHostModal({
     };
   }, []);
 
-  const waitForRestartAndReload = () => {
+  const waitForRestartAndReload = (previousBootId: string | null) => {
     setRestarting(true);
     let attempts = 0;
-    const maxAttempts = 30;
+    let sawRestarting = false;
+    const maxAttempts = 45;
 
     const poll = async () => {
       attempts += 1;
       try {
-        const res = await fetch("/api/auth/status", {
+        const res = await fetch("/health", {
           cache: "no-store",
-          credentials: "include",
         });
         if (res.ok) {
-          window.location.reload();
-          return;
+          let currentBootId: string | null = null;
+          try {
+            const data = (await res.json()) as { bootId?: string };
+            if (typeof data?.bootId === "string" && data.bootId.length > 0) {
+              currentBootId = data.bootId;
+            }
+          } catch {
+            // Older health payload without bootId
+          }
+
+          const isNewInstance =
+            previousBootId && currentBootId
+              ? currentBootId !== previousBootId
+              : sawRestarting || attempts >= 4;
+
+          if (isNewInstance) {
+            window.location.reload();
+            return;
+          }
+        } else {
+          sawRestarting = true;
         }
       } catch {
-        // Container is still restarting
+        // Container is restarting
+        sawRestarting = true;
       }
 
       if (attempts >= maxAttempts) {
@@ -85,7 +105,7 @@ export function SelfHostModal({
     // Wait for the detached 2s container swap to begin before polling
     pollTimerRef.current = window.setTimeout(() => {
       void poll();
-    }, 4000);
+    }, 2500);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -114,6 +134,19 @@ export function SelfHostModal({
     setRestarting(false);
     setDeploying(true);
 
+    let previousBootId: string | null = null;
+    try {
+      const healthRes = await fetch("/health", { cache: "no-store" });
+      if (healthRes.ok) {
+        const healthData = (await healthRes.json()) as { bootId?: string };
+        if (typeof healthData?.bootId === "string") {
+          previousBootId = healthData.bootId;
+        }
+      }
+    } catch {
+      // Ignore pre-flight health check errors
+    }
+
     try {
       const response = await serversApi.selfHost(server.id, {
         domain: cleanedDomain,
@@ -122,8 +155,8 @@ export function SelfHostModal({
       });
       setResult(response);
       onDeployed(response);
-      if (isSelfTarget) {
-        waitForRestartAndReload();
+      if (response.selfRestarting || isSelfTarget) {
+        waitForRestartAndReload(previousBootId);
       }
     } catch (err) {
       const isProxyRestartDrop =
@@ -134,7 +167,7 @@ export function SelfHostModal({
           err instanceof TypeError);
 
       if (isProxyRestartDrop) {
-        waitForRestartAndReload();
+        waitForRestartAndReload(previousBootId);
       } else if (err instanceof ApiError) {
         setError(err.message);
         if (err.logs) {

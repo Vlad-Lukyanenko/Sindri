@@ -183,7 +183,8 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+var bootId = Guid.NewGuid().ToString("N");
+app.MapGet("/health", () => Results.Ok(new { status = "ok", bootId }));
 app.MapControllers();
 app.MapHub<TerminalHub>("/hubs/terminal");
 app.MapHub<SshShellHub>("/hubs/shell");

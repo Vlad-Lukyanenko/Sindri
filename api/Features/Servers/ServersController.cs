@@ -557,13 +557,21 @@ public partial class ServersController(
                 logs.AppendLine("Synced local SMTP configuration into /opt/sindrilab/.env (mode 600).");
             }
 
-            var panelRunningCheck = await ssh.RunCommandAsync(
+            var panelInspectCheck = await ssh.RunCommandAsync(
                 server,
-                $"{dockerPrefix}docker inspect -f '{{{{.State.Running}}}}' sindrilab-panel 2>/dev/null || echo false",
+                $"{dockerPrefix}docker inspect -f '{{{{.State.Running}}}}|{{{{.Id}}}}' sindrilab-panel 2>/dev/null || echo 'false|'",
                 ct);
-            var panelAlreadyRunning = string.Equals(panelRunningCheck.StdOut.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+            var inspectParts = panelInspectCheck.StdOut.Trim().Split('|', 2);
+            var panelAlreadyRunning = inspectParts.Length > 0 &&
+                string.Equals(inspectParts[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+            var remotePanelContainerId = inspectParts.Length > 1 ? inspectParts[1].Trim() : string.Empty;
+            var localContainerId = Environment.MachineName.Trim();
+            var isSameContainer = System.IO.File.Exists("/.dockerenv")
+                && !string.IsNullOrWhiteSpace(localContainerId)
+                && !string.IsNullOrWhiteSpace(remotePanelContainerId)
+                && remotePanelContainerId.StartsWith(localContainerId, StringComparison.OrdinalIgnoreCase);
             var isSelfUpdate = panelAlreadyRunning &&
-                string.Equals(Request.Host.Host, domain, StringComparison.OrdinalIgnoreCase);
+                (isSameContainer || string.Equals(Request.Host.Host, domain, StringComparison.OrdinalIgnoreCase));
 
             var buildScript = $$"""
                 set -e
@@ -759,16 +767,26 @@ public partial class ServersController(
 
             if (isSelfUpdate)
             {
-                // Launch container swap in a detached session after a short delay so this HTTP 200 response
-                // reaches the browser before Docker stops the current sindrilab-panel container.
+                // Launch container swap in a completely isolated transient systemd unit (immune to sshd cgroup
+                // teardown, KillUserProcesses=yes, SIGHUP, and SIGPIPE) after a short delay so this HTTP 200
+                // response reaches the browser before Docker stops the current sindrilab-panel container.
                 var detachedSwapCmd = $$"""
-                    if command -v setsid >/dev/null 2>&1; then
-                      setsid sh -c 'sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/tmp/sindrilab-redeploy.log 2>&1 &
+                    if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && {{sudo}}systemd-run --quiet --collect --unit="sindrilab-redeploy-$(date +%s)" /bin/sh -c 'sleep 2 && docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate >/opt/sindrilab/redeploy.log 2>&1' 2>/dev/null; then
+                      :
+                    elif command -v setsid >/dev/null 2>&1; then
+                      setsid sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
                     else
-                      nohup sh -c 'sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/tmp/sindrilab-redeploy.log 2>&1 &
+                      nohup sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
                     fi
                     """;
-                await ssh.RunCommandAsync(server, detachedSwapCmd, ct);
+                var swapResult = await ssh.RunCommandAsync(server, detachedSwapCmd, ct);
+                if (swapResult.ExitCode != 0)
+                {
+                    var err = !string.IsNullOrWhiteSpace(swapResult.StdErr)
+                        ? $"Failed to schedule panel restart: {swapResult.StdErr.Trim()}"
+                        : $"Failed to schedule panel restart (exit {swapResult.ExitCode}).";
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+                }
             }
 
             return Ok(new SelfHostPanelResponse(
@@ -780,7 +798,8 @@ public partial class ServersController(
                 commitHash,
                 summaryMessage,
                 logs.ToString(),
-                server.CaddyEnabled));
+                server.CaddyEnabled,
+                isSelfUpdate));
         }
         catch (Exception ex)
         {

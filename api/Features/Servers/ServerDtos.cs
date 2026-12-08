@@ -90,4 +90,5 @@ public record SelfHostPanelResponse(
     string? CommitHash,
     string Message,
     string Logs,
-    bool CaddyEnabled);
+    bool CaddyEnabled,
+    bool SelfRestarting = false);
