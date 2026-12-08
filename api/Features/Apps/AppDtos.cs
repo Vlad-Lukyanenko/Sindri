@@ -47,6 +47,27 @@ public record MatrixMetadataDto(
     int TotalContainers,
     IReadOnlyList<StackContainerStatusDto> Containers);
 
+public record MatrixUserDto(
+    string Name,
+    bool Admin,
+    bool Deactivated);
+
+public record MatrixUsersResponseDto(
+    string ServerName,
+    string ContainerName,
+    IReadOnlyList<MatrixUserDto> Users);
+
+public record CreateMatrixUserRequest(
+    [Required, MaxLength(64)] string Username,
+    [Required, MinLength(8), MaxLength(256)] string Password,
+    bool IsAdmin = false);
+
+public record CreateMatrixUserResponseDto(
+    string MatrixId,
+    string Username,
+    string ServerName,
+    bool IsAdmin);
+
 public record WebAppSummaryDto(
     Guid Id,
     Guid ServerId,
@@ -170,13 +191,27 @@ public static partial class WebAppValidators
     [GeneratedRegex(@"^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$", RegexOptions.Compiled)]
     private static partial Regex DomainRegex();
 
-    [GeneratedRegex(@"^[a-z0-9._=-]+$", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^[a-z0-9._=-]{1,64}$", RegexOptions.Compiled)]
     private static partial Regex MatrixUsernameRegex();
 
+    [GeneratedRegex(@"^[a-zA-Z0-9_.-]+$", RegexOptions.Compiled)]
+    private static partial Regex ContainerNameRegex();
+
     public static bool IsValidMatrixUsername(string? username) =>
-        !string.IsNullOrWhiteSpace(username)
-        && username.Length <= 64
+        !string.IsNullOrEmpty(username)
         && MatrixUsernameRegex().IsMatch(username);
+
+    public static bool IsValidMatrixPassword(string? password) =>
+        !string.IsNullOrEmpty(password)
+        && password.Length is >= 8 and <= 256
+        && !password.Contains('\r')
+        && !password.Contains('\n')
+        && !password.Contains('\0');
+
+    public static bool IsValidContainerName(string? containerName) =>
+        !string.IsNullOrWhiteSpace(containerName)
+        && containerName.Length <= 128
+        && ContainerNameRegex().IsMatch(containerName);
 
     public static bool IsValidName(string? name) =>
         !string.IsNullOrWhiteSpace(name)

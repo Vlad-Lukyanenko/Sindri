@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
@@ -1561,6 +1562,280 @@ public class AppsController(
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
+    }
+
+    private static readonly JsonSerializerOptions MatrixJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private sealed record MatrixContainerTarget(
+        WebApp? App,
+        string ContainerName,
+        string ServerName);
+
+    [HttpGet("matrix/users")]
+    public async Task<ActionResult<MatrixUsersResponseDto>> ListMatrixUsers(
+        Guid serverId,
+        [FromQuery] Guid? appId = null,
+        CancellationToken ct = default)
+    {
+        var server = await db.Servers.FindAsync([serverId], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        if (!server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Docker is not installed on this server." });
+        }
+
+        try
+        {
+            var target = await ResolveMatrixTargetAsync(server, appId, ct);
+            if (target is null)
+            {
+                return NotFound(new { error = "No running Matrix (Synapse) container was found on this server." });
+            }
+
+            var prefix = DockerCommandService.DockerPrefix(server);
+            var queryCmd =
+                $"{prefix}docker exec '{target.ContainerName}' python3 -c \"import sqlite3, json; conn=sqlite3.connect('file:/data/homeserver.db?mode=ro', uri=True); rows=conn.execute('SELECT name, admin, deactivated FROM users ORDER BY creation_ts').fetchall(); conn.close(); print(json.dumps([{{'name': r[0], 'admin': bool(r[1]), 'deactivated': bool(r[2])}} for r in rows]))\"";
+
+            var queryRes = await ssh.RunCommandAsync(server, queryCmd, ct);
+            if (queryRes.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(queryRes.StdErr)
+                    ? $"Failed to query Matrix users database (exit {queryRes.ExitCode})."
+                    : queryRes.StdErr.Trim();
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            var jsonPayload = queryRes.StdOut
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .LastOrDefault(line => line.StartsWith('[') && line.EndsWith(']'))
+                ?? queryRes.StdOut.Trim();
+
+            var users = string.IsNullOrWhiteSpace(jsonPayload)
+                ? new List<MatrixUserDto>()
+                : JsonSerializer.Deserialize<List<MatrixUserDto>>(jsonPayload, MatrixJsonOptions) ?? [];
+
+            var serverName = target.ServerName;
+            if (string.IsNullOrWhiteSpace(serverName))
+            {
+                var firstWithDomain = users.FirstOrDefault(u => u.Name.Contains(':'));
+                if (firstWithDomain is not null)
+                {
+                    var colonIdx = firstWithDomain.Name.IndexOf(':');
+                    if (colonIdx > 0 && colonIdx + 1 < firstWithDomain.Name.Length)
+                    {
+                        serverName = firstWithDomain.Name[(colonIdx + 1)..].Trim();
+                    }
+                }
+            }
+
+            return Ok(new MatrixUsersResponseDto(serverName, target.ContainerName, users));
+        }
+        catch (JsonException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Failed to parse Matrix user list returned by Synapse." });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("matrix/users")]
+    public async Task<ActionResult<CreateMatrixUserResponseDto>> CreateMatrixUser(
+        Guid serverId,
+        [FromBody] CreateMatrixUserRequest request,
+        [FromQuery] Guid? appId = null,
+        CancellationToken ct = default)
+    {
+        var server = await db.Servers.FindAsync([serverId], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        if (!server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Docker is not installed on this server." });
+        }
+
+        var username = (request.Username ?? string.Empty).Trim().ToLowerInvariant();
+        if (!WebAppValidators.IsValidMatrixUsername(username))
+        {
+            return BadRequest(new
+            {
+                error = "Username must be 1–64 characters and contain only lowercase letters, digits, and . _ = - characters."
+            });
+        }
+
+        if (!WebAppValidators.IsValidMatrixPassword(request.Password))
+        {
+            return BadRequest(new
+            {
+                error = "Password must be between 8 and 256 characters and cannot contain line breaks."
+            });
+        }
+
+        try
+        {
+            var target = await ResolveMatrixTargetAsync(server, appId, ct);
+            if (target is null)
+            {
+                return NotFound(new { error = "No running Matrix (Synapse) container was found on this server." });
+            }
+
+            var prefix = DockerCommandService.DockerPrefix(server);
+            var escapedUser = AppCatalogRegistry.EscapeSingleQuotes(username);
+            var escapedPass = AppCatalogRegistry.EscapeSingleQuotes(request.Password);
+            var adminFlag = request.IsAdmin ? "--admin" : "--no-admin";
+            var registerCmd =
+                $"{prefix}docker exec '{target.ContainerName}' register_new_matrix_user -u '{escapedUser}' -p '{escapedPass}' {adminFlag} -c /data/homeserver.yaml http://localhost:8008";
+
+            var startedAt = DateTime.UtcNow;
+            var registerRes = await ssh.RunCommandAsync(server, registerCmd, ct);
+            var serverName = target.ServerName;
+            var matrixId = string.IsNullOrWhiteSpace(serverName)
+                ? $"@{username}"
+                : $"@{username}:{serverName}";
+
+            if (registerRes.ExitCode != 0)
+            {
+                var combined = $"{registerRes.StdOut}\n{registerRes.StdErr}";
+                if (combined.Contains("User ID already taken", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Conflict(new { error = $"User '{matrixId}' already exists." });
+                }
+
+                var rawErr = string.IsNullOrWhiteSpace(registerRes.StdErr)
+                    ? registerRes.StdOut.Trim()
+                    : registerRes.StdErr.Trim();
+                var safeErr = string.IsNullOrWhiteSpace(rawErr)
+                    ? $"Failed to create Matrix user '{matrixId}' (exit {registerRes.ExitCode})."
+                    : rawErr.Replace(request.Password, "[REDACTED]", StringComparison.Ordinal);
+
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = safeErr });
+            }
+
+            var finishedAt = DateTime.UtcNow;
+            db.DeploymentRecords.Add(new DeploymentRecord
+            {
+                Id = Guid.NewGuid(),
+                WebAppId = target.App?.Id,
+                ServerId = serverId,
+                AppName = target.App?.Name ?? target.ContainerName,
+                SourceType = "MatrixUser",
+                CatalogImage = target.App?.DockerImage ?? "matrixdotorg/synapse:latest",
+                Status = "Success",
+                Branch = null,
+                CommitHash = null,
+                CommitMessage = $"Created Matrix user {matrixId}{(request.IsAdmin ? " (Admin)" : string.Empty)}",
+                Logs = $"Created Matrix user '{matrixId}' (admin: {request.IsAdmin}) in container '{target.ContainerName}'.",
+                StartedAt = startedAt,
+                FinishedAt = finishedAt
+            });
+            await db.SaveChangesAsync(ct);
+            cache.Remove(OverviewController.CacheKey);
+
+            return StatusCode(
+                StatusCodes.Status201Created,
+                new CreateMatrixUserResponseDto(matrixId, username, serverName, request.IsAdmin));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var safeMessage = ex.Message.Replace(request.Password, "[REDACTED]", StringComparison.Ordinal);
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = safeMessage });
+        }
+    }
+
+    private async Task<MatrixContainerTarget?> ResolveMatrixTargetAsync(
+        Server server,
+        Guid? appId,
+        CancellationToken ct)
+    {
+        WebApp? matrixApp;
+        if (appId.HasValue)
+        {
+            matrixApp = await db.WebApps
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == appId.Value && a.ServerId == server.Id, ct);
+        }
+        else
+        {
+            matrixApp = await db.WebApps
+                .AsNoTracking()
+                .Where(a => a.ServerId == server.Id &&
+                    ((a.SourceType == "Catalog" && a.TemplateId == AppCatalogRegistry.MatrixTemplateId) ||
+                     (a.DockerImage != null && a.DockerImage.Contains("synapse"))))
+                .OrderByDescending(a => a.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var psCmd = $"{prefix}docker ps --filter \"status=running\" --format '{{{{.Names}}}}|{{{{.Image}}}}'";
+        var psRes = await ssh.RunCommandAsync(server, psCmd, ct);
+        if (psRes.ExitCode != 0 || string.IsNullOrWhiteSpace(psRes.StdOut))
+        {
+            return null;
+        }
+
+        string? containerName = null;
+        string? imageFallbackName = null;
+
+        foreach (var rawLine in psRes.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = rawLine.Split('|', 2);
+            if (parts.Length < 2)
+            {
+                continue;
+            }
+
+            var name = parts[0].Trim();
+            var image = parts[1].Trim();
+
+            if (matrixApp is not null && string.Equals(name, matrixApp.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                containerName = name;
+                break;
+            }
+
+            if (imageFallbackName is null && image.Contains("matrixdotorg/synapse", StringComparison.OrdinalIgnoreCase))
+            {
+                imageFallbackName = name;
+            }
+        }
+
+        containerName ??= imageFallbackName;
+        if (!WebAppValidators.IsValidContainerName(containerName))
+        {
+            return null;
+        }
+
+        var serverName = matrixApp?.Domain?.Trim();
+        if (string.IsNullOrWhiteSpace(serverName) && matrixApp is not null)
+        {
+            var env = secretProtector.UnprotectOptional(matrixApp.EncryptedEnvVars);
+            serverName = AppCatalogRegistry.GetEnvVar(env, "SYNAPSE_SERVER_NAME")?.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(serverName))
+        {
+            var extractCmd =
+                $"{prefix}docker exec '{containerName}' python3 -c \"import re; txt=open('/data/homeserver.yaml').read(); m=re.search(r'(?m)^[ \\t]*server_name:[ \\t]*[\\\"\\x27]?([^\\\"\\x27#\\r\\n]+)', txt); print(m.group(1).strip() if m else '')\"";
+            var extractRes = await ssh.RunCommandAsync(server, extractCmd, ct);
+            if (extractRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(extractRes.StdOut))
+            {
+                serverName = extractRes.StdOut.Trim();
+            }
+        }
+
+        return new MatrixContainerTarget(matrixApp, containerName!, serverName ?? string.Empty);
     }
 
     private async Task<string?> FindConflictingHostPortAppAsync(

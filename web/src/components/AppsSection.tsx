@@ -9,6 +9,7 @@ import {
   MessageSquare,
   MessageCircle,
   User,
+  Users,
   Layers,
   AlertTriangle,
   Rocket,
@@ -57,6 +58,7 @@ interface AppsSectionProps {
   onRollbackApp: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
   onOpenHistory: (app: WebApp) => void;
+  onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onDeleteApp: (app: WebApp, removeVolumes?: boolean) => void;
 }
@@ -116,6 +118,7 @@ export function AppsSection({
   onRollbackApp,
   onOpenLogs,
   onOpenHistory,
+  onOpenMatrixUsers,
   onOpenDocs,
   onDeleteApp,
 }: AppsSectionProps) {
@@ -230,7 +233,9 @@ export function AppsSection({
             const isAdGuardHome = isCatalog && app.templateId?.toLowerCase() === "adguard-home";
             const isNextcloud = isCatalog && app.templateId?.toLowerCase() === "nextcloud";
             const isMattermost = isCatalog && app.templateId?.toLowerCase() === "mattermost";
-            const isMatrix = isCatalog && app.templateId?.toLowerCase() === "matrix";
+            const isMatrix =
+              (isCatalog && app.templateId?.toLowerCase() === "matrix") ||
+              (app.dockerImage?.toLowerCase().includes("matrixdotorg/synapse") ?? false);
             const template = isCatalog
               ? appCatalog.find((t) => t.id === app.templateId) ?? null
               : null;
@@ -1040,6 +1045,17 @@ export function AppsSection({
                             Rollback
                           </button>
                         </>
+                      )}
+
+                      {isMatrix && onOpenMatrixUsers && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenMatrixUsers(app)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text ring-1 ring-accent/30 transition hover:bg-accent/25 cursor-pointer"
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          Users
+                        </button>
                       )}
 
                       {(isWgEasy || isAdGuardHome) && (

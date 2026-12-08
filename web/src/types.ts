@@ -347,6 +347,31 @@ export interface MatrixMetadata {
   containers: StackContainerStatus[];
 }
 
+export interface MatrixUser {
+  name: string;
+  admin: boolean;
+  deactivated: boolean;
+}
+
+export interface MatrixUsersResponse {
+  serverName: string;
+  containerName: string;
+  users: MatrixUser[];
+}
+
+export interface CreateMatrixUserRequest {
+  username: string;
+  password: string;
+  isAdmin: boolean;
+}
+
+export interface CreateMatrixUserResponse {
+  matrixId: string;
+  username: string;
+  serverName: string;
+  isAdmin: boolean;
+}
+
 export interface InstallCatalogAppRequest {
   templateId: string;
   name: string;
@@ -472,12 +497,13 @@ export interface OverviewActivity {
   appId: string | null;
   appName: string;
   status: "InProgress" | "Success" | "Failed" | string;
-  sourceType: "Git" | "Catalog" | string;
+  sourceType: "Git" | "Catalog" | "MatrixUser" | string;
   catalogImage?: string | null;
   branch: string | null;
   commitHash: string | null;
   startedAt: string;
   finishedAt: string | null;
+  message?: string | null;
 }
 
 export interface OverviewResponse {

@@ -18,6 +18,7 @@ import { ConnectionInfoModal } from "./components/ConnectionInfoModal";
 import { AppsSection } from "./components/AppsSection";
 import { AppModal } from "./components/AppModal";
 import { InstallAppModal } from "./components/InstallAppModal";
+import { MatrixUsersModal } from "./components/MatrixUsersModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
 import { ServerHardeningModal } from "./components/ServerHardeningModal";
 import { SelfHostModal } from "./components/SelfHostModal";
@@ -270,6 +271,7 @@ export default function App() {
   const [installAppModalOpen, setInstallAppModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<WebApp | null>(null);
   const [historyApp, setHistoryApp] = useState<WebApp | null>(null);
+  const [matrixUsersApp, setMatrixUsersApp] = useState<WebApp | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
@@ -1170,6 +1172,7 @@ export default function App() {
                   onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
                   onOpenHistory={(app) => setHistoryApp(app)}
+                  onOpenMatrixUsers={(app) => setMatrixUsersApp(app)}
                   onOpenDocs={(docId) => openDocs(docId)}
                   onDeleteApp={(app, removeVolumes) =>
                     void handleDeleteApp(app, removeVolumes)
@@ -1324,6 +1327,15 @@ export default function App() {
         <DeploymentHistoryModal
           app={historyApp}
           onClose={() => setHistoryApp(null)}
+        />
+      )}
+
+      {matrixUsersApp && selectedServer && (
+        <MatrixUsersModal
+          server={selectedServer}
+          app={matrixUsersApp}
+          onClose={() => setMatrixUsersApp(null)}
+          onUserCreated={() => setOverviewRefreshTrigger((n) => n + 1)}
         />
       )}
 

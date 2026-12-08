@@ -5,6 +5,8 @@ import type {
   CatalogService,
   ContainerAction,
   ContainerItem,
+  CreateMatrixUserRequest,
+  CreateMatrixUserResponse,
   CreateServerRequest,
   CreateWebAppRequest,
   DeployedService,
@@ -15,6 +17,7 @@ import type {
   InstallCatalogAppRequest,
   LinkServiceRequest,
   LinkServiceResponse,
+  MatrixUsersResponse,
   OverviewResponse,
   SelfHostPanelRequest,
   SelfHostPanelResponse,
@@ -294,6 +297,22 @@ export const appsApi = {
     request<AdGuardWireGuardLinkResponse>(
       `/api/servers/${serverId}/apps/${appId}/adguard/unlink-wireguard`,
       { method: "POST" }
+    ),
+  listMatrixUsers: (serverId: string, appId?: string) =>
+    request<MatrixUsersResponse>(
+      `/api/servers/${serverId}/apps/matrix/users${appId ? `?appId=${encodeURIComponent(appId)}` : ""}`
+    ),
+  createMatrixUser: (
+    serverId: string,
+    data: CreateMatrixUserRequest,
+    appId?: string
+  ) =>
+    request<CreateMatrixUserResponse>(
+      `/api/servers/${serverId}/apps/matrix/users${appId ? `?appId=${encodeURIComponent(appId)}` : ""}`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      }
     ),
   delete: (serverId: string, appId: string, removeVolumes = true) =>
     request<void>(

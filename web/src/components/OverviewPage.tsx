@@ -18,6 +18,7 @@ import {
   Server as ServerIcon,
   ShieldCheck,
   Terminal,
+  UserPlus,
   WifiOff,
   XCircle,
 } from "lucide-react";
@@ -788,7 +789,15 @@ export function OverviewPage({
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-secondary">
-                            {item.sourceType?.toLowerCase() === "catalog" ? (
+                            {item.sourceType?.toLowerCase() === "matrixuser" ? (
+                              <span
+                                title={item.message ?? "Matrix user created"}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2 py-0.5 font-sans text-[11px] font-medium text-secondary"
+                              >
+                                <UserPlus className="h-3 w-3 shrink-0 text-accent-text" />
+                                {item.message || "Matrix User Created"}
+                              </span>
+                            ) : item.sourceType?.toLowerCase() === "catalog" ? (
                               <span
                                 title={item.catalogImage ?? "Installed from App Catalog"}
                                 className="inline-flex items-center gap-1.5 rounded-md border border-subtle bg-elevated px-2 py-0.5 font-sans text-[11px] font-medium text-secondary"

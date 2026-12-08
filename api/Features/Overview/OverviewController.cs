@@ -71,7 +71,8 @@ public class OverviewController(
                 d.Branch,
                 d.CommitHash,
                 d.StartedAt,
-                d.FinishedAt))
+                d.FinishedAt,
+                d.CommitMessage))
             .ToListAsync(ct);
 
         var legacyCatalogActivities = await db.WebApps

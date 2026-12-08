@@ -48,7 +48,8 @@ public record OverviewActivityDto(
     string? Branch,
     string? CommitHash,
     DateTime StartedAt,
-    DateTime? FinishedAt);
+    DateTime? FinishedAt,
+    string? Message = null);
 
 public record OverviewResponseDto(
     OverviewSummaryDto Summary,
