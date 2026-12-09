@@ -1,0 +1,191 @@
+import { useState } from "react";
+import type { WebApp } from "../../types";
+import type { AppCardModel } from "./appCardModel";
+import { AppCardHeader } from "./AppCardHeader";
+import { AppCardActions } from "./AppCardActions";
+import {
+  CreativeNote,
+  MattermostDetails,
+  MatrixDetails,
+  NextcloudDetails,
+  ShotShareNote,
+  WgEasyInsideUrl,
+} from "./AppStackDetails";
+import {
+  DeveloperToolDetails,
+  OpenClawDetails,
+  PicoShareDetails,
+  ZiplineDetails,
+} from "./AppCredentials";
+import { AdGuardHomeDetails } from "./AdGuardHomeDetails";
+
+interface AppCardProps {
+  app: WebApp;
+  model: AppCardModel;
+  hasImageUpdate: boolean;
+  deletingId: string | null;
+  restartingId: string | null;
+  stoppingId?: string | null;
+  linkingAdGuardId?: string | null;
+  checkingAdGuardStatus?: boolean;
+  checkingUpdates: boolean;
+  hasWgEasyOnServer: boolean;
+  onRestart: (app: WebApp) => void;
+  onStop?: (app: WebApp) => void;
+  onDeploy: (app: WebApp) => void;
+  onOpenHistory: (app: WebApp) => void;
+  onOpenLogs: (app: WebApp) => void;
+  onOpenMatrixUsers?: (app: WebApp) => void;
+  onOpenDocs: (docId: string) => void;
+  onEdit: (app: WebApp) => void;
+  onDelete: (app: WebApp, removeVolumes?: boolean) => void;
+  onLinkAdGuard?: (app: WebApp) => void;
+  onUnlinkAdGuard?: (app: WebApp) => void;
+  onRefresh?: () => void;
+  onRequestUpdate: (app: WebApp) => void;
+  onRequestRollback: (app: WebApp) => void;
+  onRequestUninstall: (app: WebApp) => void;
+}
+
+export function AppCard({
+  app,
+  model,
+  hasImageUpdate,
+  deletingId,
+  restartingId,
+  stoppingId,
+  linkingAdGuardId,
+  checkingAdGuardStatus = false,
+  checkingUpdates,
+  hasWgEasyOnServer,
+  onRestart,
+  onStop,
+  onDeploy,
+  onOpenHistory,
+  onOpenLogs,
+  onOpenMatrixUsers,
+  onOpenDocs,
+  onEdit,
+  onDelete,
+  onLinkAdGuard,
+  onUnlinkAdGuard,
+  onRefresh,
+  onRequestUpdate,
+  onRequestRollback,
+  onRequestUninstall,
+}: AppCardProps) {
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  const handleCopyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(url);
+      setTimeout(() => {
+        setCopiedUrl((prev) => (prev === url ? null : prev));
+      }, 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const isDeleting = deletingId === app.id;
+  const isRestarting = restartingId === app.id;
+  const isDeploying =
+    app.lastDeployStatus === "Queued" || app.lastDeployStatus === "Building";
+  const isStopping = stoppingId === app.id;
+  const isLinkingAdGuard = linkingAdGuardId === app.id;
+
+  return (
+    <div className="flex min-w-0 flex-col justify-between rounded-xl border border-subtle bg-card/60 p-4">
+      <div className="space-y-2.5">
+        <AppCardHeader
+          app={app}
+          model={model}
+          hasImageUpdate={hasImageUpdate}
+          hasWgEasyOnServer={hasWgEasyOnServer}
+        />
+
+        {model.nextcloudMeta && (
+          <NextcloudDetails
+            meta={model.nextcloudMeta}
+            copiedUrl={copiedUrl}
+            onCopy={handleCopyUrl}
+            checking={checkingAdGuardStatus}
+            onRefresh={onRefresh}
+          />
+        )}
+
+        {model.mattermostMeta && (
+          <MattermostDetails
+            meta={model.mattermostMeta}
+            checking={checkingAdGuardStatus}
+            onRefresh={onRefresh}
+          />
+        )}
+
+        {model.isOpenClaw && <OpenClawDetails app={app} />}
+
+        {model.isZipline && <ZiplineDetails copiedUrl={copiedUrl} onCopy={handleCopyUrl} />}
+
+        {model.isPicoShare && <PicoShareDetails app={app} />}
+        {model.isDeveloperTool && <DeveloperToolDetails app={app} />}
+
+        {model.isShotShare && <ShotShareNote />}
+
+        {model.isCreative && <CreativeNote />}
+
+        {model.matrixMeta && (
+          <MatrixDetails
+            meta={model.matrixMeta}
+            copiedUrl={copiedUrl}
+            onCopy={handleCopyUrl}
+            checking={checkingAdGuardStatus}
+            onRefresh={onRefresh}
+          />
+        )}
+
+        {model.wgInternalUrl && <WgEasyInsideUrl url={model.wgInternalUrl} />}
+
+        {model.adGuardMeta && (
+          <AdGuardHomeDetails
+            app={app}
+            adGuardMeta={model.adGuardMeta}
+            copiedUrl={copiedUrl}
+            onCopy={handleCopyUrl}
+            hasWgEasyOnServer={hasWgEasyOnServer}
+            isLinkingAdGuard={isLinkingAdGuard}
+            isRestarting={isRestarting}
+            isStopping={isStopping}
+            isCheckingStatus={checkingAdGuardStatus}
+            onRefresh={onRefresh}
+            onLink={onLinkAdGuard}
+            onUnlink={onUnlinkAdGuard}
+          />
+        )}
+      </div>
+
+      <AppCardActions
+        app={app}
+        model={model}
+        hasImageUpdate={hasImageUpdate}
+        isDeleting={isDeleting}
+        isRestarting={isRestarting}
+        isStopping={isStopping}
+        isDeploying={isDeploying}
+        checkingUpdates={checkingUpdates}
+        onRequestUpdate={onRequestUpdate}
+        onRequestRollback={onRequestRollback}
+        onRequestUninstall={onRequestUninstall}
+        onDelete={onDelete}
+        onRestart={onRestart}
+        onStop={onStop}
+        onDeploy={onDeploy}
+        onOpenHistory={onOpenHistory}
+        onOpenLogs={onOpenLogs}
+        onOpenMatrixUsers={onOpenMatrixUsers}
+        onOpenDocs={onOpenDocs}
+        onEdit={onEdit}
+      />
+    </div>
+  );
+}
