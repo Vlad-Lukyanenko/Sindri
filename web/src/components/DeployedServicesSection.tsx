@@ -47,7 +47,7 @@ export function DeployedServicesSection({
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
-          Deploy Service
+          Install Service
         </button>
       </div>
 
@@ -65,7 +65,7 @@ export function DeployedServicesSection({
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            Deploy Service
+            Install Service
           </button>
         </div>
       ) : (
