@@ -26,9 +26,9 @@ export const THEMES: readonly ThemeDefinition[] = [
   {
     id: "graphite",
     name: "Graphite",
-    description: "Neutral dark gray palette inspired by JetBrains Rider.",
+    description: "Balanced medium-gray palette with soft contrast for daytime comfort.",
     isDark: true,
-    themeColor: "#2b2d30",
+    themeColor: "#2c2f36",
     icon: Monitor,
   },
   {
