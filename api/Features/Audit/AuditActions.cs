@@ -52,6 +52,7 @@ public static class AuditActions
     public const string ContainerStop = "container.stop";
     public const string ContainerRestart = "container.restart";
     public const string ContainerRemove = "container.remove";
+    public const string ContainerShell = "container.shell";
 
     // Deployed services
     public const string ServiceConfigApply = "service.config.apply";

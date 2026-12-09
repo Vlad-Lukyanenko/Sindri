@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -12,12 +14,18 @@ namespace DevOpsTools.Api.Hubs;
 public class SshShellHub(
     AppDbContext db,
     SshClientService ssh,
-    IHubContext<SshShellHub> hubContext) : Hub
+    IHubContext<SshShellHub> hubContext,
+    IAuditService audit) : Hub
 {
     private static readonly ConcurrentDictionary<string, ShellSession> Sessions = new();
 
-    public async Task StartShell(Guid serverId, uint cols, uint rows)
+    public async Task StartShell(Guid serverId, uint cols, uint rows, string? containerName = null)
     {
+        if (containerName is not null && !ContainerNameValidator.IsValid(containerName))
+        {
+            throw new HubException("Invalid container name.");
+        }
+
         var connectionId = Context.ConnectionId;
         CleanupSession(connectionId);
 
@@ -41,12 +49,31 @@ public class SshShellHub(
             await client.ConnectAsync(cts.Token);
 
             stream = client.CreateShellStream("xterm-256color", safeCols, safeRows, 0, 0, 4096);
+
+            if (containerName is not null)
+            {
+                var command = DockerCommandService.BuildContainerShellCommand(server, containerName);
+                stream.Write(command + "\n");
+                stream.Flush();
+            }
+
             var session = new ShellSession(client, stream, cts);
 
             if (!Sessions.TryAdd(connectionId, session))
             {
                 session.Dispose();
                 return;
+            }
+
+            if (containerName is not null)
+            {
+                await audit.LogAsync(new AuditEvent(
+                    AuditCategories.App,
+                    AuditActions.ContainerShell,
+                    AuditTargetTypes.Container,
+                    containerName,
+                    containerName,
+                    $"Server {server.Name} ({server.Host})"));
             }
 
             _ = Task.Run(() => ReadLoopAsync(connectionId, session), CancellationToken.None);

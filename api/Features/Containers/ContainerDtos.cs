@@ -11,7 +11,9 @@ public record ContainerDto(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("ports")] string Ports,
     [property: JsonPropertyName("createdAt")] string CreatedAt,
-    [property: JsonPropertyName("isProtected")] bool IsProtected = false);
+    [property: JsonPropertyName("isProtected")] bool IsProtected = false,
+    [property: JsonPropertyName("composeProject")] string? ComposeProject = null,
+    [property: JsonPropertyName("composeService")] string? ComposeService = null);
 
 internal sealed record DockerPsLine(
     [property: JsonPropertyName("ID")] string? ID,
@@ -32,4 +34,19 @@ public static partial class ContainerIdValidator
 
     public static bool IsValid(string? containerId) =>
         !string.IsNullOrWhiteSpace(containerId) && ValidIdRegex().IsMatch(containerId);
+}
+
+/// <summary>
+/// Validator for Docker container names used when constructing an interactive
+/// container shell command. Unlike <see cref="ContainerIdValidator"/>, names are
+/// not length-capped and leading punctuation is rejected, which mirrors the
+/// <c>^[a-zA-Z0-9][a-zA-Z0-9_.-]*$</c> shape Docker itself enforces for names.
+/// </summary>
+public static partial class ContainerNameValidator
+{
+    [GeneratedRegex(@"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$", RegexOptions.Compiled)]
+    private static partial Regex ValidNameRegex();
+
+    public static bool IsValid(string? containerName) =>
+        !string.IsNullOrEmpty(containerName) && ValidNameRegex().IsMatch(containerName);
 }

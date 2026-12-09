@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { WebApp } from "../../types";
+import type { ContainerItem, WebApp } from "../../types";
 import type { AppCardModel } from "./appCardModel";
 import { AppCardHeader } from "./AppCardHeader";
 import { AppCardActions } from "./AppCardActions";
@@ -35,6 +35,7 @@ interface AppCardProps {
   onDeploy: (app: WebApp) => void;
   onOpenHistory: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
+  onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onEdit: (app: WebApp) => void;
@@ -63,6 +64,7 @@ export function AppCard({
   onDeploy,
   onOpenHistory,
   onOpenLogs,
+  onOpenShell,
   onOpenMatrixUsers,
   onOpenDocs,
   onEdit,
@@ -182,6 +184,7 @@ export function AppCard({
         onDeploy={onDeploy}
         onOpenHistory={onOpenHistory}
         onOpenLogs={onOpenLogs}
+        onOpenShell={onOpenShell}
         onOpenMatrixUsers={onOpenMatrixUsers}
         onOpenDocs={onOpenDocs}
         onEdit={onEdit}

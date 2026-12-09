@@ -23,8 +23,9 @@ import {
   UPTIME_KUMA_DOC_ID,
   WIREGUARD_DOC_ID,
 } from "../../docs/docsRegistry";
-import type { WebApp } from "../../types";
+import type { ContainerItem, WebApp } from "../../types";
 import type { AppCardModel } from "./appCardModel";
+import { AppShellAction } from "./AppShellAction";
 
 interface AppCardActionsProps {
   app: WebApp;
@@ -44,6 +45,7 @@ interface AppCardActionsProps {
   onDeploy: (app: WebApp) => void;
   onOpenHistory: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
+  onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onEdit: (app: WebApp) => void;
@@ -67,6 +69,7 @@ export function AppCardActions({
   onDeploy,
   onOpenHistory,
   onOpenLogs,
+  onOpenShell,
   onOpenMatrixUsers,
   onOpenDocs,
   onEdit,
@@ -224,6 +227,12 @@ export function AppCardActions({
               Logs
             </button>
           )}
+
+          <AppShellAction
+            containers={model.appContainers}
+            disabled={isDeploying || isRestarting || isStopping}
+            onSelect={(container) => onOpenShell(app, container)}
+          />
 
           {!model.isCatalog && (
             <button

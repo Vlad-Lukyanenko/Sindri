@@ -3,13 +3,21 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import * as signalR from "@microsoft/signalr";
-import { RefreshCw, Terminal as TerminalIcon } from "lucide-react";
+import {
+  RefreshCw,
+  Server as ServerIcon,
+  SquareTerminal,
+  Terminal as TerminalIcon,
+} from "lucide-react";
 import type { ThemeId } from "../themes/themes";
 import type { Server } from "../types";
 
 interface WebTerminalProps {
   server: Server;
   theme: ThemeId;
+  containerName?: string;
+  appName?: string;
+  onOpenHostShell?: () => void;
 }
 
 type ConnectionState = "connecting" | "connected" | "disconnected";
@@ -46,7 +54,13 @@ function readTerminalTheme(container: HTMLElement): ITheme {
   };
 }
 
-export function WebTerminal({ server, theme }: WebTerminalProps) {
+export function WebTerminal({
+  server,
+  theme,
+  containerName,
+  appName,
+  onOpenHostShell,
+}: WebTerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -156,7 +170,13 @@ export function WebTerminal({ server, theme }: WebTerminalProps) {
           return;
         }
         fitAddon.fit();
-        await connection.invoke("StartShell", server.id, term.cols, term.rows);
+        await connection.invoke(
+          "StartShell",
+          server.id,
+          term.cols,
+          term.rows,
+          containerName ?? null
+        );
         if (!disposed && stateRef.current !== "disconnected") {
           setStatus("connected", null);
           term.focus();
@@ -197,7 +217,7 @@ export function WebTerminal({ server, theme }: WebTerminalProps) {
       termRef.current = null;
       fitAddonRef.current = null;
     };
-  }, [server.id, reconnectTick, setStatus]);
+  }, [server.id, containerName, reconnectTick, setStatus]);
 
   useLayoutEffect(() => {
     const term = termRef.current;
@@ -228,16 +248,47 @@ export function WebTerminal({ server, theme }: WebTerminalProps) {
               ? `Connecting to ${server.username}@${server.host}...`
               : `Disconnected${statusNote ? ` — ${statusNote}` : ""}`}
           </span>
+
+          {containerName && (
+            <span
+              title={
+                appName
+                  ? `${appName} • Container ${containerName}`
+                  : `Container ${containerName}`
+              }
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-info/15 px-2 py-1 font-mono text-[11px] text-info ring-1 ring-info/40"
+            >
+              <SquareTerminal className="h-3 w-3 shrink-0" />
+              <span className="truncate">Container: {containerName}</span>
+            </span>
+          )}
         </div>
 
-        <button
-          onClick={() => setReconnectTick((t) => t + 1)}
-          disabled={connState === "connecting"}
-          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-code-border bg-code px-2.5 py-1 text-xs font-medium text-code-text transition hover:bg-code-header hover:border-strong disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`h-3 w-3 ${connState === "connecting" ? "animate-spin" : ""}`} />
-          Reconnect
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {containerName && onOpenHostShell && (
+            <button
+              onClick={onOpenHostShell}
+              title={
+                appName
+                  ? `Switch back to the host shell (${server.username}@${server.host})`
+                  : "Switch back to Host Shell"
+              }
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-code-border bg-code px-2.5 py-1 text-xs font-medium text-code-text transition hover:bg-code-header hover:border-strong cursor-pointer"
+            >
+              <ServerIcon className="h-3 w-3" />
+              Host Shell
+            </button>
+          )}
+
+          <button
+            onClick={() => setReconnectTick((t) => t + 1)}
+            disabled={connState === "connecting"}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-code-border bg-code px-2.5 py-1 text-xs font-medium text-code-text transition hover:bg-code-header hover:border-strong disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3 w-3 ${connState === "connecting" ? "animate-spin" : ""}`} />
+            Reconnect
+          </button>
+        </div>
       </div>
 
       <div

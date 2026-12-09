@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { Code2, GitBranch, RefreshCw } from "lucide-react";
-import type { AppUpdateStatus, CatalogAppTemplate, Server, WebApp } from "../types";
+import type {
+  AppUpdateStatus,
+  CatalogAppTemplate,
+  ContainerItem,
+  Server,
+  WebApp,
+} from "../types";
 import { appsApi } from "../api";
 import { CatalogInstallButton } from "./CatalogInstallButton";
 import { AppImageUpdateModal } from "./AppImageUpdateModal";
@@ -13,6 +19,7 @@ interface AppsSectionProps {
   server: Server;
   apps: WebApp[];
   appCatalog: CatalogAppTemplate[];
+  containers: ContainerItem[];
   deletingId: string | null;
   restartingId: string | null;
   stoppingId?: string | null;
@@ -30,6 +37,7 @@ interface AppsSectionProps {
   onRollbackApp: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
   onOpenHistory: (app: WebApp) => void;
+  onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onDeleteApp: (app: WebApp, removeVolumes?: boolean) => void;
@@ -60,6 +68,7 @@ export function AppsSection({
   server,
   apps,
   appCatalog,
+  containers,
   deletingId,
   restartingId,
   stoppingId = null,
@@ -77,6 +86,7 @@ export function AppsSection({
   onRollbackApp,
   onOpenLogs,
   onOpenHistory,
+  onOpenShell,
   onOpenMatrixUsers,
   onOpenDocs,
   onDeleteApp,
@@ -230,7 +240,7 @@ export function AppsSection({
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {apps.map((app) => {
             const hasImageUpdate = Boolean(updatesByName.get(app.name)?.hasUpdate);
-            const model = buildAppCardModel(app, server, appCatalog);
+            const model = buildAppCardModel(app, server, appCatalog, containers);
             return (
               <AppCard
                 key={app.id}
@@ -249,6 +259,7 @@ export function AppsSection({
                 onDeploy={onDeployApp}
                 onOpenHistory={onOpenHistory}
                 onOpenLogs={onOpenLogs}
+                onOpenShell={onOpenShell}
                 onOpenMatrixUsers={onOpenMatrixUsers}
                 onOpenDocs={onOpenDocs}
                 onEdit={onEditApp}

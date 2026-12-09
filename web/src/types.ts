@@ -268,6 +268,8 @@ export interface ContainerItem {
   ports: string;
   createdAt: string;
   isProtected?: boolean;
+  composeProject?: string | null;
+  composeService?: string | null;
 }
 
 export type ContainerAction = "start" | "stop" | "restart" | "remove";

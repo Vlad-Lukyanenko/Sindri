@@ -127,6 +127,22 @@ public class DockerCommandService(SshClientService ssh)
         return $"{DockerPrefix(server)}docker logs -f --tail {safeTail} {containerId}";
     }
 
+    public static string BuildContainerShellCommand(Server server, string containerName)
+    {
+        if (!ContainerNameValidator.IsValid(containerName))
+        {
+            throw new ArgumentException("Invalid container name.", nameof(containerName));
+        }
+
+        var docker = $"{DockerPrefix(server)}docker";
+        // Choose the shell solely from the availability probe (via `if`), then exec
+        // into the container. `exec` replaces the host shell so an interactive exit
+        // (non-zero or otherwise) closes the SSH channel without launching a second shell.
+        return $"if {docker} exec {containerName} test -x /bin/sh; then " +
+               $"exec {docker} exec -it {containerName} /bin/sh; " +
+               $"else exec {docker} exec -it {containerName} /bin/bash; fi";
+    }
+
     public async Task<List<ContainerDto>> ListContainersAsync(Server server, CancellationToken ct)
     {
         var cmd = $"{DockerPrefix(server)}docker ps -a --format '{{{{json .}}}}'";
@@ -164,10 +180,40 @@ public class DockerCommandService(SshClientService ssh)
                 parsed.Status ?? string.Empty,
                 parsed.Ports ?? string.Empty,
                 parsed.CreatedAt ?? string.Empty,
-                IsProtectedContainer(parsed.Names, parsed.Labels)));
+                IsProtectedContainer(parsed.Names, parsed.Labels),
+                GetComposeLabel(parsed.Labels, "com.docker.compose.project"),
+                GetComposeLabel(parsed.Labels, "com.docker.compose.service")));
         }
 
         return containers;
+    }
+
+    private static string? GetComposeLabel(string? labels, string key)
+    {
+        if (string.IsNullOrWhiteSpace(labels))
+        {
+            return null;
+        }
+
+        foreach (var entry in labels.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var sepIndex = entry.IndexOf('=');
+            if (sepIndex <= 0)
+            {
+                continue;
+            }
+
+            var entryKey = entry[..sepIndex].Trim();
+            if (!string.Equals(entryKey, key, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var value = entry[(sepIndex + 1)..].Trim();
+            return string.IsNullOrEmpty(value) ? null : value;
+        }
+
+        return null;
     }
 
     public async Task<bool> IsContainerProtectedAsync(Server server, string containerId, CancellationToken ct)

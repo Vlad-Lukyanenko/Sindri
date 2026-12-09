@@ -1,4 +1,14 @@
-import { Play, Square, RotateCw, Trash2, Terminal, Box, Loader2, ShieldCheck } from "lucide-react";
+import {
+  Play,
+  Square,
+  RotateCw,
+  Trash2,
+  Terminal,
+  SquareTerminal,
+  Box,
+  Loader2,
+  ShieldCheck,
+} from "lucide-react";
 import type { ContainerAction, ContainerItem } from "../types";
 import { useConfirm } from "./ConfirmDialog";
 
@@ -11,6 +21,7 @@ interface ContainersTableProps {
   linkedAdGuardContainerNames?: string[];
   onAction: (containerId: string, action: ContainerAction) => void;
   onOpenLogs: (container: ContainerItem) => void;
+  onOpenShell: (container: ContainerItem) => void;
   onInstallDocker: () => void;
 }
 
@@ -61,6 +72,7 @@ export function ContainersTable({
   linkedAdGuardContainerNames = [],
   onAction,
   onOpenLogs,
+  onOpenShell,
   onInstallDocker,
 }: ContainersTableProps) {
   const confirm = useConfirm();
@@ -222,6 +234,18 @@ export function ContainersTable({
                           >
                             <RotateCw className="h-3.5 w-3.5" />
                           </button>
+
+                          {isRunning && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenShell(c)}
+                              title="Shell"
+                              className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1.5 text-xs font-medium text-info transition hover:bg-accent/25 cursor-pointer"
+                            >
+                              <SquareTerminal className="h-3.5 w-3.5" />
+                              Shell
+                            </button>
+                          )}
 
                           <button
                             onClick={() => onOpenLogs(c)}

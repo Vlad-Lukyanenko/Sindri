@@ -1,6 +1,7 @@
 import type {
   AdGuardMetadata,
   CatalogAppTemplate,
+  ContainerItem,
   MattermostMetadata,
   MatrixMetadata,
   NextcloudMetadata,
@@ -34,12 +35,18 @@ export interface AppCardModel {
   adGuardMeta: AdGuardMetadata | null;
   appUrl: string | null;
   wgInternalUrl: string | null;
+  appContainers: ContainerItem[];
+}
+
+function normalizeContainerName(name: string): string {
+  return name.replace(/^\/+/, "").trim();
 }
 
 export function buildAppCardModel(
   app: WebApp,
   server: Server,
-  appCatalog: CatalogAppTemplate[]
+  appCatalog: CatalogAppTemplate[],
+  containers: ContainerItem[] = []
 ): AppCardModel {
   const isCatalog = app.sourceType === "Catalog";
   const isInlineCompose = app.deploymentMode === "InlineCompose";
@@ -107,6 +114,25 @@ export function buildAppCardModel(
   const wgInternalUrl = isWgEasy
     ? `http://10.8.0.1:${app.internalPort || 51821}`
     : null;
+
+  // Associate live container rows with this app. Prefer the Compose project label
+  // (set for stacks), then fall back to an exact primary-name match for plain
+  // `docker run` apps and the Plane proxy companion used by the existing logs flow.
+  const primaryNames = new Set<string>(
+    [app.name, isPlane ? `${app.name}-proxy` : null]
+      .filter((n): n is string => Boolean(n))
+      .map(normalizeContainerName)
+  );
+  const appContainers = containers.filter((container) => {
+    if (container.composeProject && container.composeProject === app.name) {
+      return true;
+    }
+    const containerNames = container.names
+      .split(",")
+      .map(normalizeContainerName);
+    return containerNames.some((n) => primaryNames.has(n));
+  });
+
   const adGuardMeta = isAdGuardHome
     ? app.adGuard ?? {
         setupUrl: "http://172.28.0.10:3000",
@@ -144,5 +170,6 @@ export function buildAppCardModel(
     adGuardMeta,
     appUrl,
     wgInternalUrl,
+    appContainers,
   };
 }

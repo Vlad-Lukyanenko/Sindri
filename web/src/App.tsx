@@ -59,6 +59,12 @@ import type {
 
 const MOBILE_SPECS_STORAGE_KEY = "sindrilab.mobileSpecsCollapsed";
 
+interface ContainerShellTarget {
+  serverId: string;
+  containerName: string;
+  appName?: string;
+}
+
 export default function App() {
   const confirm = useConfirm();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -304,6 +310,7 @@ export default function App() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
+  const [containerShellTarget, setContainerShellTarget] = useState<ContainerShellTarget | null>(null);
   const [initServerId, setInitServerId] = useState<string | null>(null);
   const [hardeningOpen, setHardeningOpen] = useState(false);
   const [selfHostOpen, setSelfHostOpen] = useState(false);
@@ -317,6 +324,12 @@ export default function App() {
   const selectedServer =
     selectedServerId !== null
       ? servers.find((s) => s.id === selectedServerId) ?? null
+      : null;
+  const activeContainerTarget =
+    containerShellTarget &&
+    selectedServer &&
+    containerShellTarget.serverId === selectedServer.id
+      ? containerShellTarget
       : null;
   const selectedServerMetrics = serverMetrics?.serverId === selectedServerId ? serverMetrics.metrics : null;
 
@@ -569,6 +582,7 @@ export default function App() {
 
   const handleOpenTerminalForServer = useCallback(
     (serverId: string) => {
+      setContainerShellTarget(null);
       navigate(buildServerPath(serverId, "terminal"));
     },
     [navigate]
@@ -1034,6 +1048,24 @@ export default function App() {
     });
   };
 
+  const handleOpenContainerShell = (container: ContainerItem, appName?: string) => {
+    if (!selectedServer) return;
+
+    const containerName = container.names
+      .split(",")[0]
+      .replace(/^\/+/, "")
+      .trim();
+
+    if (!containerName) return;
+
+    setContainerShellTarget({
+      serverId: selectedServer.id,
+      containerName,
+      appName,
+    });
+    navigate(buildServerPath(selectedServer.id, "terminal"));
+  };
+
   if (authLoading) {
     return (
       <div className="flex h-[100dvh] items-center justify-center bg-app text-secondary">
@@ -1320,9 +1352,10 @@ export default function App() {
               </button>
 
               <button
-                onClick={() =>
-                  navigate(buildServerPath(selectedServer.id, "terminal"))
-                }
+                onClick={() => {
+                  setContainerShellTarget(null);
+                  navigate(buildServerPath(selectedServer.id, "terminal"));
+                }}
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "terminal"
                     ? "border-accent bg-active-tab text-accent-text"
@@ -1347,6 +1380,7 @@ export default function App() {
                   server={selectedServer}
                   apps={apps}
                   appCatalog={appCatalog}
+                  containers={containers}
                   deletingId={deletingAppId}
                   restartingId={restartingAppId}
                   stoppingId={stoppingAppId}
@@ -1371,6 +1405,9 @@ export default function App() {
                   onRefreshApps={() => void handleRefreshAppsStatus()}
                   onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
+                  onOpenShell={(app, container) =>
+                    handleOpenContainerShell(container, app.name)
+                  }
                   onOpenHistory={(app) => setHistoryApp({ app })}
                   onOpenMatrixUsers={(app) => setMatrixUsersApp(app)}
                   onOpenDocs={(docId) => openDocs(docId)}
@@ -1420,13 +1457,21 @@ export default function App() {
                       .map((a) => a.name)}
                     onAction={(id, action) => void handleContainerAction(id, action)}
                     onOpenLogs={handleOpenLogs}
+                    onOpenShell={handleOpenContainerShell}
                     onInstallDocker={handleInstallDocker}
                   />
                 </>
               )}
 
               {activeTab === "terminal" && (
-                <WebTerminal key={selectedServer.id} server={selectedServer} theme={theme} />
+                <WebTerminal
+                  key={selectedServer.id}
+                  server={selectedServer}
+                  theme={theme}
+                  containerName={activeContainerTarget?.containerName}
+                  appName={activeContainerTarget?.appName}
+                  onOpenHostShell={() => setContainerShellTarget(null)}
+                />
               )}
             </div>
           </div>
