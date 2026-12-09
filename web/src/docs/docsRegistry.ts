@@ -4,6 +4,7 @@ import {
   Bot,
   FileCode2,
   Globe,
+  GitBranch,
   Image,
   KeyRound,
   MessageCircle,
@@ -21,6 +22,7 @@ import { UptimeKumaDoc } from "./articles/UptimeKumaDoc";
 import { OpenClawDoc } from "./articles/OpenClawDoc";
 import { ScreenshotSharingDoc } from "./articles/ScreenshotSharingDoc";
 import { CreativeToolsDoc } from "./articles/CreativeToolsDoc";
+import { DeveloperToolsDoc } from "./articles/DeveloperToolsDoc";
 
 export const WIREGUARD_DOC_ID = "wireguard-vpn";
 export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
@@ -29,6 +31,8 @@ export const UPTIME_KUMA_DOC_ID = "uptime-kuma-monitoring";
 export const OPENCLAW_DOC_ID = "openclaw";
 export const SCREENSHOT_SHARING_DOC_ID = "screenshot-file-sharing";
 export const CREATIVE_TOOLS_DOC_ID = "image-editor-whiteboard";
+
+export const DEVELOPER_TOOLS_DOC_ID = "forgejo-plane";
 
 export type DocCategory =
   | "Getting Started"
@@ -126,6 +130,14 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
     description: "Edit screenshots in miniPaint and create, save, and reopen diagrams in Excalidraw.",
     icon: Image,
     component: CreativeToolsDoc,
+  },
+  {
+    id: DEVELOPER_TOOLS_DOC_ID,
+    category: "Services",
+    title: "Self-Hosted Git & Project Tracking (Forgejo & Plane)",
+    description: "Set up Git over SSH, deploy private container images, and manage projects in Plane.",
+    icon: GitBranch,
+    component: DeveloperToolsDoc,
   },
   {
     id: OPENCLAW_DOC_ID,

@@ -165,7 +165,11 @@ public sealed class AppUpdateService(
                     var ps = await RunAsync(server, $"{compose} ps --all --orphans=false --format json", verifyTimeout.Token);
                     RequireSuccess(ps, "Could not read the container states.");
                     var containers = ReadContainerStates(ps.StdOut);
-                    var failed = containers.Where(item => item.State != "running" || item.Health == "unhealthy")
+                    var failed = containers.Where(item =>
+                        (item.State != "running" || item.Health == "unhealthy") &&
+                        !(app.TemplateId == DeveloperToolsCatalog.PlaneId &&
+                          item.Service == DeveloperToolsCatalog.PlaneMigratorService &&
+                          item.State == "exited" && item.ExitCode == 0))
                         .Select(item => $"{item.Name} ({item.State}, health: {item.Health ?? "none"})").ToList();
                     failed.AddRange(expectedServices.Except(containers.Select(item => item.Service))
                         .Select(service => $"{service} (missing service)"));
@@ -184,7 +188,7 @@ public sealed class AppUpdateService(
                 throw new InvalidOperationException("The application did not become healthy within the startup window.");
             }
 
-            await report(new(step, "completed", "All application containers are running."));
+            await report(new(step, "completed", "Application services are ready."));
         }
         catch (Exception ex)
         {
@@ -398,5 +402,5 @@ public sealed class AppUpdateService(
     }
 
     private sealed record RunningImage(string Reference, AppImageRegistry Registry, List<string> Digests);
-    private sealed record ComposeContainer(string Name, string Service, string State, string? Health);
+    private sealed record ComposeContainer(string Name, string Service, string State, string? Health, int? ExitCode);
 }

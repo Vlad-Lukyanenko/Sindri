@@ -12,6 +12,8 @@ import {
   Image,
   Package,
   Globe,
+  GitBranch,
+  Kanban,
   Lock,
   Eye,
   EyeOff,
@@ -43,18 +45,21 @@ const CATEGORY_ORDER = [
   "Networking & Privacy",
   "Storage & Productivity",
   "Communication & Collaboration",
+  "Developer Tools",
   "Media & Sharing",
   "AI & Automation",
   "Monitoring",
 ];
 const PASSWORD_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const MEDIA_DOMAIN_EXAMPLES: Partial<Record<string, string>> = {
+const DOMAIN_EXAMPLES: Partial<Record<string, string>> = {
   zipline: "shot.example.com",
   picoshare: "share.example.com",
   shotshare: "snaps.example.com",
   minipaint: "paint.example.com",
   excalidraw: "draw.example.com",
+  forgejo: "git.example.com",
+  plane: "plane.example.com",
 };
 
 const OPENCLAW_PRESETS: Record<string, { base_url: string; model: string }> = {
@@ -92,6 +97,10 @@ function AppTemplateIcon({ icon }: { icon: string }) {
       return <Image className="h-5 w-5 text-accent-text" />;
     case "activity":
       return <Activity className="h-5 w-5 text-emerald-400" />;
+    case "git-branch":
+      return <GitBranch className="h-5 w-5 text-accent-text" />;
+    case "kanban":
+      return <Kanban className="h-5 w-5 text-accent-text" />;
     case "bot":
       return <Bot className="h-5 w-5 text-accent-text" />;
     default:
@@ -712,9 +721,7 @@ export function InstallAppModal({
                           type={
                             isPassword && !isRevealed
                               ? "password"
-                              : field.type === "number"
-                              ? "number"
-                              : "text"
+                              : field.type
                           }
                           name={`catalog_field_${field.name}`}
                           id={`catalog_field_${field.name}`}
@@ -769,7 +776,7 @@ export function InstallAppModal({
               <div className="rounded-lg border border-subtle bg-input/60 p-3.5 space-y-3">
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-1.5 text-xs font-medium text-secondary">
+                    <label htmlFor="catalog_app_domain" className="flex items-center gap-1.5 text-xs font-medium text-secondary">
                       <Globe className="h-3.5 w-3.5 text-accent-text" />
                       {selectedTemplate.requireDomain
                         ? "Custom Domain (Auto-HTTPS via Caddy)"
@@ -795,6 +802,7 @@ export function InstallAppModal({
                   </div>
                   <input
                     type="text"
+                    id="catalog_app_domain"
                     name="catalog_app_domain"
                     autoComplete="off"
                     required={Boolean(selectedTemplate.requireDomain)}
@@ -802,7 +810,7 @@ export function InstallAppModal({
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
                     placeholder={
-                      MEDIA_DOMAIN_EXAMPLES[selectedTemplate.id] ?? (selectedTemplate.id === "matrix"
+                      DOMAIN_EXAMPLES[selectedTemplate.id] ?? (selectedTemplate.id === "matrix"
                         ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
                         : selectedTemplate.id === "nextcloud"
                         ? "cloud.sindrilab.dev (recommended for HTTPS sync clients)"

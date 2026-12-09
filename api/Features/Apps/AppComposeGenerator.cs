@@ -101,6 +101,12 @@ public static class AppComposeGenerator
         IReadOnlyList<AppExtraPortDto> extraPorts,
         string? envContent = null)
     {
+        if (template.Id == DeveloperToolsCatalog.ForgejoId)
+            return DeveloperToolsCatalog.GenerateForgejoCompose(app, extraPorts.Single().HostPort);
+
+        if (template.Id == DeveloperToolsCatalog.PlaneId)
+            return DeveloperToolsCatalog.GeneratePlaneCompose(app);
+
         if (template.Id == OpenClawCatalog.Id)
         {
             return OpenClawCatalog.GenerateCompose(app, template, envContent);

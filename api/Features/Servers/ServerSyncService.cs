@@ -189,6 +189,10 @@ public partial class ServerSyncService(
                 var template = DetectCatalogTemplate(catalogComposeContent, inspectJson);
                 if (template is not null)
                 {
+                    if (template.Id == DeveloperToolsCatalog.PlaneId)
+                        inspectJson = await RunDockerInspectAsync(server, prefix,
+                            DeveloperToolsCatalog.PrimaryContainerName(appName, template.Id), ct);
+
                     var (domain, _, _, isRunning) = ExtractAppRoutingAndStatus(catalogComposeContent, inspectJson);
                     var dockerImage = ExtractDockerImage(catalogComposeContent, inspectJson) ?? template.DockerImage;
                     var extraPorts = ExtractCatalogExtraPorts(template, catalogComposeContent, inspectJson);

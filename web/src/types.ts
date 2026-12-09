@@ -322,7 +322,7 @@ export interface CatalogAppConfigField {
   name: string;
   envVar: string;
   label: string;
-  type: "text" | "number" | "password" | "select";
+  type: "text" | "email" | "number" | "password" | "select";
   defaultValue: string;
   required: boolean;
   placeholder?: string | null;
@@ -478,6 +478,7 @@ export interface WebApp {
   mattermost?: MattermostMetadata | null;
   matrix?: MatrixMetadata | null;
   openClawUrl?: string | null;
+  forgejoAdminUsername?: string | null;
 }
 
 export interface AppUpdateStatus {

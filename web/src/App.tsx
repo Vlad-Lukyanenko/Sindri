@@ -872,7 +872,7 @@ export default function App() {
     setRestartingAppId(app.id);
     setContainersError(null);
     try {
-      await containersApi.action(selectedServer.id, app.name, "restart");
+      await containersApi.action(selectedServer.id, app.templateId === "plane" ? `${app.name}-proxy` : app.name, "restart");
       await loadContainers(selectedServer);
     } catch (err) {
       setContainersError(
@@ -888,7 +888,7 @@ export default function App() {
     setStoppingAppId(app.id);
     setContainersError(null);
     try {
-      await containersApi.action(selectedServer.id, app.name, "stop");
+      await containersApi.action(selectedServer.id, app.templateId === "plane" ? `${app.name}-proxy` : app.name, "stop");
       await loadContainers(selectedServer);
     } catch (err) {
       setContainersError(
@@ -1004,12 +1004,13 @@ export default function App() {
 
   const handleOpenAppLogs = (app: WebApp) => {
     if (!selectedServer) return;
+    const containerName = app.templateId === "plane" ? `${app.name}-proxy` : app.name;
     setTerminalSession({
       mode: "container-logs",
       serverId: selectedServer.id,
-      containerId: app.name,
+      containerId: containerName,
       title: `Logs — ${app.name}`,
-      subtitle: `${selectedServer.name} • container ${app.name}`,
+      subtitle: `${selectedServer.name} • container ${containerName}`,
     });
   };
 

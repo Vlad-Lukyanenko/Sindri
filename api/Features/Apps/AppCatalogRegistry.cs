@@ -22,7 +22,7 @@ public record CatalogAppConfigField(
     string Name,
     string EnvVar,
     string Label,
-    string Type, // "text" | "number" | "password" | "select"
+    string Type, // "text" | "email" | "number" | "password" | "select"
     string DefaultValue,
     bool Required = true,
     string? Placeholder = null,
@@ -398,6 +398,8 @@ public static class AppCatalogRegistry
             ConfigFields: [],
             ExposeHostWebPort: true,
             AttachSharedNetwork: true),
+        DeveloperToolsCatalog.Forgejo,
+        DeveloperToolsCatalog.Plane,
         new(
             Id: OpenClawCatalog.Id,
             Name: "OpenClaw",

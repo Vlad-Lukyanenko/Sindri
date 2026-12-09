@@ -39,6 +39,7 @@ import type { AppUpdateStatus, CatalogAppTemplate, Server, WebApp } from "../typ
 import {
   ADGUARD_DOC_ID,
   CREATIVE_TOOLS_DOC_ID,
+  DEVELOPER_TOOLS_DOC_ID,
   MATRIX_DOC_ID,
   OPENCLAW_DOC_ID,
   SCREENSHOT_SHARING_DOC_ID,
@@ -127,6 +128,75 @@ function PicoShareCredentials({ app }: { app: WebApp }) {
         </div>
       </div>
       {status && <p role="status" className="text-secondary">{status}</p>}
+    </div>
+  );
+}
+
+function CredentialRow({
+  label,
+  value,
+  getValue,
+}: {
+  label: string;
+  value: string;
+  getValue?: () => Promise<string>;
+}) {
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function copy() {
+    setBusy(true);
+    setStatus("");
+    try {
+      await navigator.clipboard.writeText(getValue ? await getValue() : value);
+      setStatus("Copied");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not copy the value.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="font-medium text-secondary">{label}</span>
+          <code className="min-w-0 break-all rounded border border-subtle bg-card px-1.5 py-0.5 font-mono text-primary">
+            {value}
+          </code>
+        </div>
+        <button type="button" className={credentialButtonClass} disabled={busy}
+          aria-label={`Copy ${label}`} onClick={() => void copy()}>
+          <Copy className="h-3 w-3" />
+          Copy
+        </button>
+      </div>
+      {status && <p role="status" className="mt-1 text-secondary">{status}</p>}
+    </div>
+  );
+}
+
+function DeveloperToolCredentials({ app }: { app: WebApp }) {
+  const sshPort = app.extraPorts.find((port) => port.internalPort === 22 && port.protocol === "tcp")?.hostPort;
+  return (
+    <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
+      {app.templateId === "forgejo" ? (
+        <>
+          {app.forgejoAdminUsername && <CredentialRow label="Admin Username" value={app.forgejoAdminUsername} />}
+          <CredentialRow
+            label="Admin Password"
+            value="••••••••"
+            getValue={async () => (await appsApi.getForgejoAdminPassword(app.serverId, app.id)).password}
+          />
+          {app.domain && sshPort && <CredentialRow label="SSH Clone Base" value={`ssh://git@${app.domain}:${sshPort}/`} />}
+        </>
+      ) : app.domain && (
+        <>
+          <CredentialRow label="Instance Admin Setup" value={`https://${app.domain}/god-mode/`} />
+          <p className="text-secondary">Create your first instance admin at this address, then disable public signups in God Mode → Authentication.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -378,6 +448,9 @@ export function AppsSection({
             const hasImageUpdate = updatesByName.get(app.name)?.hasUpdate;
             const isCatalog = app.sourceType === "Catalog";
             const isOpenClaw = isCatalog && app.templateId === "openclaw";
+            const isForgejo = isCatalog && app.templateId === "forgejo";
+            const isPlane = isCatalog && app.templateId === "plane";
+            const isDeveloperTool = isForgejo || isPlane;
             const isZipline = isCatalog && app.templateId === "zipline";
             const isPicoShare = isCatalog && app.templateId === "picoshare";
             const isShotShare = isCatalog && app.templateId === "shotshare";
@@ -494,6 +567,13 @@ export function AppsSection({
                             <GitBranch className="h-3 w-3 text-accent-text" />
                             Git
                           </span>
+                        )}
+                        {isDeveloperTool && (
+                          (isForgejo ? ["Private Registration", "Docker Registry Enabled"] : ["Multi-Service Stack"]).map((label) => (
+                            <span key={label} className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary ring-1 ring-strong/60">
+                              {label}
+                            </span>
+                          ))
                         )}
                         {isNextcloud && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary ring-1 ring-strong/60">
@@ -819,6 +899,7 @@ export function AppsSection({
                   )}
 
                   {isPicoShare && <PicoShareCredentials app={app} />}
+                  {isDeveloperTool && <DeveloperToolCredentials app={app} />}
 
                   {isShotShare && (
                     <p className="rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs text-secondary">
@@ -1283,12 +1364,14 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw || isSharing || isCreative) && (
+                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw || isSharing || isCreative || isDeveloperTool) && (
                         <button
                           type="button"
                           onClick={() =>
                             onOpenDocs(
-                              isMatrix
+                              isDeveloperTool
+                                ? DEVELOPER_TOOLS_DOC_ID
+                                : isMatrix
                                 ? MATRIX_DOC_ID
                                 : isAdGuardHome
                                 ? ADGUARD_DOC_ID
@@ -1328,7 +1411,7 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {!isOpenClaw && <button
+                      {!isOpenClaw && !isDeveloperTool && <button
                         disabled={isDeploying}
                         onClick={() => onEditApp(app)}
                         className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
@@ -1340,7 +1423,7 @@ export function AppsSection({
                       <button
                         disabled={isDeploying}
                         onClick={async () => {
-                          if (isNextcloud || isMattermost || isMatrix || isOpenClaw) {
+                          if (isNextcloud || isMattermost || isMatrix || isOpenClaw || isDeveloperTool) {
                             setRemoveVolumes(false);
                             setUninstallCandidate(app);
                             return;
@@ -1419,7 +1502,12 @@ export function AppsSection({
             </div>
 
             <div className="px-5 py-4 space-y-3">
-              {uninstallCandidate.templateId === "openclaw" ? (
+              {["forgejo", "plane"].includes(uninstallCandidate.templateId ?? "") ? (
+                <p className="text-xs leading-relaxed text-secondary">
+                  This will remove the application’s Docker Compose containers, network, and HTTPS route.
+                  Any Git SSH firewall rule added for Forgejo will also be removed.
+                </p>
+              ) : uninstallCandidate.templateId === "openclaw" ? (
                 <p className="text-xs leading-relaxed text-secondary">
                   This will remove the OpenClaw container, its isolated network, and its HTTPS route.
                 </p>
@@ -1471,7 +1559,11 @@ export function AppsSection({
                     Also permanently delete persistent data volumes
                   </span>
                   <span className="block text-[11px] leading-relaxed text-secondary">
-                    {uninstallCandidate.templateId === "openclaw" ? (
+                    {["forgejo", "plane"].includes(uninstallCandidate.templateId ?? "") ? (
+                      removeVolumes
+                        ? "Application data and stored deployment credentials will be permanently deleted."
+                        : "Application data and deployment credentials will stay on the VM."
+                    ) : uninstallCandidate.templateId === "openclaw" ? (
                       removeVolumes
                         ? "OpenClaw configuration, workspace, and conversations will be permanently deleted."
                         : "The OpenClaw configuration, workspace, and conversations will stay on the VM."

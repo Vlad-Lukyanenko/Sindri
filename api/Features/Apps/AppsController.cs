@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -68,7 +69,10 @@ public class AppsController(
             }
 
             results.Add(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
-                OpenClawCatalog.Matches(app) ? OpenClawCatalog.GetUrl(app, secretProtector.UnprotectOptional(app.EncryptedEnvVars)) : null));
+                OpenClawCatalog.Matches(app) ? OpenClawCatalog.GetUrl(app, secretProtector.UnprotectOptional(app.EncryptedEnvVars)) : null,
+                app.TemplateId == DeveloperToolsCatalog.ForgejoId
+                    ? AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(app.EncryptedEnvVars), DeveloperToolsCatalog.ForgejoAdminUsername)
+                    : null));
         }
 
         return Ok(results);
@@ -85,7 +89,7 @@ public class AppsController(
             return NotFound(new { error = "Application not found." });
         }
 
-        var envVars = OpenClawCatalog.Matches(app) ? string.Empty
+        var envVars = OpenClawCatalog.Matches(app) || DeveloperToolsCatalog.Matches(app.TemplateId) ? string.Empty
             : secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
 
         return Ok(new WebAppDetailDto(
@@ -137,6 +141,29 @@ public class AppsController(
         return string.IsNullOrEmpty(passphrase)
             ? NotFound(new { error = "No PicoShare passphrase is stored for this application." })
             : Ok(new { passphrase });
+    }
+
+    [HttpGet("{appId:guid}/forgejo-admin-password")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetForgejoAdminPassword(Guid serverId, Guid appId, CancellationToken ct)
+    {
+        var app = await db.WebApps.AsNoTracking().Include(a => a.Server)
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+        if (app is null || !IsCatalogApp(app) || app.TemplateId != DeveloperToolsCatalog.ForgejoId ||
+            !WebAppValidators.IsValidName(app.Name))
+        {
+            return NotFound(new { error = "Forgejo application not found." });
+        }
+
+        var env = await ssh.RunCommandAsync(app.Server, $"cat '/opt/devopstools/apps/{app.Name}/.env'", ct);
+        if (env.ExitCode != 0)
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Could not read the Forgejo environment file on the VM." });
+
+        var password = AppCatalogRegistry.GetEnvVar(env.StdOut, DeveloperToolsCatalog.ForgejoAdminPassword);
+        if (string.IsNullOrEmpty(password))
+            return NotFound(new { error = "The Forgejo bootstrap password is missing from the environment file." });
+
+        return Ok(new { password });
     }
 
     [HttpPost]
@@ -250,6 +277,11 @@ public class AppsController(
             return BadRequest(new { error = "Host port must be between 1 and 65535." });
         }
 
+        var isInstallingDeveloperTool = DeveloperToolsCatalog.Matches(template.Id);
+        using var installOperation = isInstallingDeveloperTool ? deploymentLock.TryAcquire(serverId) : null;
+        if (isInstallingDeveloperTool && installOperation is null)
+            return Conflict(new { error = "Another developer tool is being installed on this server." });
+
         var exists = await db.WebApps.AnyAsync(a => a.ServerId == serverId && a.Name == name, ct);
         if (exists)
         {
@@ -274,7 +306,8 @@ public class AppsController(
         var isInstallingZipline = template.Id == AppCatalogRegistry.ZiplineTemplateId;
         var isInstallingShotShare = template.Id == AppCatalogRegistry.ShotShareTemplateId;
         var isInstallingSharing = AppCatalogRegistry.IsSharingTemplate(template.Id);
-        if ((isInstallingOpenClaw || isInstallingSharing || AppCatalogRegistry.IsCreativeTemplate(template.Id)) && domain is not null &&
+        var isInstallingForgejo = template.Id == DeveloperToolsCatalog.ForgejoId;
+        if ((isInstallingDeveloperTool || isInstallingOpenClaw || isInstallingSharing || AppCatalogRegistry.IsCreativeTemplate(template.Id)) && domain is not null &&
             await db.WebApps.AnyAsync(a => a.ServerId == serverId && a.Domain == domain, ct))
         {
             return Conflict(new { error = "This domain is already assigned to an application on this server." });
@@ -350,6 +383,20 @@ public class AppsController(
         if (isInstallingOpenClaw && OpenClawCatalog.Validate(normalizedConfig) is { } configError)
             return BadRequest(new { error = configError });
 
+        if (isInstallingForgejo)
+        {
+            var username = normalizedConfig["admin_username"];
+            if (!System.Text.RegularExpressions.Regex.IsMatch(username, @"\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}\z") ||
+                string.Equals(username, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { error = "Enter a Forgejo username of up to 40 letters, digits, dots, underscores or hyphens, starting with a letter or digit. Forgejo reserves admin." });
+            }
+
+            var email = normalizedConfig["admin_email"];
+            if (!MailAddress.TryCreate(email, out var address) || address.Address != email)
+                return BadRequest(new { error = "Enter a valid Forgejo admin email address." });
+        }
+
         var matrixAdminUsername = AppCatalogRegistry.MatrixDefaultAdminUsername;
         var matrixAdminPassword = string.Empty;
         if (isInstallingMatrix)
@@ -391,6 +438,11 @@ public class AppsController(
             extraPorts.Add(new AppExtraPortDto(resolvedPort, portDef.InternalPort, portDef.Protocol));
         }
 
+        if (isInstallingForgejo && extraPorts[0].HostPort is 22 or 80 or 443)
+            return BadRequest(new { error = "Choose a Git SSH port other than 22, 80 or 443." });
+        if (isInstallingForgejo && extraPorts[0].HostPort == server.Port)
+            return BadRequest(new { error = "The Git SSH port must differ from the server SSH port." });
+
         var prefix = DockerCommandService.DockerPrefix(server);
         var appPath = $"/opt/devopstools/apps/{name}";
         var envPath = $"{appPath}/.env";
@@ -425,7 +477,17 @@ public class AppsController(
 
         try
         {
-            var imagesToPull = isInstallingNextcloud
+            if (isInstallingDeveloperTool)
+            {
+                var caddy = await ssh.RunCommandAsync(server,
+                    $"{prefix}docker inspect -f '{{{{.State.Running}}}}' {AppComposeGenerator.CaddyContainerName}", ct);
+                if (caddy.ExitCode != 0 || caddy.StdOut.Trim() != "true")
+                    return BadRequest(new { error = "Enable SindriLab Auto-HTTPS on this server before installing the app." });
+            }
+
+            var imagesToPull = isInstallingDeveloperTool
+                ? Array.Empty<string>()
+                : isInstallingNextcloud
                 ? new[] { template.DockerImage, AppCatalogRegistry.NextcloudDbImage, AppCatalogRegistry.NextcloudRedisImage }
                 : isInstallingMattermost
                     ? new[] { template.DockerImage, AppCatalogRegistry.MattermostPostgresImage }
@@ -576,6 +638,17 @@ public class AppsController(
                 envBuilder.AppendLine($"POSTGRES_PASSWORD={postgresPassword}");
             }
 
+            if (isInstallingDeveloperTool)
+            {
+                var previousEnv = await ssh.RunCommandAsync(
+                    server, $"if [ -f '{envPath}' ]; then cat '{envPath}'; fi", ct);
+                if (previousEnv.ExitCode != 0)
+                    throw new InvalidOperationException("Failed to read the existing application environment file.");
+
+                var env = DeveloperToolsCatalog.ReuseOrGenerateSecrets(template.Id, envBuilder.ToString(), previousEnv.StdOut);
+                envBuilder.Clear().Append(env);
+            }
+
             var envContent = envBuilder.ToString().TrimEnd();
 
             var dirTargets = new List<string> { appPath };
@@ -589,7 +662,7 @@ public class AppsController(
 
             deployLogs.AppendLine($"Preparing persistent directories under {appPath}...");
             var mkdirDirs = string.Join(" ", dirTargets.Select(d => $"'{d}'"));
-            var chownOption = isInstallingOpenClaw || isInstallingSharing ? "-h" : "-R";
+            var chownOption = isInstallingOpenClaw || isInstallingSharing || isInstallingDeveloperTool ? "-h" : "-R";
             var mkdirResult = await ssh.RunCommandAsync(
                 server,
                 $"{prefix}mkdir -p {mkdirDirs} && {prefix}chown {chownOption} \"$(id -u):$(id -g)\" '{appPath}'",
@@ -601,6 +674,14 @@ public class AppsController(
                     : mkdirResult.StdErr.Trim();
                 await RecordCatalogFailureAsync(err);
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
+            }
+
+            if (isInstallingForgejo)
+            {
+                var ownership = await ssh.RunCommandAsync(
+                    server, $"{prefix}chown 1000:1000 '{appPath}/data/forgejo'", ct);
+                if (ownership.ExitCode != 0)
+                    throw new InvalidOperationException("Failed to set ownership on the Forgejo data directory.");
             }
 
             if (isInstallingMattermost)
@@ -762,10 +843,12 @@ public class AppsController(
                 await ssh.RunCommandAsync(server, AppComposeGenerator.BuildConnectCaddyToVpnNetworkCommand(prefix), ct);
             }
 
-            deployLogs.AppendLine($"Starting container '{name}' via docker compose up -d...");
+            deployLogs.AppendLine($"Starting '{name}' via Docker Compose...");
             var upCmd = isInstallingOpenClaw
                 ? OpenClawCatalog.StartCommand(prefix, name)
-                : BuildAtomicRecreateCommand(prefix, name, composePath);
+                : isInstallingDeveloperTool
+                    ? $"{prefix}docker compose --progress plain --env-file '{envPath}' -f '{composePath}' up -d --wait --wait-timeout 240"
+                    : BuildAtomicRecreateCommand(prefix, name, composePath);
             var runResult = await ssh.RunCommandAsync(server, upCmd, ct);
             if (runResult.ExitCode != 0)
             {
@@ -843,6 +926,12 @@ public class AppsController(
                 }
             }
 
+            if (isInstallingForgejo)
+            {
+                await SeedForgejoAdminAsync(server, name, composePath, envPath, envContent, normalizedConfig["admin_email"], ct);
+                deployLogs.AppendLine("Forgejo administrator is ready.");
+            }
+
             // Open required extra ports (e.g. WireGuard UDP port) in UFW if active
             var ufwPorts = extraPorts
                 .Where((p, idx) => idx < template.ExtraPorts.Count && template.ExtraPorts[idx].OpenInUfw)
@@ -910,7 +999,8 @@ public class AppsController(
                 : null;
 
             var dto = WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
-                isInstallingOpenClaw ? OpenClawCatalog.GetUrl(app, envContent) : null);
+                isInstallingOpenClaw ? OpenClawCatalog.GetUrl(app, envContent) : null,
+                isInstallingForgejo ? normalizedConfig["admin_username"] : null);
             return CreatedAtAction(nameof(GetById), new { serverId, appId = app.Id }, dto);
         }
         catch (Exception ex)
@@ -943,6 +1033,9 @@ public class AppsController(
 
         if (OpenClawCatalog.Matches(app))
             return BadRequest(new { error = "Use the OpenClaw setup guide to change its managed configuration." });
+
+        if (DeveloperToolsCatalog.Matches(app.TemplateId))
+            return BadRequest(new { error = "This application uses a managed Docker Compose configuration on the VM." });
 
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
@@ -1004,6 +1097,9 @@ public class AppsController(
 
         if (OpenClawCatalog.Matches(app))
             return BadRequest(new { error = "Use the OpenClaw setup guide to change its managed configuration." });
+
+        if (DeveloperToolsCatalog.Matches(app.TemplateId))
+            return BadRequest(new { error = "This application uses a managed Docker Compose configuration on the VM." });
 
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
@@ -1541,7 +1637,8 @@ public class AppsController(
             return BadRequest(new { error = "Invalid application name." });
         }
 
-        if (await docker.IsContainerProtectedAsync(app.Server, app.Name, ct))
+        var primaryContainer = DeveloperToolsCatalog.PrimaryContainerName(app.Name, app.TemplateId);
+        if (await docker.IsContainerProtectedAsync(app.Server, primaryContainer, ct))
         {
             return StatusCode(
                 StatusCodes.Status403Forbidden,
@@ -1559,8 +1656,9 @@ public class AppsController(
                 var uninstallStartedAt = DateTime.UtcNow;
                 var templateName = AppCatalogRegistry.GetById(app.TemplateId)?.Name ?? app.Name;
                 var catalogComposePath = $"{appPath}/docker-compose.yml";
-                // A retained Zipline database still uses the password from the original .env.
-                var removeEnv = app.TemplateId == AppCatalogRegistry.ZiplineTemplateId ? "" : $" '{appPath}/.env'";
+                // Retained databases still use the credentials from the original .env.
+                var preserveEnv = app.TemplateId == AppCatalogRegistry.ZiplineTemplateId || DeveloperToolsCatalog.Matches(app.TemplateId);
+                var removeEnv = preserveEnv ? "" : $" '{appPath}/.env'";
                 var cleanupStep = removeVolumes
                     ? $"  {prefix}rm -rf '{appPath}'"
                     : $"  {prefix}rm -f '{catalogComposePath}'{removeEnv}";
@@ -1582,6 +1680,14 @@ public class AppsController(
                         OpenClawCatalog.CleanupCommand(prefix, app.Name) + "\n" + cleanupStep, ct);
                     if (uninstall.ExitCode != 0)
                         return StatusCode(StatusCodes.Status502BadGateway, new { error = "Could not remove the OpenClaw network or container." });
+                }
+                else if (DeveloperToolsCatalog.Matches(app.TemplateId))
+                {
+                    var uninstall = await ssh.RunCommandAsync(app.Server,
+                        $"if [ -f '{catalogComposePath}' ]; then {prefix}docker compose -f '{catalogComposePath}' down || exit 1; fi\n" +
+                        cleanupStep, ct);
+                    if (uninstall.ExitCode != 0)
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = "Could not remove the application's Docker Compose stack." });
                 }
                 else
                 {
@@ -3448,9 +3554,46 @@ public class AppsController(
 
     private sealed record ReconcileWgEasyResult(bool Success, bool SshInterrupted, string? Error);
 
+    private async Task SeedForgejoAdminAsync(
+        Server server, string name, string composePath, string envPath, string envContent, string email, CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var cli = $"{prefix}docker compose --env-file '{envPath}' -f '{composePath}' exec -T -u git '{name}' forgejo admin user";
+        var username = AppCatalogRegistry.GetEnvVar(envContent, DeveloperToolsCatalog.ForgejoAdminUsername)!;
+        var password = AppCatalogRegistry.GetEnvVar(envContent, DeveloperToolsCatalog.ForgejoAdminPassword)!;
+        var create = await ssh.RunCommandAsync(server,
+            $"{cli} create --username '{username}' --password '{AppCatalogRegistry.EscapeSingleQuotes(password)}' " +
+            $"--email '{AppCatalogRegistry.EscapeSingleQuotes(email)}' --admin --must-change-password=false", ct);
+        if (create.ExitCode == 0)
+            return;
+
+        var admins = await ssh.RunCommandAsync(server, $"{cli} list --admin", ct);
+        if (admins.ExitCode == 0 && admins.StdOut.Split('\n').Any(line =>
+        {
+            var columns = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            return columns.Length > 1 && int.TryParse(columns[0], out _) &&
+                string.Equals(columns[1], username, StringComparison.OrdinalIgnoreCase);
+        }))
+            return;
+
+        // Avoid including CLI output in deployment history because it could contain credentials.
+        throw new InvalidOperationException("Could not create the Forgejo administrator. Check the username and email and retry the installation.");
+    }
+
     private async Task WriteCatalogEnvAsync(
         Server server, CatalogAppTemplate template, string path, string content, CancellationToken ct)
     {
+        if (DeveloperToolsCatalog.Matches(template.Id))
+        {
+            var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(content));
+            var write = await ssh.RunCommandAsync(server,
+                $"umask 077; tmp=$(mktemp '{path}.XXXXXX') || exit 1; " +
+                $"""trap 'rm -f "$tmp"' EXIT; printf '%s' '{encoded}' | base64 -d > "$tmp" && mv -f "$tmp" '{path}'""", ct);
+            if (write.ExitCode != 0)
+                throw new InvalidOperationException("Failed to write the application environment file.");
+            return;
+        }
+
         if (template.Id == AppCatalogRegistry.PicoShareTemplateId)
         {
             // Compose loads .env for interpolation. Quote literal passphrases including $, # and quotes.

@@ -348,6 +348,8 @@ export const appsApi = {
     request<WebAppDetail>(`/api/servers/${serverId}/apps/${appId}`),
   getOpenClawToken: (serverId: string, appId: string) =>
     request<{ token: string }>(`/api/servers/${serverId}/apps/${appId}/openclaw-token`, { cache: "no-store" }),
+  getForgejoAdminPassword: (serverId: string, appId: string) =>
+    request<{ password: string }>(`/api/servers/${serverId}/apps/${appId}/forgejo-admin-password`, { cache: "no-store" }),
   getPicoSharePassphrase: (serverId: string, appId: string) =>
     request<{ passphrase: string }>(`/api/servers/${serverId}/apps/${appId}/picoshare-passphrase`, { cache: "no-store" }),
   create: (serverId: string, data: CreateWebAppRequest) =>

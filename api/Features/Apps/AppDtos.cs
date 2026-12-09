@@ -111,7 +111,8 @@ public record WebAppSummaryDto(
     NextcloudMetadataDto? Nextcloud = null,
     MattermostMetadataDto? Mattermost = null,
     MatrixMetadataDto? Matrix = null,
-    string? OpenClawUrl = null)
+    string? OpenClawUrl = null,
+    string? ForgejoAdminUsername = null)
 {
     public static WebAppSummaryDto FromEntity(
         WebApp app,
@@ -119,7 +120,8 @@ public record WebAppSummaryDto(
         NextcloudMetadataDto? nextcloud = null,
         MattermostMetadataDto? mattermost = null,
         MatrixMetadataDto? matrix = null,
-        string? openClawUrl = null) => new(
+        string? openClawUrl = null,
+        string? forgejoAdminUsername = null) => new(
         app.Id,
         app.ServerId,
         app.Name,
@@ -144,7 +146,8 @@ public record WebAppSummaryDto(
         nextcloud,
         mattermost,
         matrix,
-        openClawUrl);
+        openClawUrl,
+        forgejoAdminUsername);
 }
 
 public record WebAppDetailDto(
