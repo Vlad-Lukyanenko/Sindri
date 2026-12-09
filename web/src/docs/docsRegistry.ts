@@ -1,6 +1,7 @@
 import type React from "react";
 import {
   Activity,
+  Bot,
   FileCode2,
   Globe,
   KeyRound,
@@ -16,17 +17,20 @@ import { WireGuardGuideDoc } from "./articles/WireGuardGuideDoc";
 import { AdGuardWireGuardDoc } from "./articles/AdGuardWireGuardDoc";
 import { MatrixSynapseDoc } from "./articles/MatrixSynapseDoc";
 import { UptimeKumaDoc } from "./articles/UptimeKumaDoc";
+import { OpenClawDoc } from "./articles/OpenClawDoc";
 
 export const WIREGUARD_DOC_ID = "wireguard-vpn";
 export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
 export const MATRIX_DOC_ID = "matrix-synapse-element-x";
 export const UPTIME_KUMA_DOC_ID = "uptime-kuma-monitoring";
+export const OPENCLAW_DOC_ID = "openclaw";
 
 export type DocCategory =
   | "Getting Started"
   | "Deployments"
   | "Networking"
   | "Services"
+  | "AI & Automation"
   | "Monitoring";
 
 export interface DocArticle {
@@ -43,6 +47,7 @@ export const DOC_CATEGORIES: readonly DocCategory[] = [
   "Deployments",
   "Networking",
   "Services",
+  "AI & Automation",
   "Monitoring",
 ] as const;
 
@@ -100,6 +105,14 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
       "Manage users, discovery, federation privacy, and LiveKit voice/video calls from Matrix Settings, and onboard Element X clients.",
     icon: MessageCircle,
     component: MatrixSynapseDoc,
+  },
+  {
+    id: OPENCLAW_DOC_ID,
+    category: "AI & Automation",
+    title: "AI Assistant with OpenClaw",
+    description: "Connect your own model, open the Control UI, and restrict Telegram access.",
+    icon: Bot,
+    component: OpenClawDoc,
   },
   {
     id: UPTIME_KUMA_DOC_ID,

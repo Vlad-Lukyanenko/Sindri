@@ -375,6 +375,17 @@ public partial class ServersController(
                 $"if {prefix}docker network inspect {AppComposeGenerator.VpnNetworkName} >/dev/null 2>&1; then {AppComposeGenerator.BuildConnectCaddyToVpnNetworkCommand(prefix)}; fi",
                 ct);
 
+            var openClawApps = await db.WebApps.AsNoTracking()
+                .Where(a => a.ServerId == id && a.SourceType == "Catalog" && a.TemplateId == OpenClawCatalog.Id && a.Domain != null)
+                .Select(a => a.Name)
+                .ToListAsync(ct);
+            foreach (var name in openClawApps.Where(WebAppValidators.IsValidName))
+            {
+                var attach = await ssh.RunCommandAsync(server, OpenClawCatalog.ConnectCaddyCommand(prefix, name), ct);
+                if (attach.ExitCode != 0)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = $"Could not reconnect Caddy to the isolated network for {name}." });
+            }
+
             server.CaddyEnabled = true;
             await db.SaveChangesAsync(ct);
 

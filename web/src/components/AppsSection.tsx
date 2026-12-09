@@ -28,6 +28,7 @@ import {
   Copy,
   Check,
   Code2,
+  KeyRound,
   History,
   BookOpen,
   X,
@@ -36,11 +37,13 @@ import type { CatalogAppTemplate, Server, WebApp } from "../types";
 import {
   ADGUARD_DOC_ID,
   MATRIX_DOC_ID,
+  OPENCLAW_DOC_ID,
   UPTIME_KUMA_DOC_ID,
   WIREGUARD_DOC_ID,
 } from "../docs/docsRegistry";
 import { useConfirm } from "./ConfirmDialog";
 import { CatalogInstallButton } from "./CatalogInstallButton";
+import { appsApi } from "../api";
 
 interface AppsSectionProps {
   server: Server;
@@ -145,6 +148,19 @@ export function AppsSection({
   const [uninstallCandidate, setUninstallCandidate] = useState<WebApp | null>(null);
   const [removeVolumes, setRemoveVolumes] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [gatewayTokenStatus, setGatewayTokenStatus] = useState<Record<string, string>>({});
+
+  const copyGatewayToken = async (app: WebApp) => {
+    setGatewayTokenStatus((status) => ({ ...status, [app.id]: "Copying…" }));
+    try {
+      if (!navigator.clipboard) throw new Error("Open SindriLab over HTTPS to copy the token.");
+      const { token } = await appsApi.getOpenClawToken(app.serverId, app.id);
+      await navigator.clipboard.writeText(token);
+      setGatewayTokenStatus((status) => ({ ...status, [app.id]: "Copied" }));
+    } catch (error) {
+      setGatewayTokenStatus((status) => ({ ...status, [app.id]: error instanceof Error ? error.message : "Could not copy the token." }));
+    }
+  };
 
   const handleCopyUrl = async (url: string) => {
     try {
@@ -219,6 +235,7 @@ export function AppsSection({
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {apps.map((app) => {
             const isCatalog = app.sourceType === "Catalog";
+            const isOpenClaw = isCatalog && app.templateId === "openclaw";
             const isWgEasy = isCatalog && app.templateId?.toLowerCase() === "wg-easy";
             const isAdGuardHome = isCatalog && app.templateId?.toLowerCase() === "adguard-home";
             const isNextcloud = isCatalog && app.templateId?.toLowerCase() === "nextcloud";
@@ -267,7 +284,7 @@ export function AppsSection({
             const isDeploying = app.lastDeployStatus === "Queued" || app.lastDeployStatus === "Building";
             const isStopping = stoppingId === app.id;
             const isLinkingAdGuard = linkingAdGuardId === app.id;
-            const appUrl = app.domain
+            const appUrl = isOpenClaw ? app.openClawUrl : app.domain
               ? `https://${app.domain}`
               : app.hostPort
               ? `http://${server.host}:${app.hostPort}`
@@ -582,6 +599,39 @@ export function AppsSection({
                             </button>
                           )}
                         </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isOpenClaw && (
+                    <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
+                      <div className="flex flex-wrap gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-accent-text">
+                          <ShieldCheck className="h-3 w-3" /> Sandboxed Network
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-subtle px-2 py-0.5 text-secondary">
+                          <Lock className="h-3 w-3" /> No Docker Socket
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-2">
+                        <span className="inline-flex items-center gap-1 font-medium text-secondary">
+                          <KeyRound className="h-3 w-3 text-accent-text" />
+                          Gateway Token
+                          <code aria-hidden="true" className="rounded border border-subtle bg-card px-1.5 py-0.5 font-mono text-primary">••••••••</code>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={gatewayTokenStatus[app.id] === "Copying…"}
+                          onClick={() => void copyGatewayToken(app)}
+                          aria-label="Copy OpenClaw Gateway Token"
+                          className="inline-flex items-center gap-1 rounded border border-strong bg-card px-1.5 py-0.5 text-[11px] text-secondary transition hover:text-primary disabled:opacity-50 cursor-pointer"
+                        >
+                          {gatewayTokenStatus[app.id] === "Copied" ? <Check className="h-3 w-3 text-accent-text" /> : <Copy className="h-3 w-3" />}
+                          {gatewayTokenStatus[app.id] === "Copied" ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                      {gatewayTokenStatus[app.id] && gatewayTokenStatus[app.id] !== "Copied" && (
+                        <p role="status" className="text-secondary">{gatewayTokenStatus[app.id]}</p>
                       )}
                     </div>
                   )}
@@ -1022,7 +1072,7 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma) && (
+                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1033,6 +1083,8 @@ export function AppsSection({
                                 ? ADGUARD_DOC_ID
                                 : isUptimeKuma
                                 ? UPTIME_KUMA_DOC_ID
+                                : isOpenClaw
+                                ? OPENCLAW_DOC_ID
                                 : WIREGUARD_DOC_ID
                             )
                           }
@@ -1061,19 +1113,19 @@ export function AppsSection({
                         </button>
                       )}
 
-                      <button
+                      {!isOpenClaw && <button
                         disabled={isDeploying}
                         onClick={() => onEditApp(app)}
                         className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                       >
                         <Settings className="h-3.5 w-3.5" />
                         Settings / .env
-                      </button>
+                      </button>}
 
                       <button
                         disabled={isDeploying}
                         onClick={async () => {
-                          if (isNextcloud || isMattermost || isMatrix) {
+                          if (isNextcloud || isMattermost || isMatrix || isOpenClaw) {
                             setRemoveVolumes(false);
                             setUninstallCandidate(app);
                             return;
@@ -1144,7 +1196,11 @@ export function AppsSection({
             </div>
 
             <div className="px-5 py-4 space-y-3">
-              {uninstallCandidate.templateId?.toLowerCase() === "matrix" ? (
+              {uninstallCandidate.templateId === "openclaw" ? (
+                <p className="text-xs leading-relaxed text-secondary">
+                  This will remove the OpenClaw container, its isolated network, and its HTTPS route.
+                </p>
+              ) : uninstallCandidate.templateId?.toLowerCase() === "matrix" ? (
                 <p className="text-xs leading-relaxed text-secondary">
                   This will stop and remove the Matrix (Synapse) container (
                   <code className="rounded bg-elevated px-1 py-0.5 font-mono text-primary">
@@ -1192,7 +1248,11 @@ export function AppsSection({
                     Also permanently delete persistent data volumes
                   </span>
                   <span className="block text-[11px] leading-relaxed text-secondary">
-                    {uninstallCandidate.templateId?.toLowerCase() === "matrix" ? (
+                    {uninstallCandidate.templateId === "openclaw" ? (
+                      removeVolumes
+                        ? "OpenClaw configuration, workspace, and conversations will be permanently deleted."
+                        : "The OpenClaw configuration, workspace, and conversations will stay on the VM."
+                    ) : uninstallCandidate.templateId?.toLowerCase() === "matrix" ? (
                       removeVolumes ? (
                         <>
                           Warning: All persistent Matrix signing keys, database,{" "}

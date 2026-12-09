@@ -110,14 +110,16 @@ public record WebAppSummaryDto(
     AdGuardMetadataDto? AdGuard = null,
     NextcloudMetadataDto? Nextcloud = null,
     MattermostMetadataDto? Mattermost = null,
-    MatrixMetadataDto? Matrix = null)
+    MatrixMetadataDto? Matrix = null,
+    string? OpenClawUrl = null)
 {
     public static WebAppSummaryDto FromEntity(
         WebApp app,
         AdGuardMetadataDto? adGuard = null,
         NextcloudMetadataDto? nextcloud = null,
         MattermostMetadataDto? mattermost = null,
-        MatrixMetadataDto? matrix = null) => new(
+        MatrixMetadataDto? matrix = null,
+        string? openClawUrl = null) => new(
         app.Id,
         app.ServerId,
         app.Name,
@@ -141,7 +143,8 @@ public record WebAppSummaryDto(
         adGuard,
         nextcloud,
         mattermost,
-        matrix);
+        matrix,
+        openClawUrl);
 }
 
 public record WebAppDetailDto(

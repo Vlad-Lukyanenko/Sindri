@@ -67,7 +67,8 @@ public class AppsController(
                 matrixMeta = await BuildMatrixMetadataAsync(server, app, ct);
             }
 
-            results.Add(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta));
+            results.Add(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
+                OpenClawCatalog.Matches(app) ? OpenClawCatalog.GetUrl(app, secretProtector.UnprotectOptional(app.EncryptedEnvVars)) : null));
         }
 
         return Ok(results);
@@ -84,7 +85,8 @@ public class AppsController(
             return NotFound(new { error = "Application not found." });
         }
 
-        var envVars = secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
+        var envVars = OpenClawCatalog.Matches(app) ? string.Empty
+            : secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
 
         return Ok(new WebAppDetailDto(
             app.Id,
@@ -107,6 +109,20 @@ public class AppsController(
             app.PreviousCommitHash,
             app.LastDeployedAt,
             app.CreatedAt));
+    }
+
+    [HttpGet("{appId:guid}/openclaw-token")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetOpenClawToken(Guid serverId, Guid appId, CancellationToken ct)
+    {
+        var app = await db.WebApps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+        if (app is null || !OpenClawCatalog.Matches(app))
+            return NotFound(new { error = "OpenClaw application not found." });
+
+        var token = AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(app.EncryptedEnvVars), OpenClawCatalog.GatewayToken);
+        return string.IsNullOrEmpty(token)
+            ? NotFound(new { error = "No OpenClaw gateway token is stored for this application." })
+            : Ok(new { token });
     }
 
     [HttpPost]
@@ -240,6 +256,12 @@ public class AppsController(
         var isInstallingNextcloud = string.Equals(template.Id, AppCatalogRegistry.NextcloudTemplateId, StringComparison.OrdinalIgnoreCase);
         var isInstallingMattermost = string.Equals(template.Id, AppCatalogRegistry.MattermostTemplateId, StringComparison.OrdinalIgnoreCase);
         var isInstallingMatrix = string.Equals(template.Id, AppCatalogRegistry.MatrixTemplateId, StringComparison.OrdinalIgnoreCase);
+        var isInstallingOpenClaw = template.Id == OpenClawCatalog.Id;
+        if (isInstallingOpenClaw && domain is not null &&
+            await db.WebApps.AnyAsync(a => a.ServerId == serverId && a.Domain == domain, ct))
+        {
+            return Conflict(new { error = "This domain is already assigned to an application on this server." });
+        }
         var hasConfiguredAdGuardOnServer = false;
         if (isInstallingWgEasy)
         {
@@ -307,6 +329,9 @@ public class AppsController(
 
             normalizedConfig[field.Name] = val;
         }
+
+        if (isInstallingOpenClaw && OpenClawCatalog.Validate(normalizedConfig) is { } configError)
+            return BadRequest(new { error = configError });
 
         var matrixAdminUsername = AppCatalogRegistry.MatrixDefaultAdminUsername;
         var matrixAdminPassword = string.Empty;
@@ -409,6 +434,8 @@ public class AppsController(
             var envBuilder = new StringBuilder();
             foreach (var field in template.ConfigFields)
             {
+                if (field.EnvVar.Length == 0) continue;
+
                 var val = normalizedConfig.GetValueOrDefault(field.Name, string.Empty);
                 if (string.IsNullOrEmpty(val) && field.AutoGeneratePassword)
                 {
@@ -528,9 +555,10 @@ public class AppsController(
 
             deployLogs.AppendLine($"Preparing persistent directories under {appPath}...");
             var mkdirDirs = string.Join(" ", dirTargets.Select(d => $"'{d}'"));
+            var chownOption = isInstallingOpenClaw ? "-h" : "-R";
             var mkdirResult = await ssh.RunCommandAsync(
                 server,
-                $"{prefix}mkdir -p {mkdirDirs} && {prefix}chown -R \"$(id -u):$(id -g)\" '{appPath}'",
+                $"{prefix}mkdir -p {mkdirDirs} && {prefix}chown {chownOption} \"$(id -u):$(id -g)\" '{appPath}'",
                 ct);
             if (mkdirResult.ExitCode != 0)
             {
@@ -617,8 +645,11 @@ public class AppsController(
                 }
             }
 
-            await ssh.WriteFileAsync(server, envPath, envContent, ct);
-            await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
+            if (!isInstallingOpenClaw)
+            {
+                await ssh.WriteFileAsync(server, envPath, envContent, ct);
+                await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
+            }
 
             var needsSharedNetwork = template.AttachSharedNetwork
                 && ((!isInstallingNextcloud && !isInstallingMattermost) || !string.IsNullOrEmpty(domain));
@@ -664,11 +695,18 @@ public class AppsController(
                 InternalPort = template.InternalWebPort,
                 Domain = domain,
                 HostPort = hostPort,
-                EncryptedEnvVars = secretProtector.ProtectOptional(envContent),
                 LastDeployStatus = "Running",
                 LastDeployedAt = DateTime.UtcNow,
                 CreatedAt = DateTime.UtcNow
             };
+
+            if (isInstallingOpenClaw)
+            {
+                deployLogs.AppendLine("Preparing the isolated OpenClaw network and initial gateway configuration.");
+                envContent = await OpenClawCatalog.PrepareAsync(ssh, server, app, normalizedConfig, ct);
+                await ssh.WriteFileAsync(server, envPath, envContent, ct);
+            }
+            app.EncryptedEnvVars = secretProtector.ProtectOptional(envContent);
 
             var composeYaml = AppComposeGenerator.GenerateCatalogAppCompose(app, template, extraPorts, envContent);
             await ssh.WriteFileAsync(server, composePath, composeYaml, ct);
@@ -681,11 +719,15 @@ public class AppsController(
             }
 
             deployLogs.AppendLine($"Starting container '{name}' via docker compose up -d...");
-            var upCmd = BuildAtomicRecreateCommand(prefix, name, composePath);
+            var upCmd = isInstallingOpenClaw
+                ? OpenClawCatalog.StartCommand(prefix, name)
+                : BuildAtomicRecreateCommand(prefix, name, composePath);
             var runResult = await ssh.RunCommandAsync(server, upCmd, ct);
             if (runResult.ExitCode != 0)
             {
-                var err = string.IsNullOrWhiteSpace(runResult.StdErr)
+                var err = isInstallingOpenClaw
+                    ? $"OpenClaw did not become healthy (exit {runResult.ExitCode}). Check its container logs on the VM."
+                    : string.IsNullOrWhiteSpace(runResult.StdErr)
                     ? (string.IsNullOrWhiteSpace(runResult.StdOut)
                         ? $"Failed to start container '{name}' (exit {runResult.ExitCode})."
                         : runResult.StdOut.Trim())
@@ -823,7 +865,8 @@ public class AppsController(
                 ? await BuildMatrixMetadataAsync(server, app, ct)
                 : null;
 
-            var dto = WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta);
+            var dto = WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
+                isInstallingOpenClaw ? OpenClawCatalog.GetUrl(app, envContent) : null);
             return CreatedAtAction(nameof(GetById), new { serverId, appId = app.Id }, dto);
         }
         catch (Exception ex)
@@ -853,6 +896,9 @@ public class AppsController(
         {
             return NotFound(new { error = "Application not found." });
         }
+
+        if (OpenClawCatalog.Matches(app))
+            return BadRequest(new { error = "Use the OpenClaw setup guide to change its managed configuration." });
 
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
@@ -911,6 +957,9 @@ public class AppsController(
         {
             return NotFound(new { error = "Application not found." });
         }
+
+        if (OpenClawCatalog.Matches(app))
+            return BadRequest(new { error = "Use the OpenClaw setup guide to change its managed configuration." });
 
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
@@ -1480,7 +1529,19 @@ public class AppsController(
                     cleanupStep,
                     ") </dev/null >/dev/null 2>&1"
                 ]);
-                await ssh.RunCommandAsync(app.Server, removeCatalogCmd, ct);
+                if (OpenClawCatalog.Matches(app))
+                {
+                    var uninstall = await ssh.RunCommandAsync(app.Server,
+                        OpenClawCatalog.StopCommand(prefix, app.Name) + "\n" +
+                        $"if [ -f '{catalogComposePath}' ]; then {prefix}docker compose --env-file /dev/null -f '{catalogComposePath}' down || exit 1; fi\n" +
+                        OpenClawCatalog.CleanupCommand(prefix, app.Name) + "\n" + cleanupStep, ct);
+                    if (uninstall.ExitCode != 0)
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = "Could not remove the OpenClaw network or container." });
+                }
+                else
+                {
+                    await ssh.RunCommandAsync(app.Server, removeCatalogCmd, ct);
+                }
 
                 var extraPorts = AppCatalogRegistry.ParseExtraPorts(app.ExtraPortsJson);
                 if (extraPorts.Count > 0)

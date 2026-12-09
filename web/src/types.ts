@@ -322,7 +322,7 @@ export interface CatalogAppConfigField {
   name: string;
   envVar: string;
   label: string;
-  type: "text" | "number" | "password";
+  type: "text" | "number" | "password" | "select";
   defaultValue: string;
   required: boolean;
   placeholder?: string | null;
@@ -330,6 +330,7 @@ export interface CatalogAppConfigField {
   prefillServerHost: boolean;
   hashType: "none" | "wgpw" | string;
   autoGeneratePassword?: boolean;
+  options?: string[] | null;
 }
 
 export interface CatalogAppTemplate {
@@ -476,6 +477,7 @@ export interface WebApp {
   nextcloud?: NextcloudMetadata | null;
   mattermost?: MattermostMetadata | null;
   matrix?: MatrixMetadata | null;
+  openClawUrl?: string | null;
 }
 
 export interface WebAppDetail extends Omit<WebApp, "hasEnvVars"> {

@@ -311,6 +311,8 @@ export const appsApi = {
     request<WebApp[]>(`/api/servers/${serverId}/apps`),
   getById: (serverId: string, appId: string) =>
     request<WebAppDetail>(`/api/servers/${serverId}/apps/${appId}`),
+  getOpenClawToken: (serverId: string, appId: string) =>
+    request<{ token: string }>(`/api/servers/${serverId}/apps/${appId}/openclaw-token`, { cache: "no-store" }),
   create: (serverId: string, data: CreateWebAppRequest) =>
     request<WebApp>(`/api/servers/${serverId}/apps`, {
       method: "POST",

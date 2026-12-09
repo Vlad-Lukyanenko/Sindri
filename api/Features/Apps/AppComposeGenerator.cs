@@ -100,6 +100,11 @@ public static class AppComposeGenerator
         IReadOnlyList<AppExtraPortDto> extraPorts,
         string? envContent = null)
     {
+        if (template.Id == OpenClawCatalog.Id)
+        {
+            return OpenClawCatalog.GenerateCompose(app, template, envContent);
+        }
+
         if (string.Equals(template.Id, AppCatalogRegistry.NextcloudTemplateId, StringComparison.OrdinalIgnoreCase))
         {
             return GenerateNextcloudCompose(app, template, envContent);

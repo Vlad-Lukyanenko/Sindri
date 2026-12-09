@@ -22,14 +22,15 @@ public record CatalogAppConfigField(
     string Name,
     string EnvVar,
     string Label,
-    string Type, // "text" | "number" | "password"
+    string Type, // "text" | "number" | "password" | "select"
     string DefaultValue,
     bool Required = true,
     string? Placeholder = null,
     string? HelpText = null,
     bool PrefillServerHost = false,
     string HashType = "none", // "none" | "wgpw"
-    bool AutoGeneratePassword = false);
+    bool AutoGeneratePassword = false,
+    IReadOnlyList<string>? Options = null);
 
 public record CatalogAppTemplate(
     string Id,
@@ -304,7 +305,34 @@ public static class AppCatalogRegistry
             ],
             ConfigFields: [],
             ExposeHostWebPort: true,
-            AttachSharedNetwork: true)
+            AttachSharedNetwork: true),
+        new(
+            Id: OpenClawCatalog.Id,
+            Name: "OpenClaw",
+            Category: "AI & Automation",
+            Description: "Self-hosted autonomous AI assistant gateway for Telegram & Matrix with network sandboxing and bring-your-own LLM API key.",
+            Icon: "bot",
+            DockerImage: "ghcr.io/openclaw/openclaw:latest",
+            DefaultAppName: OpenClawCatalog.Id,
+            InternalWebPort: OpenClawCatalog.Port,
+            DefaultHostPort: null,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes: [new("data", "/home/node/.openclaw")],
+            ConfigFields:
+            [
+                new("provider", "", "AI Provider Preset", "select", OpenClawCatalog.Providers[0], Options: OpenClawCatalog.Providers),
+                new("base_url", "", "API Base URL", "text", "", Required: false,
+                    Placeholder: OpenClawCatalog.DefaultBaseUrl, HelpText: "HTTPS. Leave blank for the native Anthropic endpoint."),
+                new("api_key", "", "API Key", "password", ""),
+                new("model", "", "Model ID", "text", OpenClawCatalog.DefaultModel),
+                new("telegram_token", "", "Telegram Bot Token", "password", "", Required: false),
+                new("telegram_user_id", "", "Allowed Telegram User ID", "text", "", Required: false,
+                    HelpText: "With a token but no ID, a Telegram user can request pairing. Groups are disabled.")
+            ],
+            ExposeHostWebPort: false,
+            AttachSharedNetwork: false)
     ];
 
     public const string WgEasyTemplateId = "wg-easy";

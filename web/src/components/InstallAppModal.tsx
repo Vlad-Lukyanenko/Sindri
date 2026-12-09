@@ -3,6 +3,7 @@ import {
   X,
   ArrowLeft,
   Activity,
+  Bot,
   Shield,
   ShieldCheck,
   Cloud,
@@ -41,10 +42,20 @@ const CATEGORY_ORDER = [
   "Networking & Privacy",
   "Storage & Productivity",
   "Communication & Collaboration",
+  "AI & Automation",
   "Monitoring",
 ];
 const PASSWORD_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+const OPENCLAW_PRESETS: Record<string, { base_url: string; model: string }> = {
+  "OpenRouter (All Models)": { base_url: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4" },
+  OpenAI: { base_url: "https://api.openai.com/v1", model: "gpt-4o" },
+  "Anthropic (Claude)": { base_url: "", model: "claude-sonnet-4-6" },
+  "Google Gemini": { base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", model: "gemini-2.5-flash" },
+  DeepSeek: { base_url: "https://api.deepseek.com", model: "deepseek-flash" },
+  "Custom (OpenAI-Compatible)": { base_url: "", model: "" },
+};
 
 function generateStrongPassword(length = 20): string {
   const bytes = new Uint8Array(length);
@@ -70,6 +81,8 @@ function AppTemplateIcon({ icon }: { icon: string }) {
       return <MessageCircle className="h-5 w-5 text-accent-text" />;
     case "activity":
       return <Activity className="h-5 w-5 text-emerald-400" />;
+    case "bot":
+      return <Bot className="h-5 w-5 text-accent-text" />;
     default:
       return <Package className="h-5 w-5 text-accent-text" />;
   }
@@ -189,7 +202,9 @@ export function InstallAppModal({
         initialConfig[field.name] = field.defaultValue ?? "";
       }
     }
-    setConfigValues(initialConfig);
+    setConfigValues(tpl.id === "openclaw"
+      ? { ...initialConfig, ...OPENCLAW_PRESETS[initialConfig.provider] }
+      : initialConfig);
     setRevealedFields({});
   };
 
@@ -639,9 +654,9 @@ export function InstallAppModal({
                       }
                     >
                       <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="block text-xs font-medium text-secondary">
+                        <label htmlFor={`catalog_field_${field.name}`} className="block text-xs font-medium text-secondary">
                           {field.label}
-                          {!field.required && (
+                          {!field.required && !(field.name === "base_url" && configValues.provider !== "Anthropic (Claude)") && (
                             <span className="ml-1 text-muted">(optional)</span>
                           )}
                         </label>
@@ -663,7 +678,26 @@ export function InstallAppModal({
                         )}
                       </div>
                       <div className="relative">
-                        <input
+                        {field.type === "select" ? (
+                          <select
+                            id={`catalog_field_${field.name}`}
+                            disabled={installing}
+                            value={configValues[field.name] ?? ""}
+                            onChange={(e) => {
+                              const provider = e.target.value;
+                              setConfigValues((prev) => ({
+                                ...prev,
+                                [field.name]: provider,
+                                ...(selectedTemplate.id === "openclaw" && field.name === "provider"
+                                  ? { ...OPENCLAW_PRESETS[provider], api_key: "" } : {}),
+                              }));
+                              setRevealedFields({});
+                            }}
+                            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary focus:border-accent focus:outline-none disabled:opacity-60"
+                          >
+                            {field.options?.map((option) => <option key={option}>{option}</option>)}
+                          </select>
+                        ) : <input
                           type={
                             isPassword && !isRevealed
                               ? "password"
@@ -672,10 +706,11 @@ export function InstallAppModal({
                               : "text"
                           }
                           name={`catalog_field_${field.name}`}
+                          id={`catalog_field_${field.name}`}
                           autoComplete={isPassword ? "new-password" : "off"}
                           data-1p-ignore="true"
                           data-lpignore="true"
-                          required={field.required}
+                          required={field.required || (field.name === "base_url" && configValues.provider !== "Anthropic (Claude)")}
                           disabled={installing}
                           min={field.type === "number" ? 1 : undefined}
                           max={field.type === "number" ? 65535 : undefined}
@@ -690,7 +725,7 @@ export function InstallAppModal({
                           className={`w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-60 ${
                             isPassword ? "pr-10" : ""
                           }`}
-                        />
+                        />}
                         {isPassword && (
                           <button
                             type="button"
@@ -764,6 +799,8 @@ export function InstallAppModal({
                         ? "chat.sindrilab.dev (recommended for HTTPS & mobile apps)"
                         : selectedTemplate.id === "uptime-kuma"
                         ? "status.example.com (leave empty to expose a host port)"
+                        : selectedTemplate.id === "openclaw"
+                        ? "claw.example.com"
                         : selectedTemplate.exposeHostWebPort
                         ? "vpn.example.com (leave empty to expose a host port)"
                         : "adguard.example.com (leave empty to keep UI private inside WireGuard VPN)"
@@ -797,6 +834,10 @@ export function InstallAppModal({
                         HTTPS via Caddy (proxies HTTP &amp; WebSockets to port{" "}
                         <span className="font-mono text-primary">8065</span>) — official Mattermost
                         iOS and Android mobile apps require HTTPS.
+                      </>
+                    ) : selectedTemplate.id === "openclaw" ? (
+                      <>
+                        Use the VM&apos;s Caddy HTTPS proxy, or leave this blank for WireGuard or local SSH tunnel access.
                       </>
                     ) : selectedTemplate.exposeHostWebPort ? (
                       <>
