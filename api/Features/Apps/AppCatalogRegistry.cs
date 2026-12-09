@@ -345,6 +345,40 @@ public static class AppCatalogRegistry
             AttachSharedNetwork: true,
             RequireDomain: true),
         new(
+            Id: MiniPaintTemplateId,
+            Name: "miniPaint",
+            Category: "Media & Sharing",
+            Description: "Browser-based image editor with layers, filters, text tools, and clipboard paste support — runs completely client-side.",
+            Icon: "image",
+            DockerImage: "pfav/minipaint:latest",
+            DefaultAppName: MiniPaintTemplateId,
+            InternalWebPort: 80,
+            DefaultHostPort: null,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes: [],
+            ConfigFields: [],
+            ExposeHostWebPort: false,
+            RequireDomain: true),
+        new(
+            Id: ExcalidrawTemplateId,
+            Name: "Excalidraw",
+            Category: "Media & Sharing",
+            Description: "Virtual hand-drawn style whiteboard for architecture diagrams, wireframes, and mind maps with local browser persistence.",
+            Icon: "image",
+            DockerImage: "excalidraw/excalidraw:latest",
+            DefaultAppName: ExcalidrawTemplateId,
+            InternalWebPort: 80,
+            DefaultHostPort: null,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes: [],
+            ConfigFields: [],
+            ExposeHostWebPort: false,
+            RequireDomain: true),
+        new(
             Id: UptimeKumaTemplateId,
             Name: "Uptime Kuma",
             Category: "Monitoring",
@@ -409,6 +443,8 @@ public static class AppCatalogRegistry
     public const string ZiplinePostgresImage = "postgres:16-alpine";
     public const string PicoShareTemplateId = "picoshare";
     public const string ShotShareTemplateId = "shotshare";
+    public const string MiniPaintTemplateId = "minipaint";
+    public const string ExcalidrawTemplateId = "excalidraw";
     public const string UptimeKumaTemplateId = "uptime-kuma";
     public const string FallbackPublicDns = "1.1.1.1";
 
@@ -416,6 +452,9 @@ public static class AppCatalogRegistry
 
     public static bool IsSharingTemplate(string? id) =>
         id is ZiplineTemplateId or PicoShareTemplateId or ShotShareTemplateId;
+
+    public static bool IsCreativeTemplate(string? id) =>
+        id is MiniPaintTemplateId or ExcalidrawTemplateId;
 
     public static string GenerateSecurePassword(int length = 24)
     {

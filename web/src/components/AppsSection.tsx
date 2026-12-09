@@ -38,6 +38,7 @@ import {
 import type { AppUpdateStatus, CatalogAppTemplate, Server, WebApp } from "../types";
 import {
   ADGUARD_DOC_ID,
+  CREATIVE_TOOLS_DOC_ID,
   MATRIX_DOC_ID,
   OPENCLAW_DOC_ID,
   SCREENSHOT_SHARING_DOC_ID,
@@ -381,6 +382,7 @@ export function AppsSection({
             const isPicoShare = isCatalog && app.templateId === "picoshare";
             const isShotShare = isCatalog && app.templateId === "shotshare";
             const isSharing = isZipline || isPicoShare || isShotShare;
+            const isCreative = isCatalog && (app.templateId === "minipaint" || app.templateId === "excalidraw");
             const isWgEasy = isCatalog && app.templateId?.toLowerCase() === "wg-easy";
             const isAdGuardHome = isCatalog && app.templateId?.toLowerCase() === "adguard-home";
             const isNextcloud = isCatalog && app.templateId?.toLowerCase() === "nextcloud";
@@ -822,6 +824,16 @@ export function AppsSection({
                     <p className="rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs text-secondary">
                       Open ShotShare and select Register to create your first account.
                     </p>
+                  )}
+
+                  {isCreative && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs text-secondary">
+                      <span className="inline-flex items-center gap-1 font-medium text-accent-text">
+                        <Image className="h-3 w-3" aria-hidden="true" />
+                        Client-Side Processing
+                      </span>
+                      <span>Your work stays in the browser. Estimated server RAM is ~20 MB per app.</span>
+                    </div>
                   )}
 
                   {matrixMeta && (
@@ -1271,7 +1283,7 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw || isSharing) && (
+                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw || isSharing || isCreative) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1286,6 +1298,8 @@ export function AppsSection({
                                 ? OPENCLAW_DOC_ID
                                 : isSharing
                                 ? SCREENSHOT_SHARING_DOC_ID
+                                : isCreative
+                                ? CREATIVE_TOOLS_DOC_ID
                                 : WIREGUARD_DOC_ID
                             )
                           }

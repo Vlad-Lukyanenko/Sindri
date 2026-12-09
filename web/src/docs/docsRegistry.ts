@@ -20,6 +20,7 @@ import { MatrixSynapseDoc } from "./articles/MatrixSynapseDoc";
 import { UptimeKumaDoc } from "./articles/UptimeKumaDoc";
 import { OpenClawDoc } from "./articles/OpenClawDoc";
 import { ScreenshotSharingDoc } from "./articles/ScreenshotSharingDoc";
+import { CreativeToolsDoc } from "./articles/CreativeToolsDoc";
 
 export const WIREGUARD_DOC_ID = "wireguard-vpn";
 export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
@@ -27,6 +28,7 @@ export const MATRIX_DOC_ID = "matrix-synapse-element-x";
 export const UPTIME_KUMA_DOC_ID = "uptime-kuma-monitoring";
 export const OPENCLAW_DOC_ID = "openclaw";
 export const SCREENSHOT_SHARING_DOC_ID = "screenshot-file-sharing";
+export const CREATIVE_TOOLS_DOC_ID = "image-editor-whiteboard";
 
 export type DocCategory =
   | "Getting Started"
@@ -116,6 +118,14 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
     description: "Set up file sharing, connect screenshot hotkeys, and manage shared links.",
     icon: Image,
     component: ScreenshotSharingDoc,
+  },
+  {
+    id: CREATIVE_TOOLS_DOC_ID,
+    category: "Services",
+    title: "Image Editor & Whiteboard (miniPaint & Excalidraw)",
+    description: "Edit screenshots in miniPaint and create, save, and reopen diagrams in Excalidraw.",
+    icon: Image,
+    component: CreativeToolsDoc,
   },
   {
     id: OPENCLAW_DOC_ID,

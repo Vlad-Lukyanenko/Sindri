@@ -49,10 +49,12 @@ const CATEGORY_ORDER = [
 ];
 const PASSWORD_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const SHARING_DOMAIN_EXAMPLES: Partial<Record<string, string>> = {
+const MEDIA_DOMAIN_EXAMPLES: Partial<Record<string, string>> = {
   zipline: "shot.example.com",
   picoshare: "share.example.com",
   shotshare: "snaps.example.com",
+  minipaint: "paint.example.com",
+  excalidraw: "draw.example.com",
 };
 
 const OPENCLAW_PRESETS: Record<string, { base_url: string; model: string }> = {
@@ -800,7 +802,7 @@ export function InstallAppModal({
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
                     placeholder={
-                      SHARING_DOMAIN_EXAMPLES[selectedTemplate.id] ?? (selectedTemplate.id === "matrix"
+                      MEDIA_DOMAIN_EXAMPLES[selectedTemplate.id] ?? (selectedTemplate.id === "matrix"
                         ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
                         : selectedTemplate.id === "nextcloud"
                         ? "cloud.sindrilab.dev (recommended for HTTPS sync clients)"

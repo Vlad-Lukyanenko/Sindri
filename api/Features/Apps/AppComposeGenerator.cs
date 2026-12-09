@@ -127,6 +127,7 @@ public static class AppComposeGenerator
         var useSharedNetwork = template.AttachSharedNetwork;
         var isWgEasy = string.Equals(template.Id, AppCatalogRegistry.WgEasyTemplateId, StringComparison.OrdinalIgnoreCase);
         var isSharing = AppCatalogRegistry.IsSharingTemplate(template.Id);
+        var usePrivateNetwork = isSharing || AppCatalogRegistry.IsCreativeTemplate(template.Id);
         var isZipline = template.Id == AppCatalogRegistry.ZiplineTemplateId;
         var isPicoShare = template.Id == AppCatalogRegistry.PicoShareTemplateId;
         var isShotShare = template.Id == AppCatalogRegistry.ShotShareTemplateId;
@@ -261,7 +262,7 @@ public static class AppComposeGenerator
         }
 
         sb.AppendLine("    networks:");
-        if (isSharing)
+        if (usePrivateNetwork)
         {
             sb.AppendLine($"      {privateNetwork}: {{}}");
         }
@@ -284,7 +285,7 @@ public static class AppComposeGenerator
         if (!string.IsNullOrEmpty(domain))
         {
             sb.AppendLine($"      caddy: {YamlDoubleQuote(domain)}");
-            if (isSharing)
+            if (usePrivateNetwork)
             {
                 sb.AppendLine($"      caddy_ingress_network: {SharedNetworkName}");
             }
@@ -322,7 +323,7 @@ public static class AppComposeGenerator
 
         sb.AppendLine();
         sb.AppendLine("networks:");
-        if (isSharing)
+        if (usePrivateNetwork)
         {
             sb.AppendLine($"  {privateNetwork}:");
             sb.AppendLine($"    name: {privateNetwork}");

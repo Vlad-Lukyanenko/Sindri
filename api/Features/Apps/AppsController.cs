@@ -274,7 +274,7 @@ public class AppsController(
         var isInstallingZipline = template.Id == AppCatalogRegistry.ZiplineTemplateId;
         var isInstallingShotShare = template.Id == AppCatalogRegistry.ShotShareTemplateId;
         var isInstallingSharing = AppCatalogRegistry.IsSharingTemplate(template.Id);
-        if ((isInstallingOpenClaw || isInstallingSharing) && domain is not null &&
+        if ((isInstallingOpenClaw || isInstallingSharing || AppCatalogRegistry.IsCreativeTemplate(template.Id)) && domain is not null &&
             await db.WebApps.AnyAsync(a => a.ServerId == serverId && a.Domain == domain, ct))
         {
             return Conflict(new { error = "This domain is already assigned to an application on this server." });
@@ -958,7 +958,7 @@ public class AppsController(
         var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
         var validationError = isCatalog
-            ? ValidateCatalogUpdateFields(domain, request.InternalPort, hostPort)
+            ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
             : ValidateFields(app.Name, request.RepoUrl ?? string.Empty, branch, dockerfile, domain, request.InternalPort, hostPort);
         if (validationError is not null)
         {
@@ -1019,7 +1019,7 @@ public class AppsController(
         var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
         var validationError = isCatalog
-            ? ValidateCatalogUpdateFields(domain, request.InternalPort, hostPort)
+            ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
             : ValidateFields(app.Name, request.RepoUrl ?? string.Empty, branch, dockerfile, domain, request.InternalPort, hostPort);
         if (validationError is not null)
         {
@@ -3632,6 +3632,7 @@ public class AppsController(
     }
 
     private static string? ValidateCatalogUpdateFields(
+        CatalogAppTemplate? template,
         string? domain,
         int internalPort,
         int? hostPort)
@@ -3640,6 +3641,8 @@ public class AppsController(
             return "Domain must be a valid hostname (e.g. app.example.com).";
         if (internalPort is < 1 or > 65535)
             return "Internal port must be between 1 and 65535.";
+        if (template is not null && AppCatalogRegistry.IsCreativeTemplate(template.Id) && internalPort != template.InternalWebPort)
+            return $"{template.Name} listens on internal port {template.InternalWebPort}.";
         if (hostPort.HasValue && hostPort.Value is < 1 or > 65535)
             return "Host port must be between 1 and 65535.";
         return null;
