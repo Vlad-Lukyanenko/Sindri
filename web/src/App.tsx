@@ -307,7 +307,6 @@ export default function App() {
   const [initServerId, setInitServerId] = useState<string | null>(null);
   const [hardeningOpen, setHardeningOpen] = useState(false);
   const [selfHostOpen, setSelfHostOpen] = useState(false);
-  const [selfHostSessions, setSelfHostSessions] = useState<string[]>([]);
   const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
   const [serverMetrics, setServerMetrics] = useState<{ serverId: string; metrics: ServerMetrics } | null>(null);
@@ -472,7 +471,6 @@ export default function App() {
       setDeployedServices([]);
       setContainers([]);
       setTerminalSession(null);
-      setSelfHostSessions([]);
       setSelfHostOpen(false);
       setLoggingOut(false);
       await refreshAuthStatus();
@@ -1252,12 +1250,6 @@ export default function App() {
               onOpenInit={() => setInitServerId(selectedServer.id)}
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
-              onOpenSelfHost={() => {
-                setSelfHostSessions((sessions) =>
-                  sessions.includes(selectedServer.id) ? sessions : [...sessions, selectedServer.id]
-                );
-                setSelfHostOpen(true);
-              }}
               onRefresh={() => void handleRefreshServer()}
               onEdit={() => {
                 setEditingServer(selectedServer);
@@ -1602,45 +1594,47 @@ export default function App() {
       )}
 
       {/* Keep panel deployment requests and restart polling alive while the dialog is hidden. */}
-      {servers.filter((server) => selfHostSessions.includes(server.id)).map((server) => (
-        <SelfHostModal
-          key={server.id}
-          server={server}
-          open={selfHostOpen && selectedServerId === server.id}
-          onClose={() => setSelfHostOpen(false)}
-          onDeploymentError={(message) => showToast(message, "error")}
-          onDeployed={(res) => {
-            setServers((prev) =>
-              prev.map((s) =>
-                s.id === server.id
-                  ? {
-                      ...s,
-                      caddyEnabled: res.caddyEnabled || s.caddyEnabled,
-                      panelDomain: res.domain,
-                      panelRepoUrl: res.gitRepoUrl,
-                      panelBranch: res.branch,
-                    }
-                  : s
-              )
-            );
-            void serversApi
-              .getById(server.id)
-              .then((fresh) => {
-                setServers((prev) =>
-                  prev.map((s) => (s.id === fresh.id ? fresh : s))
-                );
-              })
-              .catch(() => {
-                // Ignore transient errors (e.g. while panel container is self-restarting)
-              });
-            setOverviewRefreshTrigger((n) => n + 1);
-            if (selectedServerIdRef.current === server.id && server.dockerInstalled) {
-              void loadContainers(server);
-            }
-            showToast(res.message, "success");
-          }}
-        />
-      ))}
+      <SelfHostModal
+        servers={servers}
+        initialServerId={selectedServerId}
+        open={selfHostOpen}
+        onClose={() => setSelfHostOpen(false)}
+        onDeploymentError={(message) => showToast(message, "error")}
+        onDeployed={(serverId, res) => {
+          setServers((prev) =>
+            prev.map((s) =>
+              s.id === serverId
+                ? {
+                    ...s,
+                    caddyEnabled: res.caddyEnabled || s.caddyEnabled,
+                    panelDomain: res.domain,
+                    panelRepoUrl: res.gitRepoUrl,
+                    panelBranch: res.branch,
+                  }
+                : s
+            )
+          );
+          void serversApi
+            .getById(serverId)
+            .then((fresh) => {
+              setServers((prev) =>
+                prev.map((s) => (s.id === fresh.id ? fresh : s))
+              );
+            })
+            .catch(() => {
+              // Ignore transient errors (e.g. while panel container is self-restarting)
+            });
+          setOverviewRefreshTrigger((n) => n + 1);
+          const deployedServer = servers.find((s) => s.id === serverId);
+          if (
+            selectedServerIdRef.current === serverId &&
+            deployedServer?.dockerInstalled
+          ) {
+            void loadContainers(deployedServer);
+          }
+          showToast(res.message, "success");
+        }}
+      />
 
       {uninstallDockerOpen && selectedServer && (
         <UninstallDockerModal
@@ -1674,6 +1668,10 @@ export default function App() {
           installingPwa={installingPwa}
           onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
           onInstallPwa={() => void promptInstall()}
+          onOpenSelfHost={() => {
+            setSettingsOpen(false);
+            setSelfHostOpen(true);
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       )}

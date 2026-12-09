@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   ShieldAlert,
   Loader2,
-  Rocket,
   ListChecks,
   RotateCcw,
   ChevronDown,
@@ -38,7 +37,6 @@ interface ServerHeaderProps {
   onOpenInit: () => void;
   onInstallDocker: () => void;
   onEnableCaddy: () => void;
-  onOpenSelfHost: () => void;
   onRefresh: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -60,7 +58,6 @@ export function ServerHeader({
   onOpenInit,
   onInstallDocker,
   onEnableCaddy,
-  onOpenSelfHost,
   onRefresh,
   onEdit,
   onDelete,
@@ -307,21 +304,6 @@ export function ServerHeader({
                   )}
                 </button>
 
-                {server.dockerInstalled && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setActionsMenuOpen(false);
-                      onOpenSelfHost();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-accent-text transition hover:bg-accent/15 cursor-pointer"
-                  >
-                    <Rocket className="h-3.5 w-3.5 shrink-0" />
-                    <span>Self-Host Panel</span>
-                  </button>
-                )}
-
                 {server.dockerInstalled && !server.caddyEnabled && (
                   <button
                     type="button"
@@ -462,17 +444,6 @@ export function ServerHeader({
               <ShieldCheck className="h-4 w-4 text-secondary" />
             )}
           </button>
-
-          {server.dockerInstalled && (
-            <button
-              onClick={onOpenSelfHost}
-              title="Deploy or update SindriLab Panel on this server"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
-            >
-              <Rocket className="h-3.5 w-3.5" />
-              Self-Host Panel
-            </button>
-          )}
 
           {server.dockerInstalled && !server.caddyEnabled && (
             <button

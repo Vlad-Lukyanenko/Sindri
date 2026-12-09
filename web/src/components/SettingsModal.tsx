@@ -12,6 +12,7 @@ import {
   Loader2,
   Palette,
   RefreshCw,
+  Rocket,
   Send,
   Settings as SettingsIcon,
   SlidersHorizontal,
@@ -22,7 +23,7 @@ import { alertsApi } from "../api";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
 import type { ActiveIncident, AlertSettings } from "../types";
 
-export type SettingsSectionId = "appearance" | "alerts";
+export type SettingsSectionId = "appearance" | "alerts" | "self-host";
 
 interface SettingsSection {
   id: SettingsSectionId;
@@ -45,6 +46,13 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
       "Configure opt-in background VM & container health checks, Telegram notifications, and Dead Man's Switch pings.",
     icon: Bell,
   },
+  {
+    id: "self-host",
+    label: "Self-Host Panel",
+    description:
+      "Deploy or update the SindriLab control panel itself onto a registered VM.",
+    icon: Rocket,
+  },
 ] as const;
 
 interface SettingsModalProps {
@@ -60,6 +68,7 @@ interface SettingsModalProps {
   installingPwa?: boolean;
   onSelectTheme: (themeId: ThemeId) => void;
   onInstallPwa?: () => void;
+  onOpenSelfHost: () => void;
   onClose: () => void;
 }
 
@@ -118,6 +127,7 @@ export function SettingsModal({
   installingPwa = false,
   onSelectTheme,
   onInstallPwa,
+  onOpenSelfHost,
   onClose,
 }: SettingsModalProps) {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
@@ -1012,6 +1022,56 @@ export function SettingsModal({
                     </div>
                   </form>
                 )}
+              </div>
+            )}
+
+            {activeSection === "self-host" && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-subtle bg-app/50 p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
+                      <Rocket className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
+                      <p className="text-xs leading-relaxed text-secondary">
+                        Deploy or update the{" "}
+                        <span className="font-medium text-primary">
+                          SindriLab control panel
+                        </span>{" "}
+                        itself onto a registered VM. This clones or updates the
+                        source into{" "}
+                        <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
+                          /opt/sindrilab
+                        </code>
+                        , builds the{" "}
+                        <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
+                          sindrilab-panel
+                        </code>{" "}
+                        container with persistent SQLite storage, and configures
+                        Caddy Auto-HTTPS for your domain.
+                      </p>
+                      <p className="text-[11px] text-muted">
+                        {totalServersCount === 0
+                          ? "No VMs registered yet — add a server first."
+                          : `${totalServersCount} registered ${
+                              totalServersCount === 1 ? "VM" : "VMs"
+                            } available as a deployment target.`}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={onOpenSelfHost}
+                    disabled={totalServersCount === 0}
+                    className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                  >
+                    <Rocket className="h-3.5 w-3.5" />
+                    Configure &amp; Deploy
+                  </button>
+                </div>
               </div>
             )}
           </div>

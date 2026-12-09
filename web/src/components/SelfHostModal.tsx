@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronUp,
   ShieldCheck,
+  Server as ServerIcon,
 } from "lucide-react";
 import { ApiError, serversApi } from "../api";
 import type { SelfHostPanelResponse, Server } from "../types";
@@ -77,29 +78,26 @@ export function resolveInitialSelfHostForm(
 }
 
 interface SelfHostModalProps {
-  server: Server;
+  servers: Server[];
+  initialServerId?: string | null;
   open: boolean;
   onClose: () => void;
-  onDeployed: (result: SelfHostPanelResponse) => void;
+  onDeployed: (serverId: string, result: SelfHostPanelResponse) => void;
   onDeploymentError: (message: string) => void;
 }
 
 export function SelfHostModal({
-  server,
+  servers,
+  initialServerId = null,
   open,
   onClose,
   onDeployed,
   onDeploymentError,
 }: SelfHostModalProps) {
-  const [initialForm] = useState(() =>
-    resolveInitialSelfHostForm(
-      server,
-      typeof window !== "undefined" ? window.location.hostname : ""
-    )
-  );
-  const [domain, setDomain] = useState(initialForm.domain);
-  const [gitRepoUrl, setGitRepoUrl] = useState(initialForm.gitRepoUrl);
-  const [branch, setBranch] = useState(initialForm.branch);
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const [domain, setDomain] = useState("");
+  const [gitRepoUrl, setGitRepoUrl] = useState(DEFAULT_GIT_REPO_URL);
+  const [branch, setBranch] = useState(DEFAULT_BRANCH);
   const [deploying, setDeploying] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +106,43 @@ export function SelfHostModal({
   const [showLogs, setShowLogs] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(false);
+  const prevOpenRef = useRef(open);
+  const lastFormTargetIdRef = useRef<string | null>(null);
+
+  const target = targetId
+    ? servers.find((s) => s.id === targetId) ?? servers[0] ?? null
+    : servers[0] ?? null;
+
+  // Preselect the deployment target whenever the dialog is (re)opened: prefer
+  // the active workspace server, then the last choice, then the first VM.
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
+    setTargetId((currentId) => {
+      if (initialServerId && servers.some((s) => s.id === initialServerId)) {
+        return initialServerId;
+      }
+      if (currentId && servers.some((s) => s.id === currentId)) {
+        return currentId;
+      }
+      return servers[0]?.id ?? null;
+    });
+  }, [open, initialServerId, servers]);
+
+  // Re-resolve the configuration fields whenever the target server changes.
+  useEffect(() => {
+    if (!target) return;
+    if (lastFormTargetIdRef.current === target.id) return;
+    lastFormTargetIdRef.current = target.id;
+    const resolved = resolveInitialSelfHostForm(
+      target,
+      typeof window !== "undefined" ? window.location.hostname : ""
+    );
+    setDomain(resolved.domain);
+    setGitRepoUrl(resolved.gitRepoUrl);
+    setBranch(resolved.branch);
+  }, [target]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -190,6 +225,7 @@ export function SelfHostModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!target) return;
     if (deploying || restarting) return;
     const cleanedDomain = domain
       .trim()
@@ -230,7 +266,7 @@ export function SelfHostModal({
 
     if (!mountedRef.current) return;
     try {
-      const response = await serversApi.selfHost(server.id, {
+      const response = await serversApi.selfHost(target.id, {
         domain: cleanedDomain,
         gitRepoUrl: gitRepoUrl.trim(),
         branch: branch.trim() || DEFAULT_BRANCH,
@@ -240,7 +276,7 @@ export function SelfHostModal({
       setGitRepoUrl(response.gitRepoUrl);
       setBranch(response.branch);
       setResult(response);
-      onDeployed(response);
+      onDeployed(target.id, response);
       if (response.selfRestarting || isSelfTarget) {
         waitForRestartAndReload(previousBootId);
       }
@@ -277,6 +313,36 @@ export function SelfHostModal({
   const activeLogs = result?.logs ?? errorLogs;
   const busy = deploying || restarting;
 
+  if (!target) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" aria-labelledby="self-host-title" className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl border border-subtle bg-card shadow-2xl">
+          <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
+                <Rocket className="h-4 w-4" />
+              </div>
+              <h2 id="self-host-title" className="text-sm font-semibold text-primary">
+                Deploy / Update SindriLab Panel
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close panel deployment"
+              className="rounded-lg p-1 text-secondary transition hover:bg-elevated hover:text-primary cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="px-5 py-6 text-center text-xs leading-relaxed text-secondary">
+            No registered VMs yet. Add a server before deploying the SindriLab panel.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
@@ -297,7 +363,7 @@ export function SelfHostModal({
                 Deploy / Update SindriLab Panel
               </h2>
               <p className="text-xs text-secondary">
-                {server.name} ({server.host})
+                {target.name} ({target.host})
               </p>
             </div>
           </div>
@@ -316,6 +382,30 @@ export function SelfHostModal({
           onSubmit={handleSubmit}
           className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
         >
+          <div>
+            <label
+              htmlFor="self-host-target"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
+            >
+              <ServerIcon className="h-3.5 w-3.5 text-accent-text" />
+              Target Server <span className="text-rose-400">*</span>
+            </label>
+            <select
+              id="self-host-target"
+              required
+              disabled={busy}
+              value={target.id}
+              onChange={(e) => setTargetId(e.target.value)}
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-xs text-primary focus:border-accent focus:outline-none disabled:opacity-60"
+            >
+              {servers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.host})
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs leading-relaxed text-secondary">
             Clones or updates SindriLab in{" "}
             <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
@@ -348,7 +438,7 @@ export function SelfHostModal({
             />
             <p className="mt-1 text-[11px] text-muted">
               Point an A record for this domain to{" "}
-              <span className="font-mono text-secondary">{server.host}</span>{" "}
+              <span className="font-mono text-secondary">{target.host}</span>{" "}
               for automatic HTTPS certificate issuance.
             </p>
           </div>
@@ -397,7 +487,7 @@ export function SelfHostModal({
               <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
               <div>
                 <div className="font-medium text-primary">
-                  Deploying SindriLab Panel on {server.name}...
+                  Deploying SindriLab Panel on {target.name}...
                 </div>
                 <p className="mt-0.5 text-[11px] text-secondary">
                   Building the multi-stage Docker image (.NET 10 + React) and
