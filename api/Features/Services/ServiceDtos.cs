@@ -23,7 +23,9 @@ public record CatalogServiceDto(
     string DefaultInstanceName,
     int[] DefaultPorts,
     List<CatalogFieldDto> Fields,
+    double MinCpuCores,
     int MinRamMb,
+    int MinDiskGb,
     int ContainerCount = 1)
 {
     public string[] Architectures { get; init; } = ["amd64"];

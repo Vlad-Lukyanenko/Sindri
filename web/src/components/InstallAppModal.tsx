@@ -29,7 +29,7 @@ import {
   UPTIME_KUMA_DOC_ID,
 } from "../docs/docsRegistry";
 import type { CatalogAppTemplate, Server, ServerMetrics, WebApp } from "../types";
-import { CatalogMemoryWarning, CatalogResourceBadges } from "./CatalogResourceInfo";
+import { CatalogMemoryWarning, CatalogResourceBadges, CatalogResourceSummary } from "./CatalogResourceInfo";
 
 interface InstallAppModalProps {
   server: Server;
@@ -440,22 +440,24 @@ export function InstallAppModal({
                               <p className="mt-3 text-xs leading-relaxed text-secondary">
                                 {tpl.description}
                               </p>
-                              <CatalogResourceBadges minRamMb={tpl.minRamMb} containerCount={tpl.containerCount} />
                             </div>
 
-                            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
-                              <span className="truncate font-mono text-muted">
-                                {tpl.dockerImage}
-                              </span>
-                              <div className="flex flex-wrap items-center gap-1">
-                                {portBadges.map((badge) => (
-                                  <span
-                                    key={badge}
-                                    className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary"
-                                  >
-                                    {badge}
-                                  </span>
-                                ))}
+                            <div className="mt-3 w-full">
+                              <CatalogResourceBadges template={tpl} metrics={metrics} />
+                              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
+                                <span className="truncate font-mono text-muted">
+                                  {tpl.dockerImage}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {portBadges.map((badge) => (
+                                    <span
+                                      key={badge}
+                                      className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary"
+                                    >
+                                      {badge}
+                                    </span>
+                                  ))}
+                                </div>
                               </div>
                             </div>
                           </button>
@@ -473,6 +475,8 @@ export function InstallAppModal({
               autoComplete="off"
               className="space-y-4"
             >
+              <CatalogResourceSummary template={selectedTemplate} metrics={metrics} />
+
               {error && (
                 <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                   {error}

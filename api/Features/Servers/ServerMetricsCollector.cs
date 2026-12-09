@@ -75,6 +75,10 @@ public static class ServerMetricsCollector
 
         var diskTotal = ParseLong(values, "DISK_TOTAL");
         var diskUsed = ParseLong(values, "DISK_USED");
+        long? diskAvailable = values.TryGetValue("DISK_AVAIL", out var rawDiskAvailable)
+            && long.TryParse(rawDiskAvailable, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedDiskAvailable)
+            ? Math.Max(0, parsedDiskAvailable)
+            : null;
         var diskPercent = diskTotal > 0 ? Math.Round(diskUsed * 100.0 / diskTotal, 1) : 0;
 
         var uptimeSeconds = Math.Max(0, (long)Math.Floor(ParseDouble(values, "UPTIME")));
@@ -93,7 +97,8 @@ public static class ServerMetricsCollector
             diskTotal,
             Math.Clamp(diskPercent, 0, 100),
             uptimeSeconds,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            diskAvailable);
 
         return new CollectedServerMetrics(dto, dockerInstalled);
     }

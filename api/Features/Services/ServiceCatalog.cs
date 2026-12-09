@@ -16,7 +16,9 @@ public static class ServiceCatalog
         new(
             Id: "postgres",
             Name: "PostgreSQL 17",
+            MinCpuCores: 0.5,
             MinRamMb: 256,
+            MinDiskGb: 5,
             Category: "Relational Database",
             Group: "Databases",
             SortOrder: 1,
@@ -34,7 +36,9 @@ public static class ServiceCatalog
         new(
             Id: "mysql",
             Name: "MySQL 8",
+            MinCpuCores: 1,
             MinRamMb: 512,
+            MinDiskGb: 5,
             Category: "Relational Database",
             Group: "Databases",
             SortOrder: 2,
@@ -51,7 +55,9 @@ public static class ServiceCatalog
         new(
             Id: "mssql",
             Name: "MS SQL Server 2022",
+            MinCpuCores: 2,
             MinRamMb: 2048,
+            MinDiskGb: 10,
             Category: "Relational Database",
             Group: "Databases",
             SortOrder: 3,
@@ -68,7 +74,9 @@ public static class ServiceCatalog
         new(
             Id: "mongodb",
             Name: "MongoDB 8",
+            MinCpuCores: 1,
             MinRamMb: 512,
+            MinDiskGb: 5,
             Category: "Document Database",
             Group: "Databases",
             SortOrder: 4,
@@ -87,7 +95,9 @@ public static class ServiceCatalog
         new(
             Id: "redis",
             Name: "Redis 7",
+            MinCpuCores: 0.5,
             MinRamMb: 128,
+            MinDiskGb: 2,
             Category: "Cache / Store",
             Group: "Cache & Messaging",
             SortOrder: 5,
@@ -103,7 +113,9 @@ public static class ServiceCatalog
         new(
             Id: "rabbitmq",
             Name: "RabbitMQ 4 (Management)",
+            MinCpuCores: 0.5,
             MinRamMb: 256,
+            MinDiskGb: 2,
             Category: "Message Broker",
             Group: "Cache & Messaging",
             SortOrder: 6,
@@ -123,7 +135,9 @@ public static class ServiceCatalog
         new(
             Id: "minio",
             Name: "MinIO (S3 Storage)",
+            MinCpuCores: 1,
             MinRamMb: 512,
+            MinDiskGb: 10,
             Category: "Object Storage",
             Group: "Storage & Observability",
             SortOrder: 7,
@@ -141,7 +155,9 @@ public static class ServiceCatalog
         new(
             Id: "seq",
             Name: "Seq (Structured Logs)",
+            MinCpuCores: 2,
             MinRamMb: 2048,
+            MinDiskGb: 10,
             Category: "Observability",
             Group: "Storage & Observability",
             SortOrder: 8,

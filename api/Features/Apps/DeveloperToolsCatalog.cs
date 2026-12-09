@@ -15,7 +15,9 @@ internal static class DeveloperToolsCatalog
     internal static readonly CatalogAppTemplate Forgejo = new(
         Id: ForgejoId,
         Name: "Forgejo",
+        MinCpuCores: 1,
         MinRamMb: 512,
+        MinDiskGb: 5,
         ContainerCount: 2,
         Category: "Developer Tools",
         Description: "Fast, lightweight self-hosted Git service with Pull Requests, Actions CI, and a built-in Docker Container Registry.",
@@ -41,7 +43,9 @@ internal static class DeveloperToolsCatalog
     internal static readonly CatalogAppTemplate Plane = new(
         Id: PlaneId,
         Name: "Plane",
+        MinCpuCores: 2,
         MinRamMb: 2048,
+        MinDiskGb: 10,
         ContainerCount: 12, // The one-time migrator exits after setup.
         Category: "Developer Tools",
         Description: "Modern open-source project management tool (Jira & Linear alternative) with issues, cycles, modules, and Kanban boards.",

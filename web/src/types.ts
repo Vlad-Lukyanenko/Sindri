@@ -122,6 +122,7 @@ export interface ServerMetrics {
   ramPercent: number;
   diskUsedBytes: number;
   diskTotalBytes: number;
+  diskAvailableBytes?: number | null;
   diskPercent: number;
   uptimeSeconds: number;
   collectedAt: string;
@@ -227,7 +228,9 @@ export interface CatalogField {
 }
 
 export interface CatalogResources {
+  minCpuCores: number;
   minRamMb: number;
+  minDiskGb: number;
   containerCount: number;
   architectures: string[];
 }

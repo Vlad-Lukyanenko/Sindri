@@ -83,7 +83,8 @@ public record ServerMetricsDto(
     long DiskTotalBytes,
     double DiskPercent,
     long UptimeSeconds,
-    DateTimeOffset CollectedAt);
+    DateTimeOffset CollectedAt,
+    long? DiskAvailableBytes = null);
 
 public record DockerPruneResultDto(
     long ReclaimedBytes,

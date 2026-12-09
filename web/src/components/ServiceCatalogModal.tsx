@@ -15,7 +15,7 @@ import {
   Leaf,
 } from "lucide-react";
 import type { CatalogService, Server, ServerMetrics } from "../types";
-import { CatalogMemoryWarning, CatalogResourceBadges } from "./CatalogResourceInfo";
+import { CatalogMemoryWarning, CatalogResourceBadges, CatalogResourceSummary } from "./CatalogResourceInfo";
 
 interface ServiceCatalogModalProps {
   server: Server;
@@ -340,14 +340,16 @@ export function ServiceCatalogModal({
                           <p className="mt-3 text-xs leading-relaxed text-secondary">
                             {svc.description}
                           </p>
-                          <CatalogResourceBadges minRamMb={svc.minRamMb} containerCount={svc.containerCount} />
                         </div>
 
-                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
-                          <span className="truncate font-mono text-muted">{svc.image}</span>
-                          <span className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary">
-                            {svc.defaultPorts.map((p) => `:${p}`).join(", ")}
-                          </span>
+                        <div className="mt-3 w-full">
+                          <CatalogResourceBadges template={svc} metrics={metrics} />
+                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
+                            <span className="truncate font-mono text-muted">{svc.image}</span>
+                            <span className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary">
+                              {svc.defaultPorts.map((p) => `:${p}`).join(", ")}
+                            </span>
+                          </div>
                         </div>
                       </button>
                     ))}
@@ -357,6 +359,8 @@ export function ServiceCatalogModal({
             </div>
           ) : (
             <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+              <CatalogResourceSummary template={selectedService} metrics={metrics} />
+
               {error && (
                 <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                   {error}
