@@ -7,6 +7,7 @@ import {
   Cloud,
   MessageSquare,
   MessageCircle,
+  Image,
   User,
   SlidersHorizontal,
   Layers,
@@ -39,6 +40,7 @@ import {
   ADGUARD_DOC_ID,
   MATRIX_DOC_ID,
   OPENCLAW_DOC_ID,
+  SCREENSHOT_SHARING_DOC_ID,
   UPTIME_KUMA_DOC_ID,
   WIREGUARD_DOC_ID,
 } from "../docs/docsRegistry";
@@ -71,6 +73,61 @@ interface AppsSectionProps {
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onDeleteApp: (app: WebApp, removeVolumes?: boolean) => void;
+}
+
+const credentialButtonClass = "inline-flex items-center gap-1 rounded border border-strong bg-card px-1.5 py-0.5 text-[11px] text-secondary transition hover:text-primary disabled:opacity-50 cursor-pointer";
+
+function PicoShareCredentials({ app }: { app: WebApp }) {
+  const [passphrase, setPassphrase] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+
+  async function accessPassphrase(copy: boolean) {
+    setBusy(true);
+    setStatus("");
+    try {
+      const value = passphrase ?? (await appsApi.getPicoSharePassphrase(app.serverId, app.id)).passphrase;
+      if (copy) {
+        await navigator.clipboard.writeText(value);
+        setStatus("Copied");
+      } else {
+        setPassphrase(value);
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not access the passphrase.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-medium text-secondary">
+            <KeyRound className="h-3 w-3 text-accent-text" />
+            Admin Passphrase
+          </span>
+          <code className="min-w-0 break-all rounded border border-subtle bg-card px-1.5 py-0.5 font-mono text-primary">
+            {passphrase ?? "••••••••"}
+          </code>
+        </div>
+        <div className="flex gap-1">
+          <button type="button" className={credentialButtonClass} disabled={busy} onClick={() => {
+            if (passphrase !== null) setPassphrase(null);
+            else void accessPassphrase(false);
+          }}>
+            {passphrase === null ? "Show" : "Hide"}
+          </button>
+          <button type="button" className={credentialButtonClass} disabled={busy} onClick={() => void accessPassphrase(true)}>
+            <Copy className="h-3 w-3" />
+            Copy
+          </button>
+        </div>
+      </div>
+      {status && <p role="status" className="text-secondary">{status}</p>}
+    </div>
+  );
 }
 
 function DeployAppButton({ onClick }: { onClick: () => void }) {
@@ -320,6 +377,10 @@ export function AppsSection({
             const hasImageUpdate = updatesByName.get(app.name)?.hasUpdate;
             const isCatalog = app.sourceType === "Catalog";
             const isOpenClaw = isCatalog && app.templateId === "openclaw";
+            const isZipline = isCatalog && app.templateId === "zipline";
+            const isPicoShare = isCatalog && app.templateId === "picoshare";
+            const isShotShare = isCatalog && app.templateId === "shotshare";
+            const isSharing = isZipline || isPicoShare || isShotShare;
             const isWgEasy = isCatalog && app.templateId?.toLowerCase() === "wg-easy";
             const isAdGuardHome = isCatalog && app.templateId?.toLowerCase() === "adguard-home";
             const isNextcloud = isCatalog && app.templateId?.toLowerCase() === "nextcloud";
@@ -419,6 +480,8 @@ export function AppsSection({
                               <MessageCircle className="h-3 w-3" />
                             ) : template?.icon === "activity" ? (
                               <Activity className="h-3 w-3" />
+                            ) : template?.icon === "image" ? (
+                              <Image className="h-3 w-3" />
                             ) : (
                               <Package className="h-3 w-3" />
                             )}
@@ -726,6 +789,39 @@ export function AppsSection({
                         <p role="status" className="text-secondary">{gatewayTokenStatus[app.id]}</p>
                       )}
                     </div>
+                  )}
+
+                  {isZipline && (
+                    <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs text-secondary">
+                      <p>Create your administrator account on the Zipline setup screen on first visit.</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">Zipline v3 initial login</span>
+                        {[
+                          { label: "username", value: "administrator" },
+                          { label: "password", value: "password" },
+                        ].map(({ label, value }) => (
+                          <button
+                            key={label}
+                            type="button"
+                            aria-label={`Copy Zipline v3 ${label}`}
+                            className={credentialButtonClass}
+                            onClick={() => void handleCopyUrl(value)}
+                          >
+                            <code className="text-primary">{value}</code>
+                            {copiedUrl === value ? <Check className="h-3 w-3 text-accent-text" /> : <Copy className="h-3 w-3" />}
+                          </button>
+                        ))}
+                      </div>
+                      <p>If you sign in with the v3 default password, change it immediately.</p>
+                    </div>
+                  )}
+
+                  {isPicoShare && <PicoShareCredentials app={app} />}
+
+                  {isShotShare && (
+                    <p className="rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs text-secondary">
+                      Open ShotShare and select Register to create your first account.
+                    </p>
                   )}
 
                   {matrixMeta && (
@@ -1175,7 +1271,7 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw) && (
+                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma || isOpenClaw || isSharing) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1188,6 +1284,8 @@ export function AppsSection({
                                 ? UPTIME_KUMA_DOC_ID
                                 : isOpenClaw
                                 ? OPENCLAW_DOC_ID
+                                : isSharing
+                                ? SCREENSHOT_SHARING_DOC_ID
                                 : WIREGUARD_DOC_ID
                             )
                           }

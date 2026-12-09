@@ -4,6 +4,7 @@ import {
   Bot,
   FileCode2,
   Globe,
+  Image,
   KeyRound,
   MessageCircle,
   Shield,
@@ -18,12 +19,14 @@ import { AdGuardWireGuardDoc } from "./articles/AdGuardWireGuardDoc";
 import { MatrixSynapseDoc } from "./articles/MatrixSynapseDoc";
 import { UptimeKumaDoc } from "./articles/UptimeKumaDoc";
 import { OpenClawDoc } from "./articles/OpenClawDoc";
+import { ScreenshotSharingDoc } from "./articles/ScreenshotSharingDoc";
 
 export const WIREGUARD_DOC_ID = "wireguard-vpn";
 export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
 export const MATRIX_DOC_ID = "matrix-synapse-element-x";
 export const UPTIME_KUMA_DOC_ID = "uptime-kuma-monitoring";
 export const OPENCLAW_DOC_ID = "openclaw";
+export const SCREENSHOT_SHARING_DOC_ID = "screenshot-file-sharing";
 
 export type DocCategory =
   | "Getting Started"
@@ -105,6 +108,14 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
       "Manage users, discovery, federation privacy, and LiveKit voice/video calls from Matrix Settings, and onboard Element X clients.",
     icon: MessageCircle,
     component: MatrixSynapseDoc,
+  },
+  {
+    id: SCREENSHOT_SHARING_DOC_ID,
+    category: "Services",
+    title: "Screenshot & File Sharing (Zipline, PicoShare & ShotShare)",
+    description: "Set up file sharing, connect screenshot hotkeys, and manage shared links.",
+    icon: Image,
+    component: ScreenshotSharingDoc,
   },
   {
     id: OPENCLAW_DOC_ID,

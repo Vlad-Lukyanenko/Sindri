@@ -125,6 +125,20 @@ public class AppsController(
             : Ok(new { token });
     }
 
+    [HttpGet("{appId:guid}/picoshare-passphrase")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetPicoSharePassphrase(Guid serverId, Guid appId, CancellationToken ct)
+    {
+        var app = await db.WebApps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+        if (app is null || !IsCatalogApp(app) || app.TemplateId != AppCatalogRegistry.PicoShareTemplateId)
+            return NotFound(new { error = "PicoShare application not found." });
+
+        var passphrase = AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(app.EncryptedEnvVars), "PS_SHARED_SECRET");
+        return string.IsNullOrEmpty(passphrase)
+            ? NotFound(new { error = "No PicoShare passphrase is stored for this application." })
+            : Ok(new { passphrase });
+    }
+
     [HttpPost]
     public async Task<ActionResult<WebAppSummaryDto>> Create(
         Guid serverId,
@@ -257,7 +271,10 @@ public class AppsController(
         var isInstallingMattermost = string.Equals(template.Id, AppCatalogRegistry.MattermostTemplateId, StringComparison.OrdinalIgnoreCase);
         var isInstallingMatrix = string.Equals(template.Id, AppCatalogRegistry.MatrixTemplateId, StringComparison.OrdinalIgnoreCase);
         var isInstallingOpenClaw = template.Id == OpenClawCatalog.Id;
-        if (isInstallingOpenClaw && domain is not null &&
+        var isInstallingZipline = template.Id == AppCatalogRegistry.ZiplineTemplateId;
+        var isInstallingShotShare = template.Id == AppCatalogRegistry.ShotShareTemplateId;
+        var isInstallingSharing = AppCatalogRegistry.IsSharingTemplate(template.Id);
+        if ((isInstallingOpenClaw || isInstallingSharing) && domain is not null &&
             await db.WebApps.AnyAsync(a => a.ServerId == serverId && a.Domain == domain, ct))
         {
             return Conflict(new { error = "This domain is already assigned to an application on this server." });
@@ -412,7 +429,9 @@ public class AppsController(
                 ? new[] { template.DockerImage, AppCatalogRegistry.NextcloudDbImage, AppCatalogRegistry.NextcloudRedisImage }
                 : isInstallingMattermost
                     ? new[] { template.DockerImage, AppCatalogRegistry.MattermostPostgresImage }
-                    : new[] { template.DockerImage };
+                    : isInstallingZipline
+                        ? new[] { template.DockerImage, AppCatalogRegistry.ZiplinePostgresImage }
+                        : new[] { template.DockerImage };
 
             foreach (var img in imagesToPull)
             {
@@ -542,6 +561,21 @@ public class AppsController(
                 envBuilder.AppendLine("SYNAPSE_REPORT_STATS=no");
             }
 
+            if (isInstallingZipline)
+            {
+                var previousEnv = await ssh.RunCommandAsync(
+                    server, $"if [ -f '{envPath}' ]; then cat '{envPath}'; fi", ct);
+                if (previousEnv.ExitCode != 0)
+                    throw new InvalidOperationException("Failed to read the existing Zipline environment file.");
+
+                var coreSecret = AppCatalogRegistry.GetEnvVar(previousEnv.StdOut, "CORE_SECRET")
+                    ?? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+                var postgresPassword = AppCatalogRegistry.GetEnvVar(previousEnv.StdOut, "POSTGRES_PASSWORD")
+                    ?? AppCatalogRegistry.GenerateSecurePassword(24);
+                envBuilder.AppendLine($"CORE_SECRET={coreSecret}");
+                envBuilder.AppendLine($"POSTGRES_PASSWORD={postgresPassword}");
+            }
+
             var envContent = envBuilder.ToString().TrimEnd();
 
             var dirTargets = new List<string> { appPath };
@@ -555,7 +589,7 @@ public class AppsController(
 
             deployLogs.AppendLine($"Preparing persistent directories under {appPath}...");
             var mkdirDirs = string.Join(" ", dirTargets.Select(d => $"'{d}'"));
-            var chownOption = isInstallingOpenClaw ? "-h" : "-R";
+            var chownOption = isInstallingOpenClaw || isInstallingSharing ? "-h" : "-R";
             var mkdirResult = await ssh.RunCommandAsync(
                 server,
                 $"{prefix}mkdir -p {mkdirDirs} && {prefix}chown {chownOption} \"$(id -u):$(id -g)\" '{appPath}'",
@@ -583,6 +617,17 @@ public class AppsController(
                     await RecordCatalogFailureAsync(err);
                     return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
                 }
+            }
+
+            if (isInstallingShotShare)
+            {
+                var dataDir = $"{appPath}/data";
+                var prepare = await ssh.RunCommandAsync(server,
+                    $"{prefix}touch '{dataDir}/.env' '{dataDir}/database.sqlite' && " +
+                    $"{prefix}chown 82:82 '{dataDir}/.env' '{dataDir}/database.sqlite' '{dataDir}/uploads' && " +
+                    $"{prefix}chmod 600 '{dataDir}/.env' '{dataDir}/database.sqlite'", ct);
+                if (prepare.ExitCode != 0)
+                    throw new InvalidOperationException("Failed to prepare ShotShare's persistent files.");
             }
 
             if (isInstallingMatrix)
@@ -647,8 +692,7 @@ public class AppsController(
 
             if (!isInstallingOpenClaw)
             {
-                await ssh.WriteFileAsync(server, envPath, envContent, ct);
-                await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
+                await WriteCatalogEnvAsync(server, template, envPath, envContent, ct);
             }
 
             var needsSharedNetwork = template.AttachSharedNetwork
@@ -1076,8 +1120,7 @@ public class AppsController(
                     }
                 }
                 app.EncryptedEnvVars = secretProtector.ProtectOptional(envVarsCatalog);
-                await ssh.WriteFileAsync(server, envPath, envVarsCatalog, ct);
-                await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
+                await WriteCatalogEnvAsync(server, template, envPath, envVarsCatalog, ct);
 
                 var needsSharedNetwork = template.AttachSharedNetwork
                     && ((!IsNextcloudApp(app) && !IsMattermostApp(app)) || !string.IsNullOrEmpty(app.Domain));
@@ -1516,9 +1559,11 @@ public class AppsController(
                 var uninstallStartedAt = DateTime.UtcNow;
                 var templateName = AppCatalogRegistry.GetById(app.TemplateId)?.Name ?? app.Name;
                 var catalogComposePath = $"{appPath}/docker-compose.yml";
+                // A retained Zipline database still uses the password from the original .env.
+                var removeEnv = app.TemplateId == AppCatalogRegistry.ZiplineTemplateId ? "" : $" '{appPath}/.env'";
                 var cleanupStep = removeVolumes
                     ? $"  {prefix}rm -rf '{appPath}'"
-                    : $"  {prefix}rm -f '{catalogComposePath}' '{appPath}/.env'";
+                    : $"  {prefix}rm -f '{catalogComposePath}'{removeEnv}";
                 var removeCatalogCmd = string.Join('\n',
                 [
                     "trap '' HUP",
@@ -3402,6 +3447,28 @@ public class AppsController(
     }
 
     private sealed record ReconcileWgEasyResult(bool Success, bool SshInterrupted, string? Error);
+
+    private async Task WriteCatalogEnvAsync(
+        Server server, CatalogAppTemplate template, string path, string content, CancellationToken ct)
+    {
+        if (template.Id == AppCatalogRegistry.PicoShareTemplateId)
+        {
+            // Compose loads .env for interpolation. Quote literal passphrases including $, # and quotes.
+            content = string.Join('\n', AppCatalogRegistry.ParseEnvVars(content).Select(entry =>
+                $"{entry.Key}=\"{entry.Value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "$$")}\""));
+        }
+
+        if (AppCatalogRegistry.IsSharingTemplate(template.Id))
+        {
+            var permissions = await ssh.RunCommandAsync(server, $"umask 077; touch '{path}' && chmod 600 '{path}'", ct);
+            if (permissions.ExitCode != 0)
+                throw new InvalidOperationException("Failed to prepare the application environment file.");
+        }
+
+        await ssh.WriteFileAsync(server, path, content, ct);
+        if (!AppCatalogRegistry.IsSharingTemplate(template.Id))
+            await ssh.RunCommandAsync(server, $"chmod 600 '{path}'", ct);
+    }
 
     private static string BuildAtomicRecreateCommand(string prefix, string containerName, string composePath) =>
         string.Join('\n',

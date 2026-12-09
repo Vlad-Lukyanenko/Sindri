@@ -287,6 +287,64 @@ public static class AppCatalogRegistry
             AttachSharedNetwork: true,
             RequireDomain: true),
         new(
+            Id: ZiplineTemplateId,
+            Name: "Zipline",
+            Category: "Media & Sharing",
+            Description: "Feature-rich screenshot and file upload server with dashboard, short URLs, expiration timers, and Flameshot / ShareX integration.",
+            Icon: "image",
+            DockerImage: "ghcr.io/diced/zipline:latest",
+            DefaultAppName: ZiplineTemplateId,
+            InternalWebPort: 3000,
+            DefaultHostPort: null,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes: [new("data/uploads", "/zipline/uploads"), new("data/public", "/zipline/public")],
+            ConfigFields: [],
+            ExposeHostWebPort: false,
+            AttachSharedNetwork: true,
+            RequireDomain: true),
+        new(
+            Id: PicoShareTemplateId,
+            Name: "PicoShare",
+            Category: "Media & Sharing",
+            Description: "Ultra-lightweight single-container file and screenshot sharing service with direct links and passphrase protection.",
+            Icon: "image",
+            DockerImage: "mtlynch/picoshare:latest",
+            DefaultAppName: PicoShareTemplateId,
+            InternalWebPort: 4001,
+            DefaultHostPort: null,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes: [new("data", "/data")],
+            ConfigFields:
+            [
+                new("admin_passphrase", "PS_SHARED_SECRET", "Admin Passphrase", "password", "",
+                    Required: false, Placeholder: "Leave empty to auto-generate", AutoGeneratePassword: true)
+            ],
+            ExposeHostWebPort: false,
+            AttachSharedNetwork: true,
+            RequireDomain: true),
+        new(
+            Id: ShotShareTemplateId,
+            Name: "ShotShare",
+            Category: "Media & Sharing",
+            Description: "Lightweight self-hosted screenshot gallery and instant image sharing app backed by SQLite.",
+            Icon: "image",
+            DockerImage: "mdshack/shotshare:latest",
+            DefaultAppName: ShotShareTemplateId,
+            InternalWebPort: 8080,
+            DefaultHostPort: null,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes: [new("data/uploads", "/app/storage/app/uploads")],
+            ConfigFields: [],
+            ExposeHostWebPort: false,
+            AttachSharedNetwork: true,
+            RequireDomain: true),
+        new(
             Id: UptimeKumaTemplateId,
             Name: "Uptime Kuma",
             Category: "Monitoring",
@@ -347,10 +405,17 @@ public static class AppCatalogRegistry
     public const string MattermostDefaultSiteName = "Private Chat";
     public const string MatrixTemplateId = "matrix";
     public const string MatrixDefaultAdminUsername = "admin";
+    public const string ZiplineTemplateId = "zipline";
+    public const string ZiplinePostgresImage = "postgres:16-alpine";
+    public const string PicoShareTemplateId = "picoshare";
+    public const string ShotShareTemplateId = "shotshare";
     public const string UptimeKumaTemplateId = "uptime-kuma";
     public const string FallbackPublicDns = "1.1.1.1";
 
     private const string PasswordAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+    public static bool IsSharingTemplate(string? id) =>
+        id is ZiplineTemplateId or PicoShareTemplateId or ShotShareTemplateId;
 
     public static string GenerateSecurePassword(int length = 24)
     {

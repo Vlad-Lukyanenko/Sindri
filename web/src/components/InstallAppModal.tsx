@@ -9,6 +9,7 @@ import {
   Cloud,
   MessageSquare,
   MessageCircle,
+  Image,
   Package,
   Globe,
   Lock,
@@ -42,11 +43,17 @@ const CATEGORY_ORDER = [
   "Networking & Privacy",
   "Storage & Productivity",
   "Communication & Collaboration",
+  "Media & Sharing",
   "AI & Automation",
   "Monitoring",
 ];
 const PASSWORD_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const SHARING_DOMAIN_EXAMPLES: Partial<Record<string, string>> = {
+  zipline: "shot.example.com",
+  picoshare: "share.example.com",
+  shotshare: "snaps.example.com",
+};
 
 const OPENCLAW_PRESETS: Record<string, { base_url: string; model: string }> = {
   "OpenRouter (All Models)": { base_url: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4" },
@@ -79,6 +86,8 @@ function AppTemplateIcon({ icon }: { icon: string }) {
       return <MessageSquare className="h-5 w-5 text-accent-text" />;
     case "message-circle":
       return <MessageCircle className="h-5 w-5 text-accent-text" />;
+    case "image":
+      return <Image className="h-5 w-5 text-accent-text" />;
     case "activity":
       return <Activity className="h-5 w-5 text-emerald-400" />;
     case "bot":
@@ -246,7 +255,7 @@ export function InstallAppModal({
 
     const trimmedDomain = domain.trim().toLowerCase();
     if (selectedTemplate.requireDomain && !trimmedDomain) {
-      setError(`A custom domain is required for ${selectedTemplate.name} (e.g. matrix.sindrilab.dev).`);
+      setError(`A custom domain is required for ${selectedTemplate.name}.`);
       return;
     }
 
@@ -760,7 +769,7 @@ export function InstallAppModal({
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-secondary">
                       <Globe className="h-3.5 w-3.5 text-accent-text" />
-                      {selectedTemplate.id === "matrix"
+                      {selectedTemplate.requireDomain
                         ? "Custom Domain (Auto-HTTPS via Caddy)"
                         : "Web UI Custom Domain (Auto-HTTPS via Caddy)"}
                       {selectedTemplate.requireDomain ? (
@@ -791,7 +800,7 @@ export function InstallAppModal({
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
                     placeholder={
-                      selectedTemplate.id === "matrix"
+                      SHARING_DOMAIN_EXAMPLES[selectedTemplate.id] ?? (selectedTemplate.id === "matrix"
                         ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
                         : selectedTemplate.id === "nextcloud"
                         ? "cloud.sindrilab.dev (recommended for HTTPS sync clients)"
@@ -803,7 +812,7 @@ export function InstallAppModal({
                         ? "claw.example.com"
                         : selectedTemplate.exposeHostWebPort
                         ? "vpn.example.com (leave empty to expose a host port)"
-                        : "adguard.example.com (leave empty to keep UI private inside WireGuard VPN)"
+                        : "adguard.example.com (leave empty to keep UI private inside WireGuard VPN)")
                     }
                     className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-60"
                   />
@@ -839,7 +848,7 @@ export function InstallAppModal({
                       <>
                         Use the VM&apos;s Caddy HTTPS proxy, or leave this blank for WireGuard or local SSH tunnel access.
                       </>
-                    ) : selectedTemplate.exposeHostWebPort ? (
+                    ) : selectedTemplate.exposeHostWebPort || selectedTemplate.requireDomain ? (
                       <>
                         Point your domain&apos;s A-record to{" "}
                         <span className="font-mono text-primary">{server.host}</span> for

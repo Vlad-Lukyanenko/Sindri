@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using DevOpsTools.Api.Data;
 
 namespace DevOpsTools.Api.Features.Apps;
@@ -125,6 +126,11 @@ public static class AppComposeGenerator
         var useVpnNetwork = !string.IsNullOrWhiteSpace(template.VpnStaticIp);
         var useSharedNetwork = template.AttachSharedNetwork;
         var isWgEasy = string.Equals(template.Id, AppCatalogRegistry.WgEasyTemplateId, StringComparison.OrdinalIgnoreCase);
+        var isSharing = AppCatalogRegistry.IsSharingTemplate(template.Id);
+        var isZipline = template.Id == AppCatalogRegistry.ZiplineTemplateId;
+        var isPicoShare = template.Id == AppCatalogRegistry.PicoShareTemplateId;
+        var isShotShare = template.Id == AppCatalogRegistry.ShotShareTemplateId;
+        var privateNetwork = $"{app.Name}_net";
 
         var envEntries = AppCatalogRegistry.ParseEnvVars(envContent);
         if (isWgEasy && !envEntries.Any(e => string.Equals(e.Key, "INSECURE", StringComparison.OrdinalIgnoreCase)))
@@ -139,7 +145,49 @@ public static class AppComposeGenerator
         sb.AppendLine($"    container_name: {app.Name}");
         sb.AppendLine("    restart: unless-stopped");
 
-        if (envEntries.Count > 0)
+        if (isZipline)
+        {
+            sb.AppendLine("    depends_on:");
+            sb.AppendLine($"      {app.Name}-db:");
+            sb.AppendLine("        condition: service_healthy");
+            sb.AppendLine("    environment:");
+            sb.AppendLine("      CORE_SECRET: ${CORE_SECRET:?CORE_SECRET is required}");
+            sb.AppendLine("      CORE_RETURN_HTTPS_URLS: \"true\"");
+            sb.AppendLine("      CORE_HOSTNAME: 0.0.0.0");
+            sb.AppendLine($"      CORE_PORT: \"{app.InternalPort}\"");
+            sb.AppendLine($"      DATABASE_URL: postgresql://zipline:${{POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}}@{app.Name}-db:5432/zipline");
+            sb.AppendLine("      DATASOURCE_TYPE: local");
+            sb.AppendLine("      DATASOURCE_LOCAL_DIRECTORY: /zipline/uploads");
+        }
+        else if (isPicoShare)
+        {
+            sb.AppendLine("    environment:");
+            sb.AppendLine($"      PORT: \"{app.InternalPort}\"");
+            sb.AppendLine("      PS_SHARED_SECRET: ${PS_SHARED_SECRET:?PS_SHARED_SECRET is required}");
+        }
+        else if (isShotShare)
+        {
+            sb.AppendLine("    environment:");
+            sb.AppendLine($"      HOST: \":{app.InternalPort}\"");
+            sb.AppendLine($"      APP_URL: \"https://{domain}\"");
+            sb.AppendLine("      FORCE_HTTPS: \"true\"");
+            sb.AppendLine("      FEATURE_UUID_ROUTES: \"true\"");
+        }
+
+        if (isSharing)
+        {
+            foreach (var (key, value) in envEntries)
+            {
+                if (key is "CORE_SECRET" or "POSTGRES_PASSWORD" or "PS_SHARED_SECRET"
+                    || (isZipline && key is "CORE_RETURN_HTTPS_URLS" or "CORE_HOSTNAME" or "CORE_PORT" or "DATABASE_URL" or "DATASOURCE_TYPE" or "DATASOURCE_LOCAL_DIRECTORY")
+                    || (isPicoShare && key == "PORT")
+                    || (isShotShare && key is "HOST" or "APP_URL" or "FORCE_HTTPS" or "FEATURE_UUID_ROUTES"))
+                    continue;
+
+                sb.AppendLine($"      {JsonSerializer.Serialize(key)}: {JsonSerializer.Serialize(value.Replace("$", "$$"))}");
+            }
+        }
+        else if (envEntries.Count > 0)
         {
             sb.AppendLine("    environment:");
             foreach (var (key, rawValue) in envEntries)
@@ -182,6 +230,11 @@ public static class AppComposeGenerator
                     : $"./{vol.HostSubPath.Trim('/')}";
                 sb.AppendLine($"      - {hostRel}:{vol.ContainerPath}");
             }
+            if (isShotShare)
+            {
+                sb.AppendLine("      - ./data/database.sqlite:/app/database/database.sqlite");
+                sb.AppendLine("      - ./data/.env:/app/.env");
+            }
         }
 
         var portMappings = new List<string>();
@@ -208,6 +261,10 @@ public static class AppComposeGenerator
         }
 
         sb.AppendLine("    networks:");
+        if (isSharing)
+        {
+            sb.AppendLine($"      {privateNetwork}: {{}}");
+        }
         if (useSharedNetwork)
         {
             sb.AppendLine($"      {SharedNetworkName}: {{}}");
@@ -227,6 +284,10 @@ public static class AppComposeGenerator
         if (!string.IsNullOrEmpty(domain))
         {
             sb.AppendLine($"      caddy: {YamlDoubleQuote(domain)}");
+            if (isSharing)
+            {
+                sb.AppendLine($"      caddy_ingress_network: {SharedNetworkName}");
+            }
             if (!useSharedNetwork && useVpnNetwork)
             {
                 sb.AppendLine($"      caddy.reverse_proxy: {YamlDoubleQuote($"{template.VpnStaticIp}:{app.InternalPort}")}");
@@ -237,8 +298,37 @@ public static class AppComposeGenerator
             }
         }
 
+        if (isZipline)
+        {
+            sb.AppendLine($$"""
+                  {{app.Name}}-db:
+                    image: {{AppCatalogRegistry.ZiplinePostgresImage}}
+                    restart: unless-stopped
+                    environment:
+                      POSTGRES_USER: zipline
+                      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+                      POSTGRES_DB: zipline
+                    volumes:
+                      - ./data/postgres:/var/lib/postgresql/data
+                    healthcheck:
+                      test: ["CMD", "pg_isready", "-U", "zipline"]
+                      interval: 5s
+                      timeout: 5s
+                      retries: 12
+                    networks:
+                      - {{privateNetwork}}
+                """);
+        }
+
         sb.AppendLine();
         sb.AppendLine("networks:");
+        if (isSharing)
+        {
+            sb.AppendLine($"  {privateNetwork}:");
+            sb.AppendLine($"    name: {privateNetwork}");
+            sb.AppendLine("    driver: bridge");
+            sb.AppendLine("    internal: true");
+        }
         if (useSharedNetwork)
         {
             sb.AppendLine($"  {SharedNetworkName}:");
