@@ -67,6 +67,40 @@ public class SshClientService(SecretProtector secretProtector)
         return result;
     }
 
+    public async Task<string?> ReadFileAsync(
+        Server server,
+        string remotePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(remotePath) || remotePath.Any(char.IsControl))
+            throw new ArgumentException("Remote file path is invalid.", nameof(remotePath));
+
+        var safePath = remotePath.Replace("'", "'\\''");
+        const string missingMarker = "__SINDRI_FILE_MISSING__";
+        var command = $"if [ -f '{safePath}' ]; then base64 -w 0 -- '{safePath}'; else printf '%s' '{missingMarker}'; fi";
+        var result = await RunCommandAsync(server, command, cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(result.StdErr)
+                ? $"Failed to read remote file '{remotePath}' (exit {result.ExitCode})"
+                : result.StdErr.Trim();
+            throw new InvalidOperationException(err);
+        }
+
+        var output = result.StdOut.Trim();
+        if (output == missingMarker)
+            return null;
+
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(output));
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidOperationException($"Failed to decode remote file '{remotePath}'.", ex);
+        }
+    }
+
     public async Task WriteFileAsync(
         Server server,
         string remotePath,

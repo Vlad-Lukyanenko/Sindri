@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Copy, Database, Zap, BookOpen, Eye, EyeOff, Layers3, FileCode, Plus, Trash2 } from "lucide-react";
+import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Copy, Database, Zap, BookOpen, Eye, EyeOff, Layers3, FileCode, Plus, Trash2, RotateCcw, SlidersHorizontal, AlertTriangle } from "lucide-react";
+import { isMap, parseDocument } from "yaml";
 import { appsApi, servicesApi } from "../api";
 import { DomainDnsCheck, normalizeCustomDomain, useDomainDnsCheck } from "./DomainDnsCheck";
 import type {
   AppDeploymentMode,
   CreateWebAppRequest,
+  DeployedService,
   Server,
   ServiceLinkPreset,
   UpdateWebAppRequest,
@@ -14,10 +16,12 @@ import type {
 interface AppModalProps {
   server: Server;
   editingApp?: WebApp | null;
+  editingService?: DeployedService | null;
   onClose: () => void;
   onOpenDocs?: (docId?: string) => void;
-  onCreated: (app: WebApp, deployNow: boolean) => void;
-  onUpdated: (app: WebApp) => void;
+  onCreated?: (app: WebApp, deployNow: boolean) => void;
+  onUpdated?: (app: WebApp) => void;
+  onServiceUpdated?: (service: DeployedService) => void;
 }
 
 const APP_NAME_REGEX = /^[a-z0-9-]+$/;
@@ -129,16 +133,31 @@ function maskEnvText(raw: string): string {
     .join("\n");
 }
 
+function validateCompose(content: string): string | null {
+  if (!content.trim()) return "Compose file content cannot be empty.";
+  const document = parseDocument(content, { prettyErrors: true });
+  if (document.errors.length > 0) {
+    return `Invalid Compose YAML: ${document.errors[0].message.split("\n")[0]}`;
+  }
+  const services = isMap(document.contents) ? document.contents.get("services") : null;
+  return isMap(services) && services.items.length > 0
+    ? null
+    : "Compose YAML must contain a non-empty top-level services mapping.";
+}
+
 export function AppModal({
   server,
   editingApp,
+  editingService,
   onClose,
   onOpenDocs,
   onCreated,
   onUpdated,
+  onServiceUpdated,
 }: AppModalProps) {
-  const isEdit = Boolean(editingApp);
-  const isCatalog = editingApp?.sourceType === "Catalog";
+  const isServiceEdit = Boolean(editingService);
+  const isEdit = Boolean(editingApp || editingService);
+  const isCatalog = !isServiceEdit && editingApp?.sourceType === "Catalog";
   const isPrivateVpnApp =
     isCatalog && editingApp?.templateId?.toLowerCase() === "adguard-home";
   const isMatrixApp =
@@ -147,12 +166,14 @@ export function AppModal({
   const [deploymentMode, setDeploymentMode] = useState<AppDeploymentMode>(editingApp?.deploymentMode ?? "Dockerfile");
   const [composeFilePath, setComposeFilePath] = useState(editingApp?.composeFilePath ?? "docker-compose.yml");
   const [composeContent, setComposeContent] = useState("");
+  const [loadedComposeContent, setLoadedComposeContent] = useState("");
+  const [activeTab, setActiveTab] = useState<"settings" | "compose">("settings");
   const [targetServiceName, setTargetServiceName] = useState(editingApp?.targetServiceName ?? "");
-  const isCompose = !isCatalog && deploymentMode !== "Dockerfile";
+  const isCompose = !isServiceEdit && !isCatalog && deploymentMode !== "Dockerfile";
   const isInline = deploymentMode === "InlineCompose";
 
   const [loadingDetail, setLoadingDetail] = useState(isEdit);
-  const [name, setName] = useState(editingApp?.name ?? "");
+  const [name, setName] = useState(editingApp?.name ?? editingService?.instanceName ?? "");
   const [repoUrl, setRepoUrl] = useState(editingApp?.repoUrl ?? "");
   const [branch, setBranch] = useState(editingApp?.branch ?? "main");
   const [gitToken, setGitToken] = useState("");
@@ -178,6 +199,8 @@ export function AppModal({
   const [error, setError] = useState<string | null>(null);
   const [pendingDnsMode, setPendingDnsMode] = useState<SaveMode | null>(null);
   const busy = saving || applying;
+  const composeDirty = isEdit && composeContent !== loadedComposeContent;
+  const composeValidationError = validateCompose(composeContent);
   const normalizedDomain = normalizeCustomDomain(domain);
   const domainChanged = normalizedDomain !== normalizeCustomDomain(savedDomain);
   const dns = useDomainDnsCheck(server, normalizedDomain, !loadingDetail && domainChanged);
@@ -293,6 +316,34 @@ export function AppModal({
   };
 
   useEffect(() => {
+    if (editingService) {
+      let active = true;
+      setLoadingDetail(true);
+      setError(null);
+      servicesApi.getConfig(server.id, editingService.id)
+        .then((detail) => {
+          if (!active) return;
+          setName(editingService.instanceName);
+          setEnvVars(detail.envVars);
+          setEnvRows(parseEnvRows(detail.envVars));
+          setComposeContent(detail.composeContent);
+          setLoadedComposeContent(detail.composeContent);
+          setEnvMode("kv");
+          setRawRevealed(false);
+          setCopiedRowId(null);
+          setActiveTab("settings");
+        })
+        .catch((err) => {
+          if (active) setError(err instanceof Error ? err.message : "Failed to load service settings.");
+        })
+        .finally(() => {
+          if (active) setLoadingDetail(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
     if (!editingApp) return;
     let active = true;
     setLoadingDetail(true);
@@ -308,6 +359,8 @@ export function AppModal({
         setDeploymentMode(detail.deploymentMode ?? "Dockerfile");
         setComposeFilePath(detail.composeFilePath ?? "docker-compose.yml");
         setComposeContent(detail.composeContent ?? "");
+        setLoadedComposeContent(detail.composeContent ?? "");
+        setActiveTab("settings");
         setTargetServiceName(detail.targetServiceName ?? "");
         setInternalPort(String(detail.internalPort));
         setDomain(detail.domain ?? "");
@@ -331,12 +384,45 @@ export function AppModal({
     return () => {
       active = false;
     };
-  }, [editingApp, server.id]);
+  }, [editingApp, editingService, server.id]);
 
   const submitForm = async (mode: SaveMode, overrideDns = false) => {
     if (busy || loadingDetail) return;
     setError(null);
     setPendingDnsMode(null);
+
+    if (isServiceEdit && editingService) {
+      if (composeDirty && composeValidationError) {
+        setActiveTab("compose");
+        setError(composeValidationError);
+        return;
+      }
+      setApplying(true);
+      try {
+        const updated = await servicesApi.applyConfig(server.id, editingService.id, {
+          envVars,
+          ...(composeDirty ? { composeContent } : {}),
+        });
+        onServiceUpdated?.(updated);
+      } catch (err) {
+        if (composeDirty) setActiveTab("compose");
+        setError(err instanceof Error ? err.message : "Failed to apply service configuration.");
+      } finally {
+        setApplying(false);
+      }
+      return;
+    }
+
+    if (isEdit && mode === "save" && composeDirty && !isInline) {
+      setActiveTab("compose");
+      setError("Use Save & Apply to save Compose changes on the server.");
+      return;
+    }
+    if (isEdit && composeDirty && composeValidationError) {
+      setActiveTab("compose");
+      setError(composeValidationError);
+      return;
+    }
 
     const trimmedName = name.trim().toLowerCase();
     if (!isEdit) {
@@ -374,8 +460,8 @@ export function AppModal({
       setError("A custom domain is required for Matrix (Synapse).");
       return;
     }
-    if (isInline && !composeContent.split(/\r?\n/).some((line) => line.trim() && !line.trimStart().startsWith("#"))) {
-      setError("Paste the contents of your Compose file.");
+    if (isInline && !isEdit && composeValidationError) {
+      setError(composeValidationError);
       return;
     }
     const target = targetServiceName.trim();
@@ -421,7 +507,7 @@ export function AppModal({
         envVars,
       };
       const source = {
-        ...(isInline ? { composeContent } : {
+        ...(isInline ? (!isEdit || composeDirty ? { composeContent } : {}) : {
           repoUrl: repoUrl.trim(),
           branch: branch.trim() || "main",
           gitToken: clearGitToken ? undefined : gitToken.trim() || undefined,
@@ -430,20 +516,24 @@ export function AppModal({
         ...(deploymentMode === "GitCompose" ? { composeFilePath: composeFilePath.trim() || "docker-compose.yml" } : {}),
         ...(isCompose ? { targetServiceName: target } : {}),
       };
+      const composeUpdate = isEdit && composeDirty && !isInline ? { composeContent } : {};
 
       if (isEdit && editingApp) {
-        const payload: UpdateWebAppRequest = isCatalog ? settings : { ...settings, ...source, clearGitToken };
+        const payload: UpdateWebAppRequest = isCatalog
+          ? { ...settings, ...composeUpdate }
+          : { ...settings, ...source, ...composeUpdate, clearGitToken };
         const updated =
           mode === "apply"
             ? await appsApi.applyConfig(server.id, editingApp.id, payload)
             : await appsApi.update(server.id, editingApp.id, payload);
-        onUpdated(updated);
+        onUpdated?.(updated);
       } else {
         const payload: CreateWebAppRequest = { ...settings, ...source, name: trimmedName, deploymentMode };
         const created = await appsApi.create(server.id, payload);
-        onCreated(created, mode === "deploy");
+        onCreated?.(created, mode === "deploy");
       }
     } catch (err) {
+      if (composeDirty) setActiveTab("compose");
       setError(
         err instanceof Error
           ? err.message
@@ -520,8 +610,10 @@ export function AppModal({
       <div className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl flex-col overflow-hidden rounded-xl border border-subtle bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2">
-            {isCatalog ? (
-              <Package className="h-4 w-4 text-emerald-400" />
+            {isServiceEdit ? (
+              <Database className="h-4 w-4 text-accent-text" />
+            ) : isCatalog ? (
+              <Package className="h-4 w-4 text-success" />
             ) : isCompose ? (
               <Layers3 className="h-4 w-4 text-accent-text" />
             ) : (
@@ -529,7 +621,11 @@ export function AppModal({
             )}
             <div>
               <h2 className="text-base font-semibold text-primary">
-                {isEdit ? `App Settings — ${editingApp?.name}` : "Deploy Custom Application"}
+                {isServiceEdit
+                  ? `Service Settings — ${editingService?.instanceName}`
+                  : isEdit
+                  ? `App Settings — ${editingApp?.name}`
+                  : "Deploy Custom Application"}
               </h2>
               <p className="text-xs text-secondary">
                 Target VM: <span className="font-mono text-secondary">{server.name}</span> ({server.host})
@@ -555,12 +651,59 @@ export function AppModal({
           ) : (
             <form id="app-form" onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               {error && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                <div role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
                   {error}
                 </div>
               )}
 
-              {isCatalog ? (
+              {isEdit && (
+                <div role="tablist" aria-label="Post-install configuration" className="flex gap-1 rounded-lg border border-subtle bg-elevated/60 p-1">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="settings-tab"
+                    aria-selected={activeTab === "settings"}
+                    aria-controls="settings-panel"
+                    onClick={() => setActiveTab("settings")}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                      activeTab === "settings" ? "bg-card text-accent-text shadow-sm" : "text-secondary hover:text-primary"
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    .env &amp; Settings
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="compose-tab"
+                    aria-selected={activeTab === "compose"}
+                    aria-controls="compose-panel"
+                    onClick={() => setActiveTab("compose")}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                      activeTab === "compose" ? "bg-card text-accent-text shadow-sm" : "text-secondary hover:text-primary"
+                    }`}
+                  >
+                    <FileCode className="h-3.5 w-3.5" />
+                    Compose
+                    {composeDirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-label="Unsaved changes" />}
+                  </button>
+                </div>
+              )}
+
+              {(!isEdit || activeTab === "settings") && (
+                <>
+              {isServiceEdit ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">Service Instance</label>
+                    <input type="text" disabled value={name} className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary opacity-60" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">Service Type</label>
+                    <input type="text" disabled value={editingService?.serviceName ?? ""} className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary opacity-60" />
+                  </div>
+                </div>
+              ) : isCatalog ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-secondary">
@@ -715,7 +858,7 @@ export function AppModal({
                     </>
                   )}
 
-                  {isInline && (
+                  {isInline && !isEdit && (
                     <label className="block text-xs font-medium text-secondary">
                       <span className="mb-1 flex items-center gap-1.5">
                         <FileCode className="h-3.5 w-3.5 text-accent-text" />
@@ -819,6 +962,7 @@ export function AppModal({
                 </>
               )}
 
+              {!isServiceEdit && (
               <div className="rounded-lg border border-subtle bg-input/60 p-3.5 space-y-3">
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
@@ -914,6 +1058,7 @@ export function AppModal({
                   </div>
                 )}
               </div>
+              )}
 
               <div>
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -956,6 +1101,7 @@ export function AppModal({
                         {allEnvRevealed ? "Hide All" : "Show All"}
                       </button>
                     )}
+                    {!isServiceEdit && (
                     <button
                       type="button"
                       onClick={() => void handleToggleLinkPopover()}
@@ -964,6 +1110,7 @@ export function AppModal({
                       <Link2 className="h-3 w-3" />
                       + Link Service
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -1307,6 +1454,69 @@ export function AppModal({
                   </p>
                 )}
               </div>
+                </>
+              )}
+
+              {(!isEdit || activeTab === "compose") && (
+                <div id="compose-panel" role="tabpanel" aria-labelledby="compose-tab" className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-secondary">
+                      <FileCode className="h-3.5 w-3.5 text-accent-text" />
+                      docker-compose.yml
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {composeDirty && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning">
+                          <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+                          Unsaved changes
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!composeDirty || busy}
+                        onClick={() => setComposeContent(loadedComposeContent)}
+                        title="Revert unsaved edits to the server version"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-strong bg-card px-2 py-1 text-[11px] font-medium text-secondary transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={18}
+                    spellCheck={false}
+                    value={composeContent}
+                    onChange={(e) => setComposeContent(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+                      e.preventDefault();
+                      const editor = e.currentTarget;
+                      const { selectionStart, selectionEnd } = editor;
+                      setComposeContent(editor.value.slice(0, selectionStart) + "  " + editor.value.slice(selectionEnd));
+                      requestAnimationFrame(() => editor.setSelectionRange(selectionStart + 2, selectionStart + 2));
+                    }}
+                    placeholder={"services:\n  web:\n    image: nginx:alpine"}
+                    className="w-full resize-y rounded-lg border border-code-border bg-code px-3 py-2 font-mono text-xs text-code-text placeholder-muted focus:border-accent focus:outline-none"
+                  />
+                  {isEdit && composeValidationError
+                    ? (
+                      <p role="alert" className="flex items-start gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+                        <AlertTriangle className="h-3.5 w-3.5 mt-px shrink-0" />
+                        {composeValidationError}
+                      </p>
+                    )
+                    : (
+                      <p className="text-[11px] text-muted">
+                        {isServiceEdit
+                          ? "Save & Apply re-creates the service with the updated Compose file and preserves its Sindri network and labels."
+                          : isCatalog
+                          ? "Sindri restores its managed routing, labels, and networks around your edits, so you can change images, ports, and volumes safely."
+                          : "Use the Compose file to change images, ports, and volumes. Save & Apply applies changes without rebuilding images."}
+                      </p>
+                    )}
+                </div>
+              )}
             </form>
           )}
         </div>
@@ -1323,6 +1533,7 @@ export function AppModal({
 
           {isEdit ? (
             <>
+              {!isServiceEdit && (
               <button
                 type="button"
                 disabled={busy || loadingDetail}
@@ -1336,6 +1547,7 @@ export function AppModal({
                 )}
                 {saving ? "Saving..." : "Save"}
               </button>
+              )}
 
               <button
                 type="submit"

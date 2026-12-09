@@ -277,6 +277,16 @@ export interface DeployedService {
   createdAt: string;
 }
 
+export interface ServiceConfig {
+  envVars: string;
+  composeContent: string;
+}
+
+export interface UpdateServiceConfigRequest {
+  envVars?: string;
+  composeContent?: string;
+}
+
 export interface ConnectionEntry {
   label: string;
   value: string;

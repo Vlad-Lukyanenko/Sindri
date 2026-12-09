@@ -1421,14 +1421,14 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {!isOpenClaw && !isDeveloperTool && <button
+                      <button
                         disabled={isDeploying}
                         onClick={() => onEditApp(app)}
                         className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                       >
                         <Settings className="h-3.5 w-3.5" />
                         Settings / .env
-                      </button>}
+                      </button>
 
                       <button
                         disabled={isDeploying}

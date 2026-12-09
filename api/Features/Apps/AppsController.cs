@@ -84,15 +84,50 @@ public class AppsController(
     public async Task<ActionResult<WebAppDetailDto>> GetById(Guid serverId, Guid appId, CancellationToken ct)
     {
         var app = await db.WebApps
+            .Include(a => a.Server)
             .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
 
         if (app is null)
         {
             return NotFound(new { error = "Application not found." });
         }
+        if (!WebAppValidators.IsValidName(app.Name))
+        {
+            return BadRequest(new { error = "Application name is invalid." });
+        }
 
-        var envVars = OpenClawCatalog.Matches(app) || DeveloperToolsCatalog.Matches(app.TemplateId) ? string.Empty
-            : secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
+        var appPath = $"/opt/devopstools/apps/{app.Name}";
+        string composePath;
+        if (IsCatalogApp(app) || app.DeploymentMode == AppDeploymentMode.InlineCompose)
+        {
+            composePath = $"{appPath}/docker-compose.yml";
+        }
+        else if (app.DeploymentMode == AppDeploymentMode.GitCompose)
+        {
+            var relativePath = CustomAppCompose.NormalizePath(app.ComposeFilePath);
+            if (CustomAppCompose.Validate(AppDeploymentMode.GitCompose, relativePath, null, null, null) is not null)
+            {
+                return BadRequest(new { error = "Compose file path must point to a Compose file inside the repository." });
+            }
+            composePath = $"{appPath}/repo/{relativePath}";
+        }
+        else
+        {
+            composePath = $"{appPath}/docker-compose.devopstools.yml";
+        }
+
+        var envVars = secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
+        var composeContent = app.ComposeContent;
+        try
+        {
+            envVars = await ssh.ReadFileAsync(app.Server, $"{appPath}/.env", ct) ?? envVars;
+            composeContent = await ssh.ReadFileAsync(app.Server, composePath, ct) ?? composeContent;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new { error = $"Could not read application configuration from the VM: {ex.Message}" });
+        }
 
         return Ok(new WebAppDetailDto(
             app.Id,
@@ -117,7 +152,7 @@ public class AppsController(
             app.CreatedAt,
             app.DeploymentMode.ToString(),
             app.ComposeFilePath,
-            app.ComposeContent,
+            composeContent,
             app.TargetServiceName));
     }
 
@@ -1078,12 +1113,6 @@ public class AppsController(
             return NotFound(new { error = "Application not found." });
         }
 
-        if (OpenClawCatalog.Matches(app))
-            return BadRequest(new { error = "Use the OpenClaw setup guide to change its managed configuration." });
-
-        if (DeveloperToolsCatalog.Matches(app.TemplateId))
-            return BadRequest(new { error = "This application uses a managed Docker Compose configuration on the VM." });
-
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
         var branch = string.IsNullOrWhiteSpace(request.Branch)
@@ -1100,15 +1129,37 @@ public class AppsController(
             && (catalogTemplate is null || catalogTemplate.ExposeHostWebPort);
         var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
+        var targetService = CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName);
         var validationError = isCatalog
             ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
             : ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
                 hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
                 request.ComposeContent ?? app.ComposeContent,
-                CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName));
+                targetService);
         if (validationError is not null)
         {
             return BadRequest(new { error = validationError });
+        }
+
+        if (request.ComposeContent is not null)
+        {
+            var composeError = CustomAppCompose.ValidateContent(request.ComposeContent, targetService, domain);
+            if (composeError is not null)
+                return BadRequest(new { error = composeError });
+
+            var managedCompose = isCatalog && catalogTemplate is not null
+                ? AppComposeGenerator.GenerateCatalogAppCompose(app, catalogTemplate,
+                    AppCatalogRegistry.ParseExtraPorts(app.ExtraPortsJson),
+                    secretProtector.UnprotectOptional(app.EncryptedEnvVars))
+                : !isCatalog && app.DeploymentMode == AppDeploymentMode.Dockerfile
+                    ? AppComposeGenerator.GenerateAppCompose(app)
+                    : null;
+            if (managedCompose is not null)
+            {
+                var managedError = ManagedComposeEditor.Validate(managedCompose, request.ComposeContent, app.Name);
+                if (managedError is not null)
+                    return BadRequest(new { error = managedError });
+            }
         }
 
         var portConflict = await FindConflictingHostPortAppAsync(serverId, hostPort, appId, ct);
@@ -1148,12 +1199,6 @@ public class AppsController(
             return NotFound(new { error = "Application not found." });
         }
 
-        if (OpenClawCatalog.Matches(app))
-            return BadRequest(new { error = "Use the OpenClaw setup guide to change its managed configuration." });
-
-        if (DeveloperToolsCatalog.Matches(app.TemplateId))
-            return BadRequest(new { error = "This application uses a managed Docker Compose configuration on the VM." });
-
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
         var branch = string.IsNullOrWhiteSpace(request.Branch)
@@ -1170,15 +1215,37 @@ public class AppsController(
             && (catalogTemplate is null || catalogTemplate.ExposeHostWebPort);
         var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
+        var targetService = CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName);
         var validationError = isCatalog
             ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
             : ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
                 hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
                 request.ComposeContent ?? app.ComposeContent,
-                CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName));
+                targetService);
         if (validationError is not null)
         {
             return BadRequest(new { error = validationError });
+        }
+
+        if (request.ComposeContent is not null)
+        {
+            var composeError = CustomAppCompose.ValidateContent(request.ComposeContent, targetService, domain);
+            if (composeError is not null)
+                return BadRequest(new { error = composeError });
+
+            var managedCompose = isCatalog && catalogTemplate is not null
+                ? AppComposeGenerator.GenerateCatalogAppCompose(app, catalogTemplate,
+                    AppCatalogRegistry.ParseExtraPorts(app.ExtraPortsJson),
+                    secretProtector.UnprotectOptional(app.EncryptedEnvVars))
+                : !isCatalog && app.DeploymentMode == AppDeploymentMode.Dockerfile
+                    ? AppComposeGenerator.GenerateAppCompose(app)
+                    : null;
+            if (managedCompose is not null)
+            {
+                var managedError = ManagedComposeEditor.Validate(managedCompose, request.ComposeContent, app.Name);
+                if (managedError is not null)
+                    return BadRequest(new { error = managedError });
+            }
         }
 
         var portConflict = await FindConflictingHostPortAppAsync(serverId, hostPort, appId, ct);
@@ -1195,8 +1262,12 @@ public class AppsController(
             return BadRequest(new { error = "Docker must be installed on this server before applying Compose settings." });
         }
 
+        var routingChanged = !string.Equals(app.Domain, domain, StringComparison.OrdinalIgnoreCase)
+            || app.InternalPort != request.InternalPort
+            || app.HostPort != hostPort;
+        var composeEdited = request.ComposeContent is not null;
         ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort, isCatalog);
-        if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
+        if (app.DeploymentMode != AppDeploymentMode.Dockerfile && !composeEdited)
         {
             var deployment = DeploymentsController.QueueDeployment(db, app, "Configuration update queued.");
             await db.SaveChangesAsync(ct);
@@ -1288,6 +1359,10 @@ public class AppsController(
                         return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
                     }
                 }
+                if (OpenClawCatalog.Matches(app))
+                {
+                    envVarsCatalog = await OpenClawCatalog.ReconfigureAsync(ssh, server, app, envVarsCatalog, ct);
+                }
                 app.EncryptedEnvVars = secretProtector.ProtectOptional(envVarsCatalog);
                 await WriteCatalogEnvAsync(server, template, envPath, envVarsCatalog, ct);
 
@@ -1305,14 +1380,25 @@ public class AppsController(
                 var extraPorts = AppCatalogRegistry.ParseExtraPorts(app.ExtraPortsJson);
                 var catalogComposePath = $"{appPath}/docker-compose.yml";
                 var catalogComposeYaml = AppComposeGenerator.GenerateCatalogAppCompose(app, template, extraPorts, envVarsCatalog);
-                await ssh.WriteFileAsync(server, catalogComposePath, catalogComposeYaml, ct);
+                if (!string.IsNullOrWhiteSpace(app.ComposeContent))
+                {
+                    catalogComposeYaml = ManagedComposeEditor.Merge(
+                        catalogComposeYaml,
+                        app.ComposeContent,
+                        app.Name,
+                        updateManagedEnvironment: !composeEdited || routingChanged,
+                        routingChanged);
+                }
+                await ssh.WritePrivateFileAsync(server, catalogComposePath, catalogComposeYaml, ct);
 
                 if (!template.AttachSharedNetwork && !string.IsNullOrWhiteSpace(template.VpnStaticIp) && !string.IsNullOrEmpty(app.Domain))
                 {
                     await ssh.RunCommandAsync(server, AppComposeGenerator.BuildConnectCaddyToVpnNetworkCommand(prefix), ct);
                 }
 
-                var catalogUpCmd = BuildAtomicRecreateCommand(prefix, app.Name, catalogComposePath);
+                var catalogUpCmd = OpenClawCatalog.Matches(app)
+                    ? OpenClawCatalog.StartCommand(prefix, app.Name)
+                    : BuildAtomicRecreateCommand(prefix, app.Name, catalogComposePath);
                 if (IsWgEasyApp(app))
                 {
                     using var recreateCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1373,23 +1459,38 @@ public class AppsController(
                     ? await BuildMatrixMetadataAsync(server, app, ct)
                     : null;
 
+                if (routingChanged)
+                {
+                    var reloadError = await ReloadCaddyAsync(server, ct);
+                    if (reloadError is not null)
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = reloadError });
+                }
+
                 return Ok(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta));
+            }
+
+            if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
+            {
+                return await ApplyCustomComposeAsync(app, request.ComposeContent!, routingChanged, ct);
             }
 
             var imageName = $"{AppComposeGenerator.GetAppImageName(app.Name)}:latest";
             var composePath = $"{appPath}/docker-compose.devopstools.yml";
 
-            var inspectResult = await ssh.RunCommandAsync(
-                server,
-                $"{prefix}docker image inspect '{imageName}' >/dev/null 2>&1",
-                ct);
-
-            if (inspectResult.ExitCode != 0)
+            if (app.ComposeContent is null)
             {
-                return BadRequest(new
+                var inspectResult = await ssh.RunCommandAsync(
+                    server,
+                    $"{prefix}docker image inspect '{imageName}' >/dev/null 2>&1",
+                    ct);
+
+                if (inspectResult.ExitCode != 0)
                 {
-                    error = "Local Docker image not found. Please run a full Redeploy."
-                });
+                    return BadRequest(new
+                    {
+                        error = "Local Docker image not found. Please run a full Redeploy."
+                    });
+                }
             }
 
             var mkdirResult = await ssh.RunCommandAsync(
@@ -1405,16 +1506,25 @@ public class AppsController(
             }
 
             var envVars = secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
-            await ssh.WriteFileAsync(server, envPath, envVars, ct);
+            await ssh.WritePrivateFileAsync(server, envPath, envVars, ct);
             await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
 
             var composeYaml = AppComposeGenerator.GenerateAppCompose(app);
-            await ssh.WriteFileAsync(server, composePath, composeYaml, ct);
+            if (!string.IsNullOrWhiteSpace(app.ComposeContent))
+            {
+                composeYaml = ManagedComposeEditor.Merge(
+                    composeYaml,
+                    app.ComposeContent,
+                    app.Name,
+                    updateManagedEnvironment: !composeEdited || routingChanged,
+                    routingChanged);
+            }
+            await ssh.WritePrivateFileAsync(server, composePath, composeYaml, ct);
 
             await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(prefix), ct);
 
             // Recreate container from existing local image with updated ports, labels (picked up automatically by caddy-docker-proxy), and .env
-            var upCmd = $"{prefix}docker compose --progress plain -f '{composePath}' up -d --no-build --force-recreate";
+            var upCmd = $"{prefix}docker compose --progress plain --env-file '{envPath}' -f '{composePath}' up -d --no-build --remove-orphans --force-recreate";
             var upResult = await ssh.RunCommandAsync(server, upCmd, ct);
             if (upResult.ExitCode != 0)
             {
@@ -1424,6 +1534,13 @@ public class AppsController(
                         : upResult.StdOut.Trim())
                     : upResult.StdErr.Trim();
                 return BadRequest(new { error = err });
+            }
+
+            if (routingChanged)
+            {
+                var reloadError = await ReloadCaddyAsync(server, ct);
+                if (reloadError is not null)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = reloadError });
             }
 
             app.LastDeployStatus = "Running";
@@ -3687,6 +3804,111 @@ public class AppsController(
         throw new InvalidOperationException("Could not create the Forgejo administrator. Check the username and email and retry the installation.");
     }
 
+    private async Task<ActionResult<WebAppSummaryDto>> ApplyCustomComposeAsync(
+        WebApp app,
+        string composeContent,
+        bool routingChanged,
+        CancellationToken ct)
+    {
+        var server = app.Server;
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var appPath = $"/opt/devopstools/apps/{app.Name}";
+        var isInline = app.DeploymentMode == AppDeploymentMode.InlineCompose;
+        var relativePath = isInline
+            ? CustomAppCompose.DefaultFileName
+            : CustomAppCompose.NormalizePath(app.ComposeFilePath);
+        var repoPath = app.DeploymentMode == AppDeploymentMode.GitCompose ? $"{appPath}/repo" : appPath;
+        var baseFile = $"{repoPath}/{relativePath}";
+        var workingDirectory = Path.GetDirectoryName(baseFile)!;
+        var envPath = $"{workingDirectory}/.env";
+
+        await ssh.WritePrivateFileAsync(server, envPath,
+            secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty, ct);
+        await ssh.RunCommandAsync(server, $"chmod 600 {CustomAppCompose.Quote(envPath)}", ct);
+        await ssh.WritePrivateFileAsync(server, baseFile, composeContent, ct);
+
+        var compose = $"cd {CustomAppCompose.Quote(workingDirectory)} && {CustomAppCompose.BuildPrefix(prefix, app)} " +
+            $"--env-file .env -f {CustomAppCompose.Quote(baseFile)}";
+        var modelResult = await ssh.RunCommandAsync(server,
+            $"{compose} config --format json --no-env-resolution", ct);
+        if (modelResult.ExitCode != 0)
+        {
+            return BadRequest(new { error = "Compose configuration is invalid. Check the YAML and required .env variables." });
+        }
+
+        JsonDocument model;
+        try
+        {
+            model = JsonDocument.Parse(modelResult.StdOut);
+        }
+        catch (JsonException)
+        {
+            return BadRequest(new { error = "Docker Compose returned an invalid configuration model." });
+        }
+
+        using (model)
+        {
+            if (!model.RootElement.TryGetProperty("services", out var services) || !services.EnumerateObject().Any())
+                return BadRequest(new { error = "The Compose file must define at least one active service." });
+
+            if (app.Domain is not null)
+            {
+                if (app.TargetServiceName is null || !services.TryGetProperty(app.TargetServiceName, out var service))
+                    return BadRequest(new { error = $"The Compose project has no active service named '{app.TargetServiceName}'." });
+
+                var overridePath = $"{appPath}/{CustomAppCompose.OverrideFileName}";
+                await ssh.WritePrivateFileAsync(server, overridePath,
+                    CustomAppCompose.GenerateRoutingOverride(app, model.RootElement, service), ct);
+                compose += $" -f {CustomAppCompose.Quote(overridePath)}";
+                var network = await ssh.RunCommandAsync(server,
+                    AppComposeGenerator.BuildEnsureNetworkCommand(prefix), ct);
+                if (network.ExitCode != 0)
+                    return StatusCode(StatusCodes.Status502BadGateway,
+                        new { error = $"Failed to ensure network '{AppComposeGenerator.SharedNetworkName}'." });
+            }
+
+            var validate = await ssh.RunCommandAsync(server, $"{compose} config --quiet", ct);
+            if (validate.ExitCode != 0)
+                return BadRequest(new { error = "Compose validation failed after applying Sindri routing settings." });
+
+            var removalPath = $"{appPath}/{CustomAppCompose.RemovalFileName}";
+            var removal = CustomAppCompose.GenerateRemovalFile(model.RootElement);
+            var up = await ssh.RunCommandAsync(server,
+                $"{compose} up -d --no-build --remove-orphans --force-recreate", ct);
+            if (up.ExitCode != 0)
+            {
+                var error = string.IsNullOrWhiteSpace(up.StdErr) ? up.StdOut.Trim() : up.StdErr.Trim();
+                return BadRequest(new { error = string.IsNullOrWhiteSpace(error)
+                    ? $"Failed to recreate the Compose project (exit {up.ExitCode})." : error });
+            }
+            await ssh.WritePrivateFileAsync(server, removalPath, removal, ct);
+        }
+
+        if (routingChanged)
+        {
+            var reloadError = await ReloadCaddyAsync(server, ct);
+            if (reloadError is not null)
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = reloadError });
+        }
+
+        app.LastDeployStatus = "Running";
+        await db.SaveChangesAsync(ct);
+        return Ok(WebAppSummaryDto.FromEntity(app));
+    }
+
+    private async Task<string?> ReloadCaddyAsync(Server server, CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var caddy = AppComposeGenerator.CaddyContainerName;
+        var result = await ssh.RunCommandAsync(server,
+            $"if {prefix}docker inspect -f '{{{{.State.Running}}}}' '{caddy}' 2>/dev/null | grep -qx true && " +
+            $"{prefix}docker exec '{caddy}' test -f /etc/caddy/Caddyfile; then " +
+            $"{prefix}docker exec '{caddy}' caddy reload --config /etc/caddy/Caddyfile; fi", ct);
+        return result.ExitCode == 0
+            ? null
+            : $"Configuration was applied, but Caddy could not be reloaded: {result.StdErr.Trim()}";
+    }
+
     private async Task WriteCatalogEnvAsync(
         Server server, CatalogAppTemplate template, string path, string content, CancellationToken ct)
     {
@@ -3728,7 +3950,7 @@ public class AppsController(
             "(",
             "  trap '' HUP",
             $"  {prefix}docker rm -f '{containerName}' >/dev/null 2>&1 || true",
-            $"  {prefix}docker compose --progress plain -f '{composePath}' up -d --force-recreate",
+            $"  {prefix}docker compose --progress plain -f '{composePath}' up -d --no-build --remove-orphans --force-recreate",
             ") </dev/null >\"$tmp_log\" 2>&1",
             "rc=$?",
             "cat \"$tmp_log\" 2>/dev/null || true",
@@ -3875,6 +4097,9 @@ public class AppsController(
             if (app.DeploymentMode == AppDeploymentMode.InlineCompose)
                 app.ComposeContent = request.ComposeContent ?? app.ComposeContent;
         }
+
+        if (request.ComposeContent is not null && (isCatalog || app.DeploymentMode == AppDeploymentMode.Dockerfile))
+            app.ComposeContent = request.ComposeContent;
 
         app.InternalPort = request.InternalPort;
         app.Domain = domain;

@@ -296,6 +296,7 @@ export default function App() {
   const [appModalOpen, setAppModalOpen] = useState(false);
   const [installAppModalOpen, setInstallAppModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<WebApp | null>(null);
+  const [editingService, setEditingService] = useState<DeployedService | null>(null);
   const [historyApp, setHistoryApp] = useState<{ app: WebApp; deploymentId?: string } | null>(null);
   const [matrixUsersApp, setMatrixUsersApp] = useState<WebApp | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -1354,11 +1355,13 @@ export default function App() {
                   checkingAdGuardStatus={checkingAdGuardStatus}
                   onCreateApp={() => {
                     setEditingApp(null);
+                    setEditingService(null);
                     setAppModalOpen(true);
                   }}
                   onInstallCatalogApp={() => setInstallAppModalOpen(true)}
                   onEditApp={(app) => {
                     setEditingApp(app);
+                    setEditingService(null);
                     setAppModalOpen(true);
                   }}
                   onDeployApp={(app) => void startAppDeploy(app)}
@@ -1385,6 +1388,11 @@ export default function App() {
                   removingId={removingServiceId}
                   onDeployService={() => setCatalogOpen(true)}
                   onOpenConnection={(svc) => setConnectionService(svc)}
+                  onEditService={(svc) => {
+                    setEditingService(svc);
+                    setEditingApp(null);
+                    setAppModalOpen(true);
+                  }}
                   onRemove={(svc, removeVols) => void handleRemoveService(svc, removeVols)}
                 />
               )}
@@ -1458,13 +1466,21 @@ export default function App() {
 
       {appModalOpen && selectedServer && (
         <AppModal
-          key={editingApp?.id ?? "new"}
+          key={editingApp?.id ?? editingService?.id ?? "new"}
           server={selectedServer}
           editingApp={editingApp}
+          editingService={editingService}
           onClose={() => setAppModalOpen(false)}
           onOpenDocs={(docId) => {
             setAppModalOpen(false);
             openDocs(docId);
+          }}
+          onServiceUpdated={() => {
+            setAppModalOpen(false);
+            void loadServices(selectedServer.id);
+            if (selectedServer.dockerInstalled) {
+              void loadContainers(selectedServer);
+            }
           }}
           onCreated={(app, deployNow) => {
             setAppModalOpen(false);

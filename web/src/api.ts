@@ -35,11 +35,13 @@ import type {
   ServerInitEvent,
   ServerMetrics,
   ServerSyncResult,
+  ServiceConfig,
   ServiceConnectionInfo,
   ServiceLinkPreset,
   TestConnectionResponse,
   UpdateAlertSettingsRequest,
   UpdateServerRequest,
+  UpdateServiceConfigRequest,
   UpdateWebAppRequest,
   UserPreferences,
   WebApp,
@@ -334,6 +336,13 @@ export const servicesApi = {
     request<ServiceConnectionInfo>(
       `/api/servers/${serverId}/services/${serviceId}/connection`
     ),
+  getConfig: (serverId: string, serviceId: string) =>
+    request<ServiceConfig>(`/api/servers/${serverId}/services/${serviceId}/config`, { cache: "no-store" }),
+  applyConfig: (serverId: string, serviceId: string, data: UpdateServiceConfigRequest) =>
+    request<DeployedService>(`/api/servers/${serverId}/services/${serviceId}/apply-config`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
   remove: (serverId: string, serviceId: string, removeVolumes: boolean) =>
     request<void>(
       `/api/servers/${serverId}/services/${serviceId}?removeVolumes=${removeVolumes}`,

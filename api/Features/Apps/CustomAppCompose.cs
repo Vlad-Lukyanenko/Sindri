@@ -44,8 +44,13 @@ internal static class CustomAppCompose
                 ? null : "Compose file path must point to a Compose file inside the repository.";
         }
 
+        return ValidateContent(content, target, domain);
+    }
+
+    internal static string? ValidateContent(string? content, string? target = null, string? domain = null)
+    {
         if (string.IsNullOrWhiteSpace(content))
-            return "Paste the contents of your Compose file.";
+            return "Compose file content cannot be empty.";
         try
         {
             var yaml = new YamlStream();
@@ -57,7 +62,7 @@ internal static class CustomAppCompose
                 return "Compose YAML must contain a non-empty top-level services mapping.";
             }
 
-            return domain is not null && !services.Children.ContainsKey(new YamlScalarNode(target))
+            return domain is not null && target is not null && !services.Children.ContainsKey(new YamlScalarNode(target))
                 ? $"Compose YAML has no service named '{target}'." : null;
         }
         catch (YamlException ex)

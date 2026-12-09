@@ -255,24 +255,7 @@ internal static class OpenClawCatalog
         var rules = GenerateFirewallRules(name, uplink, app.Domain is null ? bindIp : null);
         var firewallPath = $"/etc/{table}.nft";
         var unit = FirewallUnit(name);
-        var service = $"""
-            [Unit]
-            Description=SindriLab network isolation for {name}
-            Requires=docker.service
-            After=docker.service nftables.service wg-quick@wg0.service
-            PartOf=docker.service
-
-            [Service]
-            Type=oneshot
-            RemainAfterExit=yes
-            TimeoutStartSec=100
-            ExecStartPre=/usr/sbin/nft -f {firewallPath}
-            ExecStart=/usr/bin/docker compose --env-file /dev/null -f {appPath}/docker-compose.yml up -d --wait --wait-timeout 75
-            ExecStop=/usr/bin/docker compose --env-file /dev/null -f {appPath}/docker-compose.yml stop
-
-            [Install]
-            WantedBy=docker.service
-            """;
+        var service = GenerateServiceUnit(appPath, name, firewallPath);
         await RunAsync(ssh, server,
             $"{WriteRootFile(prefix, firewallPath, rules)} && " +
             $"{prefix}nft -c -f '{firewallPath}' && " +
@@ -309,6 +292,85 @@ internal static class OpenClawCatalog
 
         return env;
     }
+
+    internal static async Task<string> ReconfigureAsync(
+        SshClientService ssh,
+        Server server,
+        WebApp app,
+        string env,
+        CancellationToken ct)
+    {
+        var prefix = DockerCommandService.DockerPrefix(server);
+        var name = app.Name;
+        var appPath = $"/opt/devopstools/apps/{name}";
+        var network = NetworkName(name);
+        var caddy = AppComposeGenerator.CaddyContainerName;
+        var bindIp = Loopback;
+
+        if (app.Domain is null)
+        {
+            var wg = await ssh.RunCommandAsync(server, "ip -4 -o addr show dev wg0 2>/dev/null", ct);
+            if (wg.ExitCode == 0 && Regex.IsMatch(wg.StdOut, @"\binet 10\.8\.0\.1/"))
+                bindIp = WireGuardIp;
+            await RunAsync(ssh, server,
+                $"{prefix}docker network disconnect '{network}' '{caddy}' 2>/dev/null || true",
+                "Could not detach Caddy from OpenClaw's isolated network.", ct);
+        }
+        else
+        {
+            await RunAsync(ssh, server,
+                $"{prefix}docker inspect -f '{{{{.State.Running}}}}' '{caddy}' | grep -qx true",
+                "Enable SindriLab Auto-HTTPS on this VM before configuring an OpenClaw domain.", ct);
+        }
+
+        var uplink = (await ssh.RunCommandAsync(server,
+            "ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if ($i==\"dev\") {print $(i+1); exit}}'", ct)).StdOut.Trim();
+        if (!Regex.IsMatch(uplink, @"\A[A-Za-z0-9_.-]{1,15}\z") || uplink is "lo" or "wg0")
+            throw new InvalidOperationException("OpenClaw needs an IPv4 uplink for its isolated network.");
+
+        const string owner = "{{index .Labels \"sindri.openclaw\"}}";
+        await RunAsync(ssh, server,
+            $"test \"$({prefix}docker network inspect -f '{owner}' '{network}')\" = '{name}'",
+            "OpenClaw's dedicated bridge network is missing or has an invalid owner.", ct);
+
+        var table = FirewallTable(name);
+        var firewallPath = $"/etc/{table}.nft";
+        var rules = GenerateFirewallRules(name, uplink, app.Domain is null ? bindIp : null);
+        var unit = FirewallUnit(name);
+        await RunAsync(ssh, server,
+            $"{WriteRootFile(prefix, firewallPath, rules)} && {prefix}nft -c -f '{firewallPath}' && " +
+            $"{WriteRootFile(prefix, $"/etc/systemd/system/{unit}", GenerateServiceUnit(appPath, name, firewallPath))} && " +
+            $"{prefix}systemctl daemon-reload",
+            "Could not update OpenClaw's network isolation rules.", ct);
+
+        if (app.Domain is not null)
+        {
+            await RunAsync(ssh, server, ConnectCaddyCommand(prefix, name),
+                "Could not attach Caddy to OpenClaw's isolated network.", ct);
+        }
+
+        env = AppCatalogRegistry.UpsertEnvVar(env, BindIp, bindIp);
+        return AppCatalogRegistry.UpsertEnvVar(env, UiOrigin, GetUrl(app, env));
+    }
+
+    private static string GenerateServiceUnit(string appPath, string name, string firewallPath) => $"""
+        [Unit]
+        Description=SindriLab network isolation for {name}
+        Requires=docker.service
+        After=docker.service nftables.service wg-quick@wg0.service
+        PartOf=docker.service
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        TimeoutStartSec=100
+        ExecStartPre=/usr/sbin/nft -f {firewallPath}
+        ExecStart=/usr/bin/docker compose --env-file {appPath}/.env -f {appPath}/docker-compose.yml up -d --no-build --remove-orphans --force-recreate --wait --wait-timeout 75
+        ExecStop=/usr/bin/docker compose --env-file {appPath}/.env -f {appPath}/docker-compose.yml stop
+
+        [Install]
+        WantedBy=docker.service
+        """;
 
     internal static string StartCommand(string prefix, string name) =>
         $"{prefix}systemctl restart '{FirewallUnit(name)}' && {prefix}systemctl enable '{FirewallUnit(name)}'";

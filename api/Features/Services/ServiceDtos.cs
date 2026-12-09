@@ -50,6 +50,12 @@ public record DeployedServiceDto(
         entity.CreatedAt);
 }
 
+public record ServiceConfigDto(string EnvVars, string ComposeContent);
+
+public record UpdateServiceConfigRequest(
+    string? EnvVars = null,
+    string? ComposeContent = null);
+
 public record ConnectionEntryDto(
     string Label,
     string Value,

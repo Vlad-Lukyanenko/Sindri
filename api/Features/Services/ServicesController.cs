@@ -1,11 +1,13 @@
 using System.Text.Json;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using YamlDotNet.Core;
 
 namespace DevOpsTools.Api.Features.Services;
 
@@ -16,6 +18,7 @@ public class ServicesController(
     SecretProtector secretProtector,
     SshClientService ssh,
     DockerCommandService docker,
+    AppDeploymentLock deploymentLock,
     IEnumerable<IServiceLinkProvider> linkProviders) : ControllerBase
 {
     private readonly Dictionary<string, IServiceLinkProvider> _linkProviders =
@@ -243,6 +246,129 @@ public class ServicesController(
         }
 
         return Ok(new LinkServiceResponse(chosen.EnvLines, dbCreated, message));
+    }
+
+    [HttpGet("api/servers/{serverId:guid}/services/{serviceId:guid}/config")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<ServiceConfigDto>> GetConfig(
+        Guid serverId,
+        Guid serviceId,
+        CancellationToken ct)
+    {
+        var service = await db.DeployedServices
+            .Include(s => s.Server)
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+        if (service is null)
+            return NotFound(new { error = "Deployed service not found." });
+        if (!InstanceNameValidator.IsValid(service.InstanceName))
+            return BadRequest(new { error = "Invalid service instance name." });
+
+        var installPath = $"/opt/devopstools/services/{service.InstanceName}";
+        try
+        {
+            var compose = await ssh.ReadFileAsync(service.Server, $"{installPath}/docker-compose.yml", ct);
+            if (compose is null)
+                return NotFound(new { error = "The service Compose file was not found on the VM." });
+            var env = await ssh.ReadFileAsync(service.Server, $"{installPath}/.env", ct)
+                ?? ServiceConfigCompose.ExtractLegacyEnv(compose, service.ServiceType);
+            return Ok(new ServiceConfigDto(env, compose));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new { error = $"Could not read service configuration from the VM: {ex.Message}" });
+        }
+    }
+
+    [HttpPost("api/servers/{serverId:guid}/services/{serviceId:guid}/apply-config")]
+    public async Task<ActionResult<DeployedServiceDto>> ApplyConfig(
+        Guid serverId,
+        Guid serviceId,
+        [FromBody] UpdateServiceConfigRequest request,
+        CancellationToken ct)
+    {
+        using var operation = deploymentLock.TryAcquire(serviceId);
+        if (operation is null)
+            return Conflict(new { error = "Another operation is in progress for this service." });
+
+        var service = await db.DeployedServices
+            .Include(s => s.Server)
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+        if (service is null)
+            return NotFound(new { error = "Deployed service not found." });
+        if (!InstanceNameValidator.IsValid(service.InstanceName))
+            return BadRequest(new { error = "Invalid service instance name." });
+        if (!service.Server.DockerInstalled)
+            return BadRequest(new { error = "Docker must be installed on this server before applying service settings." });
+
+        if (request.ComposeContent is not null
+            && CustomAppCompose.ValidateContent(request.ComposeContent) is { } requestValidationError)
+        {
+            return BadRequest(new { error = requestValidationError });
+        }
+
+        var installPath = $"/opt/devopstools/services/{service.InstanceName}";
+        var envPath = $"{installPath}/.env";
+        var composePath = $"{installPath}/docker-compose.yml";
+        try
+        {
+            var currentCompose = await ssh.ReadFileAsync(service.Server, composePath, ct);
+            var compose = request.ComposeContent ?? currentCompose;
+            if (compose is null)
+                return NotFound(new { error = "The service Compose file was not found on the VM." });
+            var env = request.EnvVars
+                ?? await ssh.ReadFileAsync(service.Server, envPath, ct)
+                ?? ServiceConfigCompose.ExtractLegacyEnv(currentCompose ?? compose, service.ServiceType);
+
+            ServiceComposeNormalization normalized;
+            try
+            {
+                normalized = ServiceConfigCompose.Normalize(compose, env, service.ServiceType, service.InstanceName);
+                if (CustomAppCompose.ValidateContent(normalized.ComposeContent) is { } validationError)
+                    return BadRequest(new { error = validationError });
+            }
+            catch (Exception ex) when (ex is InvalidDataException or YamlException)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+
+            var prefix = DockerCommandService.DockerPrefix(service.Server);
+            var network = await ssh.RunCommandAsync(service.Server,
+                AppComposeGenerator.BuildEnsureNetworkCommand(prefix), ct);
+            if (network.ExitCode != 0)
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new { error = $"Failed to ensure Docker network '{AppComposeGenerator.SharedNetworkName}'." });
+
+            await ssh.WritePrivateFileAsync(service.Server, envPath, normalized.EnvVars, ct);
+            var permissions = await ssh.RunCommandAsync(service.Server, $"chmod 600 '{envPath}'", ct);
+            if (permissions.ExitCode != 0)
+                return StatusCode(StatusCodes.Status502BadGateway, new { error = "Failed to secure the service .env file." });
+            await ssh.WritePrivateFileAsync(service.Server, composePath, normalized.ComposeContent, ct);
+
+            var composeCommand = $"{prefix}docker compose --progress plain --env-file '{envPath}' -f '{composePath}'";
+            var validation = await ssh.RunCommandAsync(service.Server, $"{composeCommand} config --quiet", ct);
+            if (validation.ExitCode != 0)
+            {
+                var error = string.IsNullOrWhiteSpace(validation.StdErr) ? validation.StdOut.Trim() : validation.StdErr.Trim();
+                return BadRequest(new { error = string.IsNullOrWhiteSpace(error)
+                    ? "Docker Compose validation failed." : error });
+            }
+
+            var up = await ssh.RunCommandAsync(service.Server,
+                $"{composeCommand} up -d --no-build --remove-orphans --force-recreate", ct);
+            if (up.ExitCode != 0)
+            {
+                var error = string.IsNullOrWhiteSpace(up.StdErr) ? up.StdOut.Trim() : up.StdErr.Trim();
+                return BadRequest(new { error = string.IsNullOrWhiteSpace(error)
+                    ? $"Failed to recreate the service (exit {up.ExitCode})." : error });
+            }
+
+            return Ok(DeployedServiceDto.FromEntity(service));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
     }
 
     [HttpDelete("api/servers/{serverId:guid}/services/{serviceId:guid}")]

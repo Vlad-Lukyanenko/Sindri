@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyRound, Trash2, Layers, Loader2 } from "lucide-react";
+import { KeyRound, Trash2, Layers, Loader2, Settings } from "lucide-react";
 import type { DeployedService, Server } from "../types";
 import { CatalogInstallButton } from "./CatalogInstallButton";
 
@@ -9,6 +9,7 @@ interface DeployedServicesSectionProps {
   removingId: string | null;
   onDeployService: () => void;
   onOpenConnection: (service: DeployedService) => void;
+  onEditService: (service: DeployedService) => void;
   onRemove: (service: DeployedService, removeVolumes: boolean) => void;
 }
 
@@ -18,6 +19,7 @@ export function DeployedServicesSection({
   removingId,
   onDeployService,
   onOpenConnection,
+  onEditService,
   onRemove,
 }: DeployedServicesSectionProps) {
   const [confirmService, setConfirmService] = useState<DeployedService | null>(null);
@@ -97,6 +99,13 @@ export function DeployedServicesSection({
                     </span>
                   ) : (
                     <>
+                      <button
+                        onClick={() => onEditService(svc)}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+                      >
+                        <Settings className="h-3.5 w-3.5" />
+                        Settings / .env
+                      </button>
                       <button
                         onClick={() => onOpenConnection(svc)}
                         className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-accent-hover/25 cursor-pointer"
