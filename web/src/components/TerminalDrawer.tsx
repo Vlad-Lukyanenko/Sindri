@@ -21,18 +21,18 @@ function getChunkColorClass(chunk: TerminalChunk): string {
     chunk.exitCode !== 0;
 
   if (hasNonZeroExit || ERROR_PATTERN.test(chunk.text)) {
-    return "text-red-400";
+    return "text-danger";
   }
 
   if (chunk.stream === "system") {
-    return "text-sky-400";
+    return "text-info";
   }
 
   if (chunk.stream === "stderr") {
-    return "text-slate-300";
+    return "text-code-muted";
   }
 
-  return "text-slate-200";
+  return "text-code-text";
 }
 
 function getSessionKey(session: TerminalSession): string {
@@ -189,27 +189,27 @@ export function TerminalDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--overlay-backdrop)] backdrop-blur-xs sm:items-center sm:p-6">
-      <div className="terminal-surface flex h-[85dvh] sm:h-[75dvh] max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-xl border border-slate-700 bg-slate-950 pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-xl sm:pb-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-3 sm:px-4">
+      <div className="terminal-surface flex h-[85dvh] sm:h-[75dvh] max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-xl border border-code-border bg-code pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-xl sm:pb-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-border bg-code-header px-3 py-3 sm:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <Terminal className="h-4 w-4 shrink-0 text-indigo-400" />
+            <Terminal className="h-4 w-4 shrink-0 text-info" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="truncate text-sm font-semibold text-slate-100">
+                <h3 className="truncate text-sm font-semibold text-code-text">
                   {session.title}
                 </h3>
                 {streaming ? (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-medium text-success">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />
                     Live
                   </span>
                 ) : (
-                  <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                  <span className="shrink-0 rounded-full bg-code px-2 py-0.5 text-[10px] font-medium text-code-muted">
                     Ended
                   </span>
                 )}
               </div>
-              <p className="truncate font-mono text-[11px] text-slate-400">
+              <p className="truncate font-mono text-[11px] text-code-muted">
                 {session.subtitle}
               </p>
             </div>
@@ -221,8 +221,8 @@ export function TerminalDrawer({
               title="Toggle auto-scroll"
               className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                 autoScroll
-                  ? "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40"
-                  : "bg-slate-800 text-slate-400 hover:text-slate-200"
+                  ? "bg-info/20 text-info ring-1 ring-info/40"
+                  : "bg-code text-code-muted hover:text-code-text"
               }`}
             >
               <ArrowDownToLine className="h-3.5 w-3.5" />
@@ -232,7 +232,7 @@ export function TerminalDrawer({
             <button
               onClick={() => setChunks([])}
               title="Clear console"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 cursor-pointer"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-code px-2.5 py-1.5 text-xs font-medium text-code-muted hover:ring-1 hover:ring-code-border cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Clear</span>
@@ -241,7 +241,7 @@ export function TerminalDrawer({
             <button
               onClick={handleClose}
               title="Close terminal"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-rose-500/20 hover:text-rose-300 cursor-pointer"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-code px-2.5 py-1.5 text-xs font-medium text-code-muted hover:bg-danger/20 hover:text-danger cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
               Close
@@ -249,9 +249,9 @@ export function TerminalDrawer({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-[#070b14] p-4 font-mono text-xs leading-relaxed">
+        <div className="flex-1 overflow-y-auto bg-code p-4 font-mono text-xs leading-relaxed">
           {chunks.length === 0 ? (
-            <div className="text-slate-500">Waiting for output...</div>
+            <div className="text-code-muted">Waiting for output...</div>
           ) : (
             chunks.map((chunk, idx) => (
               <div

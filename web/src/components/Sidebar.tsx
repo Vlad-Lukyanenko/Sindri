@@ -9,9 +9,6 @@ import {
   BookOpen,
   Settings,
   X,
-  Moon,
-  Monitor,
-  Sun,
 } from "lucide-react";
 import { THEMES, type ThemeId } from "../themes/themes";
 import type { Server } from "../types";
@@ -42,17 +39,6 @@ interface SidebarProps {
   onAddServer: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
-}
-
-function getThemeIcon(themeId: ThemeId) {
-  switch (themeId) {
-    case "midnight":
-      return <Moon className="h-3.5 w-3.5" />;
-    case "graphite":
-      return <Monitor className="h-3.5 w-3.5" />;
-    case "light":
-      return <Sun className="h-3.5 w-3.5" />;
-  }
 }
 
 export function Sidebar({
@@ -457,7 +443,7 @@ export function Sidebar({
                         }
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           status === "online"
-                            ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
+                            ? "bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/70"
                             : status === "offline"
                             ? "bg-rose-500"
                             : "bg-muted"
@@ -524,7 +510,7 @@ export function Sidebar({
             <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
               Theme
             </p>
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-subtle bg-card/60 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-subtle bg-card/60 p-1">
               {THEMES.map((t) => {
                 const active = t.id === currentTheme;
                 return (
@@ -532,13 +518,14 @@ export function Sidebar({
                     key={t.id}
                     type="button"
                     onClick={() => onSelectTheme(t.id)}
+                    aria-pressed={active}
                     className={`flex min-h-[34px] items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                       active
                         ? "bg-elevated text-primary ring-1 ring-accent/40"
                         : "text-secondary hover:text-primary"
                     }`}
                   >
-                    {getThemeIcon(t.id)}
+                    <t.icon className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>{t.id === "midnight" ? "Midnight" : t.name}</span>
                   </button>
                 );

@@ -64,95 +64,31 @@ interface SettingsModalProps {
 }
 
 function ThemePreviewSwatch({ theme }: { theme: ThemeDefinition }) {
-  const { bg, sidebar, card, accent } = theme.preview;
-  const lineColor = theme.isDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)";
-  const lineSoft = theme.isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.07)";
-
   return (
     <div
-      className="relative h-24 w-full overflow-hidden rounded-lg border border-strong/70"
-      style={{ backgroundColor: bg }}
+      data-theme={theme.id}
+      className="flex h-24 w-full overflow-hidden rounded-lg border border-strong bg-app"
       aria-hidden="true"
     >
-      <div className="flex h-full">
-        {/* Mini sidebar */}
-        <div
-          className="flex w-1/4 flex-col justify-between border-r p-2"
-          style={{ backgroundColor: sidebar, borderColor: lineSoft }}
-        >
-          <div className="space-y-1.5">
-            <div
-              className="h-2 w-3/4 rounded-xs"
-              style={{ backgroundColor: accent }}
-            />
-            <div
-              className="h-1.5 w-full rounded-xs"
-              style={{ backgroundColor: lineColor }}
-            />
-            <div
-              className="h-1.5 w-4/5 rounded-xs"
-              style={{ backgroundColor: lineSoft }}
-            />
-          </div>
-          <div
-            className="h-1.5 w-2/3 rounded-xs"
-            style={{ backgroundColor: lineSoft }}
-          />
-        </div>
-
-        {/* Mini main content */}
-        <div className="flex flex-1 flex-col gap-2 p-2.5">
-          <div className="flex items-center justify-between">
-            <div
-              className="h-2 w-1/3 rounded-xs"
-              style={{ backgroundColor: lineColor }}
-            />
-            <div
-              className="h-2.5 w-8 rounded-xs"
-              style={{ backgroundColor: accent }}
-            />
-          </div>
-
-          <div className="grid flex-1 grid-cols-2 gap-1.5">
-            <div
-              className="flex flex-col justify-between rounded border p-1.5"
-              style={{ backgroundColor: card, borderColor: lineSoft }}
-            >
-              <div
-                className="h-1.5 w-2/3 rounded-xs"
-                style={{ backgroundColor: lineColor }}
-              />
-              <div
-                className="h-1 w-full rounded-xs"
-                style={{ backgroundColor: accent, opacity: 0.75 }}
-              />
-            </div>
-            <div
-              className="flex flex-col justify-between rounded border p-1.5"
-              style={{ backgroundColor: card, borderColor: lineSoft }}
-            >
-              <div
-                className="h-1.5 w-1/2 rounded-xs"
-                style={{ backgroundColor: lineColor }}
-              />
-              <div
-                className="h-1 w-3/4 rounded-xs"
-                style={{ backgroundColor: lineSoft }}
-              />
-            </div>
-          </div>
-        </div>
+      <div className="w-1/4 space-y-1.5 border-r border-subtle bg-sidebar p-2">
+        <div className="h-2 w-3/4 rounded-xs bg-accent" />
+        <div className="h-1.5 rounded-xs bg-strong" />
+        <div className="h-1.5 w-4/5 rounded-xs bg-subtle" />
       </div>
-
-      {/* Swatch color dots */}
-      <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-full bg-black/35 px-1.5 py-0.5 backdrop-blur-xs">
-        {[bg, sidebar, card, accent].map((hex, i) => (
-          <span
-            key={i}
-            className="h-2 w-2 rounded-full ring-1 ring-white/25"
-            style={{ backgroundColor: hex }}
-          />
-        ))}
+      <div className="flex flex-1 flex-col gap-2 p-2.5">
+        <div className="flex items-center justify-between">
+          <div className="h-2 w-1/3 rounded-xs bg-secondary" />
+          <div className="h-2.5 w-8 rounded-xs bg-accent" />
+        </div>
+        <div className="flex flex-1 flex-col justify-between rounded border border-subtle bg-card p-1.5">
+          <div className="h-1.5 w-2/3 rounded-xs bg-strong" />
+          <div className="flex gap-1">
+            <span className="size-2 rounded-full bg-success" />
+            <span className="size-2 rounded-full bg-warning" />
+            <span className="size-2 rounded-full bg-danger" />
+            <span className="size-2 rounded-full bg-info" />
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -503,7 +439,7 @@ export function SettingsModal({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {THEMES.map((theme) => {
                     const isSelected = theme.id === currentTheme;
                     return (
@@ -521,13 +457,14 @@ export function SettingsModal({
                         <ThemePreviewSwatch theme={theme} />
 
                         <div className="mt-2.5 flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-primary">
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                            <theme.icon className="size-3.5 shrink-0" aria-hidden="true" />
                             {theme.name}
                           </span>
                           <span
                             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition ${
                               isSelected
-                                ? "bg-accent text-white"
+                                ? "bg-accent text-accent-foreground"
                                 : "border border-strong bg-transparent"
                             }`}
                           >

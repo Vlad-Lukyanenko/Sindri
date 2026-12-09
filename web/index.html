@@ -16,9 +16,9 @@
       (function () {
         try {
           var saved = localStorage.getItem("sindri.theme");
-          var allowed = ["midnight", "graphite", "light"];
+          var allowed = ["midnight", "graphite", "obsidian", "light"];
           var theme = allowed.indexOf(saved) !== -1 ? saved : "midnight";
-          var colors = { midnight: "#0b1222", graphite: "#2b2d30", light: "#f1f5f9" };
+          var colors = { midnight: "#0b1222", graphite: "#2b2d30", obsidian: "#2b2d30", light: "#f1f5f9" };
           document.documentElement.dataset.theme = theme;
           document.documentElement.classList.toggle("dark", theme !== "light");
           var meta = document.querySelector('meta[name="theme-color"]');

@@ -1197,7 +1197,7 @@ export default function App() {
                   }
                   className={`h-2 w-2 shrink-0 rounded-full ${
                     selectedServerStatus === "online"
-                      ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
+                      ? "bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/70"
                       : selectedServerStatus === "offline"
                       ? "bg-rose-500"
                       : "bg-muted"
@@ -1274,7 +1274,7 @@ export default function App() {
                 }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "applications"
-                    ? "border-accent text-accent-text"
+                    ? "border-accent bg-active-tab text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
@@ -1291,7 +1291,7 @@ export default function App() {
                 }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "services"
-                    ? "border-accent text-accent-text"
+                    ? "border-accent bg-active-tab text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
@@ -1308,7 +1308,7 @@ export default function App() {
                 }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "containers"
-                    ? "border-accent text-accent-text"
+                    ? "border-accent bg-active-tab text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
@@ -1325,7 +1325,7 @@ export default function App() {
                 }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "terminal"
-                    ? "border-accent text-accent-text"
+                    ? "border-accent bg-active-tab text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
               >
@@ -1419,7 +1419,7 @@ export default function App() {
               )}
 
               {activeTab === "terminal" && (
-                <WebTerminal key={selectedServer.id} server={selectedServer} />
+                <WebTerminal key={selectedServer.id} server={selectedServer} theme={theme} />
               )}
             </div>
           </div>

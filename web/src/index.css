@@ -6,6 +6,7 @@
   --color-card: var(--bg-card);
   --color-card-hover: var(--bg-card-hover);
   --color-elevated: var(--bg-elevated);
+  --color-active-tab: var(--bg-active-tab);
   --color-input: var(--bg-input);
   --color-subtle: var(--border-subtle);
   --color-strong: var(--border-strong);
@@ -15,9 +16,11 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-text: var(--accent-text);
+  --color-accent-foreground: var(--accent-foreground);
   --color-success: var(--status-success);
   --color-warning: var(--status-warning);
   --color-danger: var(--status-danger);
+  --color-info: var(--status-info);
   --color-code: var(--bg-code);
   --color-code-header: var(--bg-code-header);
   --color-code-border: var(--border-code);
@@ -33,6 +36,7 @@
   --bg-card: #0f172a;
   --bg-card-hover: #1e293b;
   --bg-elevated: #1e293b;
+  --bg-active-tab: transparent;
   --bg-input: #020617;
   --border-subtle: #1e293b;
   --border-strong: #334155;
@@ -42,9 +46,11 @@
   --accent: #4f46e5;
   --accent-hover: #6366f1;
   --accent-text: #818cf8;
+  --accent-foreground: #ffffff;
   --status-success: #6ee7b7;
   --status-warning: #fcd34d;
   --status-danger: #fda4af;
+  --status-info: #38bdf8;
   --bg-code: #070b14;
   --bg-code-header: #0d1424;
   --border-code: #1e293b;
@@ -63,6 +69,7 @@
   --bg-card: #2b2d30;
   --bg-card-hover: #35373c;
   --bg-elevated: #313338;
+  --bg-active-tab: transparent;
   --bg-input: #1e1f22;
   --border-subtle: #393b40;
   --border-strong: #43454a;
@@ -72,9 +79,11 @@
   --accent: #3574f0;
   --accent-hover: #4682fa;
   --accent-text: #6b9bfa;
+  --accent-foreground: #ffffff;
   --status-success: #6ee7b7;
   --status-warning: #fcd34d;
   --status-danger: #fda4af;
+  --status-info: #38bdf8;
   --bg-code: #16171a;
   --bg-code-header: #232528;
   --border-code: #393b40;
@@ -86,6 +95,66 @@
   --overlay-backdrop: rgba(15, 16, 18, 0.72);
 }
 
+[data-theme="obsidian"] {
+  color-scheme: dark;
+  --bg-app: #1e1f22;
+  --bg-sidebar: #2b2d30;
+  --bg-card: #2b2d30;
+  --bg-card-hover: #313338;
+  --bg-elevated: #313338;
+  --bg-active-tab: var(--bg-card-hover);
+  --bg-input: #25272a;
+  --border-subtle: #393b40;
+  --border-strong: #43454a;
+  --text-primary: #bcbec4;
+  --text-secondary: #868a91;
+  --text-muted: #6f737a;
+  --accent: #3574f0;
+  --accent-hover: #4682fa;
+  --accent-text: var(--status-info);
+  --accent-foreground: #ffffff;
+  --status-success: #6aab73;
+  --status-warning: #cf8e6d;
+  --status-danger: #f75464;
+  --status-info: #56a8f5;
+  --bg-code: #25272a;
+  --bg-code-header: #2b2d30;
+  --border-code: #393b40;
+  --text-code: #bcbec4;
+  --text-code-muted: #868a91;
+  --scrollbar-track: #25272a;
+  --scrollbar-thumb: #43454a;
+  --scrollbar-thumb-hover: #6f737a;
+  --overlay-backdrop: rgba(15, 16, 18, 0.72);
+
+  /* Status badges use these existing utilities for text, dots, and translucent tints. */
+  --color-emerald-500: var(--status-success);
+  --color-emerald-400: var(--status-success);
+  --color-emerald-300: #8bc591;
+  --color-emerald-200: #a7d6ac;
+  --color-amber-500: var(--status-warning);
+  --color-amber-400: var(--status-warning);
+  --color-amber-300: #e2a789;
+  --color-amber-200: #ecc0aa;
+  --color-amber-100: #f3d9cb;
+  --color-rose-500: var(--status-danger);
+  --color-rose-400: var(--status-danger);
+  --color-rose-300: #ff8a95;
+  --color-rose-200: #ffb0b8;
+  --color-red-500: var(--status-danger);
+  --color-red-400: var(--status-danger);
+  --color-red-300: var(--color-rose-300);
+  --color-sky-500: var(--status-info);
+  --color-sky-400: var(--status-info);
+  --color-sky-300: #8ac5fa;
+  --color-indigo-400: #7d9df7;
+  --color-indigo-300: #a3b8fa;
+  --color-violet-400: #c77dbb;
+  --color-violet-300: #d7a2d0;
+  --color-cyan-400: #6cb6b0;
+  --color-cyan-300: #9acdc8;
+}
+
 [data-theme="light"] {
   color-scheme: light;
   --bg-app: #f8fafc;
@@ -93,6 +162,7 @@
   --bg-card: #ffffff;
   --bg-card-hover: #f1f5f9;
   --bg-elevated: #f1f5f9;
+  --bg-active-tab: transparent;
   --bg-input: #ffffff;
   --border-subtle: #e2e8f0;
   --border-strong: #cbd5e1;
@@ -102,9 +172,11 @@
   --accent: #4f46e5;
   --accent-hover: #4338ca;
   --accent-text: #4f46e5;
+  --accent-foreground: #ffffff;
   --status-success: #047857;
   --status-warning: #92400e;
   --status-danger: #be123c;
+  --status-info: #0369a1;
   --bg-code: #0f172a;
   --bg-code-header: #1e293b;
   --border-code: #334155;
@@ -138,9 +210,33 @@
   --color-cyan-300: #0e7490;
 }
 
-/* Preserve dark terminal readability in all themes */
 .terminal-surface {
   color-scheme: dark;
+  --terminal-cursor: #6366f1;
+  --terminal-black: #0f172a;
+  --terminal-red: #f87171;
+  --terminal-green: #34d399;
+  --terminal-yellow: #fbbf24;
+  --terminal-blue: #60a5fa;
+  --terminal-magenta: #c084fc;
+  --terminal-cyan: #22d3ee;
+  --terminal-white: #e2e8f0;
+  --terminal-bright-black: #64748b;
+  --terminal-bright-red: #fca5a5;
+  --terminal-bright-green: #6ee7b7;
+  --terminal-bright-yellow: #fde68a;
+  --terminal-bright-blue: #93c5fd;
+  --terminal-bright-magenta: #d8b4fe;
+  --terminal-bright-cyan: #67e8f9;
+  --terminal-bright-white: #f8fafc;
+}
+
+/* Preserve readability on the dark code and terminal surfaces in Light. */
+[data-theme="light"] .terminal-surface {
+  --status-success: #6ee7b7;
+  --status-warning: #fcd34d;
+  --status-danger: #fda4af;
+  --status-info: #38bdf8;
   --color-emerald-400: #34d399;
   --color-emerald-300: #6ee7b7;
   --color-amber-400: #fbbf24;
@@ -149,6 +245,26 @@
   --color-rose-300: #fda4af;
   --color-sky-400: #38bdf8;
   --color-indigo-400: #818cf8;
+}
+
+[data-theme="obsidian"] .terminal-surface {
+  --terminal-cursor: var(--accent-hover);
+  --terminal-black: var(--bg-app);
+  --terminal-red: var(--status-danger);
+  --terminal-green: var(--status-success);
+  --terminal-yellow: var(--status-warning);
+  --terminal-blue: var(--status-info);
+  --terminal-magenta: var(--color-violet-400);
+  --terminal-cyan: var(--color-cyan-400);
+  --terminal-white: var(--text-code);
+  --terminal-bright-black: var(--text-secondary);
+  --terminal-bright-red: var(--color-rose-300);
+  --terminal-bright-green: var(--color-emerald-300);
+  --terminal-bright-yellow: var(--color-amber-300);
+  --terminal-bright-blue: var(--color-sky-300);
+  --terminal-bright-magenta: var(--color-violet-300);
+  --terminal-bright-cyan: var(--color-cyan-300);
+  --terminal-bright-white: #dfe1e5;
 }
 
 @layer base {
@@ -193,6 +309,12 @@
 
   ::-webkit-scrollbar-thumb:hover {
     background: var(--scrollbar-thumb-hover);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
   }
 }
 

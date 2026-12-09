@@ -359,12 +359,12 @@ export function DeploymentHistoryModal({ app, initialDeploymentId, onClose }: De
                     const log = event.currentTarget;
                     followLog.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
                   }}
-                  className="terminal-surface flex-1 overflow-auto bg-[#070b14] p-4 font-mono text-xs leading-relaxed text-slate-200"
+                  className="terminal-surface flex-1 overflow-auto bg-code p-4 font-mono text-xs leading-relaxed text-code-text"
                 >
                   {selectedDetail.logs ? (
                     <pre className="whitespace-pre-wrap break-words">{selectedDetail.logs}</pre>
                   ) : (
-                    <span className="text-slate-500 italic">No log output recorded for this deployment.</span>
+                    <span className="text-code-muted italic">No log output recorded for this deployment.</span>
                   )}
                 </div>
               </>

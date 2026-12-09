@@ -29,6 +29,7 @@ public class AuthController(
     {
         "midnight",
         "graphite",
+        "obsidian",
         "light"
     };
     private static readonly TimeSpan EmailConfirmationLifetime = TimeSpan.FromHours(24);

@@ -1,18 +1,52 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Terminal } from "@xterm/xterm";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import * as signalR from "@microsoft/signalr";
 import { RefreshCw, Terminal as TerminalIcon } from "lucide-react";
+import type { ThemeId } from "../themes/themes";
 import type { Server } from "../types";
 
 interface WebTerminalProps {
   server: Server;
+  theme: ThemeId;
 }
 
 type ConnectionState = "connecting" | "connected" | "disconnected";
 
-export function WebTerminal({ server }: WebTerminalProps) {
+function readTerminalTheme(container: HTMLElement): ITheme {
+  const styles = getComputedStyle(container);
+  const color = (token: string) => styles.getPropertyValue(token).trim();
+
+  return {
+    background: color("--bg-code"),
+    foreground: color("--text-code"),
+    cursor: color("--terminal-cursor"),
+    cursorAccent: color("--bg-code"),
+    selectionBackground: color("--border-strong"),
+    scrollbarSliderBackground: color("--scrollbar-thumb"),
+    scrollbarSliderHoverBackground: color("--scrollbar-thumb-hover"),
+    scrollbarSliderActiveBackground: color("--scrollbar-thumb-hover"),
+    black: color("--terminal-black"),
+    red: color("--terminal-red"),
+    green: color("--terminal-green"),
+    yellow: color("--terminal-yellow"),
+    blue: color("--terminal-blue"),
+    magenta: color("--terminal-magenta"),
+    cyan: color("--terminal-cyan"),
+    white: color("--terminal-white"),
+    brightBlack: color("--terminal-bright-black"),
+    brightRed: color("--terminal-bright-red"),
+    brightGreen: color("--terminal-bright-green"),
+    brightYellow: color("--terminal-bright-yellow"),
+    brightBlue: color("--terminal-bright-blue"),
+    brightMagenta: color("--terminal-bright-magenta"),
+    brightCyan: color("--terminal-bright-cyan"),
+    brightWhite: color("--terminal-bright-white"),
+  };
+}
+
+export function WebTerminal({ server, theme }: WebTerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -40,29 +74,7 @@ export function WebTerminal({ server }: WebTerminalProps) {
       fontSize: 13,
       lineHeight: 1.25,
       fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace",
-      theme: {
-        background: "#090D16",
-        foreground: "#E2E8F0",
-        cursor: "#6366F1",
-        cursorAccent: "#090D16",
-        selectionBackground: "#334155",
-        black: "#0F172A",
-        red: "#F87171",
-        green: "#34D399",
-        yellow: "#FBBF24",
-        blue: "#60A5FA",
-        magenta: "#C084FC",
-        cyan: "#22D3EE",
-        white: "#E2E8F0",
-        brightBlack: "#475569",
-        brightRed: "#FCA5A5",
-        brightGreen: "#6EE7B7",
-        brightYellow: "#FDE68A",
-        brightBlue: "#93C5FD",
-        brightMagenta: "#D8B4FE",
-        brightCyan: "#67E8F9",
-        brightWhite: "#F8FAFC",
-      },
+      theme: readTerminalTheme(container),
     });
 
     const fitAddon = new FitAddon();
@@ -187,21 +199,29 @@ export function WebTerminal({ server }: WebTerminalProps) {
     };
   }, [server.id, reconnectTick, setStatus]);
 
+  useLayoutEffect(() => {
+    const term = termRef.current;
+    const container = containerRef.current;
+    if (term && container) {
+      term.options.theme = readTerminalTheme(container);
+    }
+  }, [theme]);
+
   return (
-    <div className="terminal-surface flex h-full min-h-[55dvh] sm:min-h-[480px] flex-col overflow-hidden rounded-xl border border-subtle bg-[#090D16] shadow-lg">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2.5 sm:px-4">
+    <div className="terminal-surface flex h-full min-h-[55dvh] sm:min-h-[480px] flex-col overflow-hidden rounded-xl border border-code-border bg-code shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-border bg-code-header px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 text-xs">
-          <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+          <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-info" />
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
               connState === "connected"
-                ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
+                ? "bg-success shadow-[0_0_6px] shadow-success/70"
                 : connState === "connecting"
-                ? "animate-pulse bg-amber-400"
-                : "bg-rose-500"
+                ? "animate-pulse bg-warning"
+                : "bg-danger"
             }`}
           />
-          <span className="truncate font-mono text-slate-200">
+          <span className="truncate font-mono text-code-text">
             {connState === "connected"
               ? `Connected to ${server.username}@${server.host}`
               : connState === "connecting"
@@ -213,7 +233,7 @@ export function WebTerminal({ server }: WebTerminalProps) {
         <button
           onClick={() => setReconnectTick((t) => t + 1)}
           disabled={connState === "connecting"}
-          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-code-border bg-code px-2.5 py-1 text-xs font-medium text-code-text transition hover:bg-code-header hover:border-strong disabled:opacity-50 cursor-pointer"
         >
           <RefreshCw className={`h-3 w-3 ${connState === "connecting" ? "animate-spin" : ""}`} />
           Reconnect

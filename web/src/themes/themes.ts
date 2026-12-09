@@ -1,11 +1,6 @@
-export type ThemeId = "midnight" | "graphite" | "light";
+import { Gem, Monitor, Moon, Sun, type LucideIcon } from "lucide-react";
 
-export interface ThemePreview {
-  bg: string;
-  sidebar: string;
-  card: string;
-  accent: string;
-}
+export type ThemeId = "midnight" | "graphite" | "obsidian" | "light";
 
 export interface ThemeDefinition {
   id: ThemeId;
@@ -13,7 +8,7 @@ export interface ThemeDefinition {
   description: string;
   isDark: boolean;
   themeColor: string;
-  preview: ThemePreview;
+  icon: LucideIcon;
 }
 
 export const THEME_STORAGE_KEY = "sindri.theme";
@@ -26,12 +21,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     description: "Deep navy-slate palette — the classic SindriLab look.",
     isDark: true,
     themeColor: "#0b1222",
-    preview: {
-      bg: "#020617",
-      sidebar: "#0b1222",
-      card: "#0f172a",
-      accent: "#4f46e5",
-    },
+    icon: Moon,
   },
   {
     id: "graphite",
@@ -39,12 +29,15 @@ export const THEMES: readonly ThemeDefinition[] = [
     description: "Neutral dark gray palette inspired by JetBrains Rider.",
     isDark: true,
     themeColor: "#2b2d30",
-    preview: {
-      bg: "#1e1f22",
-      sidebar: "#2b2d30",
-      card: "#313338",
-      accent: "#3574f0",
-    },
+    icon: Monitor,
+  },
+  {
+    id: "obsidian",
+    name: "Obsidian",
+    description: "Charcoal surfaces with muted text and Darcula-inspired status colors.",
+    isDark: true,
+    themeColor: "#2b2d30",
+    icon: Gem,
   },
   {
     id: "light",
@@ -52,12 +45,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     description: "Clean light palette with crisp contrast and soft borders.",
     isDark: false,
     themeColor: "#f1f5f9",
-    preview: {
-      bg: "#f8fafc",
-      sidebar: "#f1f5f9",
-      card: "#ffffff",
-      accent: "#4f46e5",
-    },
+    icon: Sun,
   },
 ] as const;
 
@@ -66,7 +54,7 @@ const THEME_MAP: Record<string, ThemeDefinition> = Object.fromEntries(
 );
 
 export function isValidThemeId(value: unknown): value is ThemeId {
-  return typeof value === "string" && value in THEME_MAP;
+  return typeof value === "string" && Object.hasOwn(THEME_MAP, value);
 }
 
 export function resolveThemeId(value: unknown): ThemeId {

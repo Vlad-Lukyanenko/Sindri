@@ -342,9 +342,9 @@ export function OverviewPage({
                   <span
                     className={`h-2 w-2 rounded-full ${
                       allOnline
-                        ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
+                        ? "bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/70"
                         : someOffline
-                        ? "bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.7)]"
+                        ? "bg-rose-500 shadow-[0_0_6px] shadow-rose-500/70"
                         : "bg-slate-600"
                     }`}
                   />
@@ -609,8 +609,8 @@ export function OverviewPage({
                             title={server.isOnline ? "SSH Online" : "SSH Unreachable"}
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                               server.isOnline
-                                ? "bg-emerald-400 shadow-[0_0_7px_rgba(52,211,153,0.75)]"
-                                : "bg-rose-500 shadow-[0_0_7px_rgba(244,63,94,0.6)]"
+                                ? "bg-emerald-400 shadow-[0_0_7px] shadow-emerald-400/75"
+                                : "bg-rose-500 shadow-[0_0_7px] shadow-rose-500/60"
                             }`}
                           />
                           <h4 className="truncate text-sm font-semibold text-primary group-hover:text-indigo-300 transition">
