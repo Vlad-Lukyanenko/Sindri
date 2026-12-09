@@ -104,8 +104,12 @@ const DOC_MAP: Record<string, DocArticle> = Object.fromEntries(
   DOCS_REGISTRY.map((doc) => [doc.id, doc])
 );
 
+export function isValidDocId(docId?: string | null): docId is string {
+  return Boolean(docId && docId in DOC_MAP);
+}
+
 export function getDocArticle(docId?: string | null): DocArticle {
-  if (docId && docId in DOC_MAP) {
+  if (isValidDocId(docId)) {
     return DOC_MAP[docId];
   }
   return DOCS_REGISTRY[0];

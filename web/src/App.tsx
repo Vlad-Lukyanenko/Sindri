@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut, Menu } from "lucide-react";
-import { appCatalogApi, appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
+import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
 import { DocsPage } from "./components/DocsPage";
-import { DEFAULT_DOC_ID, getDocArticle } from "./docs/docsRegistry";
+import {
+  buildDocsPath,
+  buildServerPath,
+  parseAppRoute,
+  type ServerTab,
+} from "./routing";
 import { ServerHeader } from "./components/ServerHeader";
 import { ServerMetricsBar } from "./components/ServerMetricsBar";
 import { ServerModal } from "./components/ServerModal";
@@ -48,8 +53,6 @@ import type {
   UpdateServerRequest,
   WebApp,
 } from "./types";
-
-type DashboardTab = "apps" | "services" | "containers" | "terminal";
 
 const MOBILE_SPECS_STORAGE_KEY = "sindrilab.mobileSpecsCollapsed";
 
@@ -98,12 +101,22 @@ export default function App() {
   const navigate = useCallback((to: string, replace = false) => {
     const url = new URL(to, window.location.origin);
     const nextUrl = url.pathname + url.search;
+    const currentUrl = window.location.pathname + window.location.search;
     if (replace) {
-      window.history.replaceState({}, "", nextUrl);
+      if (currentUrl !== nextUrl) {
+        window.history.replaceState({}, "", nextUrl);
+      }
     } else {
+      if (currentUrl === nextUrl) {
+        return;
+      }
       window.history.pushState({}, "", nextUrl);
     }
-    setLocationState({ pathname: url.pathname, search: url.search });
+    setLocationState((prev) =>
+      prev.pathname === url.pathname && prev.search === url.search
+        ? prev
+        : { pathname: url.pathname, search: url.search }
+    );
   }, []);
 
   const refreshAuthStatus = useCallback(async () => {
@@ -141,8 +154,16 @@ export default function App() {
     void refreshAuthStatus();
   }, [refreshAuthStatus]);
 
+  const [servers, setServers] = useState<Server[]>([]);
+  const [serversLoaded, setServersLoaded] = useState(false);
+  const route = useMemo(
+    () => parseAppRoute(locationState.pathname),
+    [locationState.pathname]
+  );
+
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      setServersLoaded(false);
       setAuthStatus((prev) =>
         prev
           ? { ...prev, isAuthenticated: false, email: null }
@@ -160,11 +181,11 @@ export default function App() {
 
   const isAuthenticated = authStatus?.isAuthenticated === true;
 
-  const [servers, setServers] = useState<Server[]>([]);
-  const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
-  const [showDocs, setShowDocs] = useState(false);
-  const [activeDocId, setActiveDocId] = useState<string>(DEFAULT_DOC_ID);
-  const [activeTab, setActiveTab] = useState<DashboardTab>("apps");
+  const selectedServerId = route.kind === "server" ? route.serverId : null;
+  const activeTab: ServerTab =
+    route.kind === "server" ? route.tab : "applications";
+  const showDocs = route.kind === "docs";
+  const activeDocId = route.kind === "docs" ? route.docId : "";
   const [onlineStatus, setOnlineStatus] = useState<
     Record<string, "online" | "offline" | "unknown">
   >({});
@@ -283,20 +304,22 @@ export default function App() {
   const [overviewRefreshTrigger, setOverviewRefreshTrigger] = useState(0);
   const pendingHardeningServerIdRef = useRef<string | null>(null);
 
-  const selectedServer = servers.find((s) => s.id === selectedServerId) ?? null;
+  const selectedServer =
+    selectedServerId !== null
+      ? servers.find((s) => s.id === selectedServerId) ?? null
+      : null;
 
-  const loadServers = useCallback(async (preferredId?: string) => {
-    const list = await serversApi.list();
-    setServers(list);
-    setSelectedServerId((current) => {
-      if (preferredId && list.some((s) => s.id === preferredId)) {
-        return preferredId;
+  const loadServers = useCallback(async () => {
+    try {
+      const list = await serversApi.list();
+      setServers(list);
+      setServersLoaded(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return;
       }
-      if (current && list.some((s) => s.id === current)) {
-        return current;
-      }
-      return null;
-    });
+      setServersLoaded(true);
+    }
   }, []);
 
   const loadApps = useCallback(async (serverId: string) => {
@@ -345,8 +368,44 @@ export default function App() {
     appCatalogApi.list().then(setAppCatalog).catch(() => {});
   }, [isAuthenticated, loadServers]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    if (route.kind === "redirect" || route.kind === "auth") {
+      navigate("/overview", true);
+      return;
+    }
+
+    if (route.kind === "server") {
+      if (!serversLoaded) return;
+
+      const exists = servers.some((s) => s.id === route.serverId);
+      if (!exists) {
+        navigate("/overview", true);
+        return;
+      }
+
+      if (locationState.pathname !== route.canonicalPath) {
+        navigate(route.canonicalPath, true);
+      }
+      return;
+    }
+
+    if (locationState.pathname !== route.canonicalPath) {
+      navigate(route.canonicalPath, true);
+    }
+  }, [
+    isAuthenticated,
+    route,
+    serversLoaded,
+    servers,
+    locationState.pathname,
+    navigate,
+  ]);
+
   const handleAuthenticated = useCallback(
     (email: string) => {
+      setServersLoaded(false);
       setAuthStatus((prev) => ({
         isAuthenticated: true,
         email,
@@ -354,7 +413,10 @@ export default function App() {
         hasUsers: true,
       }));
       void refreshAuthStatus();
-      navigate("/");
+      const currentRoute = parseAppRoute(window.location.pathname);
+      if (currentRoute.kind === "auth" || currentRoute.kind === "redirect") {
+        navigate("/overview", true);
+      }
     },
     [navigate, refreshAuthStatus]
   );
@@ -389,9 +451,7 @@ export default function App() {
       // ignore logout error and clear local state anyway
     } finally {
       setServers([]);
-      setSelectedServerId(null);
-      setShowDocs(false);
-      setActiveDocId(DEFAULT_DOC_ID);
+      setServersLoaded(false);
       setApps([]);
       setDeployedServices([]);
       setContainers([]);
@@ -417,6 +477,12 @@ export default function App() {
     setHardeningOpen(shouldOpenHardening);
     setSelfHostOpen(false);
     setUninstallDockerOpen(false);
+    setAppModalOpen(false);
+    setInstallAppModalOpen(false);
+    setCatalogOpen(false);
+    setConnectionService(null);
+    setHistoryApp(null);
+    setMatrixUsersApp(null);
     if (selectedServer) {
       void loadApps(selectedServer.id);
       void loadServices(selectedServer.id);
@@ -443,13 +509,20 @@ export default function App() {
     payload: CreateServerRequest | UpdateServerRequest,
     existingId?: string
   ) => {
-    setShowDocs(false);
     if (existingId) {
       await serversApi.update(existingId, payload as UpdateServerRequest);
-      await loadServers(existingId);
+      await loadServers();
+      if (selectedServerId !== existingId) {
+        navigate(buildServerPath(existingId, "applications"));
+      }
     } else {
       const created = await serversApi.create(payload as CreateServerRequest);
-      await loadServers(created.id);
+      setServers((prev) =>
+        prev.some((s) => s.id === created.id) ? prev : [...prev, created]
+      );
+      setServersLoaded(true);
+      await loadServers();
+      navigate(buildServerPath(created.id, "applications"));
     }
     setOverviewRefreshTrigger((n) => n + 1);
   };
@@ -464,32 +537,34 @@ export default function App() {
     });
   }, []);
 
-  const openDocs = useCallback((docId?: string) => {
-    if (docId) {
-      setActiveDocId(getDocArticle(docId).id);
-    }
-    setSelectedServerId(null);
-    setShowDocs(true);
-  }, []);
+  const openDocs = useCallback(
+    (docId?: string) => {
+      navigate(buildDocsPath(docId));
+    },
+    [navigate]
+  );
 
-  const handleSelectServer = useCallback((serverId: string) => {
-    setShowDocs(false);
-    setSelectedServerId(serverId);
-    setActiveTab("apps");
-  }, []);
+  const handleSelectServer = useCallback(
+    (serverId: string) => {
+      navigate(buildServerPath(serverId, "applications"));
+    },
+    [navigate]
+  );
 
-  const handleOpenTerminalForServer = useCallback((serverId: string) => {
-    setShowDocs(false);
-    setSelectedServerId(serverId);
-    setActiveTab("terminal");
-  }, []);
+  const handleOpenTerminalForServer = useCallback(
+    (serverId: string) => {
+      navigate(buildServerPath(serverId, "terminal"));
+    },
+    [navigate]
+  );
 
-  const handleOpenHardeningForServer = useCallback((serverId: string) => {
-    setShowDocs(false);
-    pendingHardeningServerIdRef.current = serverId;
-    setSelectedServerId(serverId);
-    setActiveTab("apps");
-  }, []);
+  const handleOpenHardeningForServer = useCallback(
+    (serverId: string) => {
+      pendingHardeningServerIdRef.current = serverId;
+      navigate(buildServerPath(serverId, "applications"));
+    },
+    [navigate]
+  );
 
   const handleDeleteServer = async () => {
     if (!selectedServer) return;
@@ -502,6 +577,7 @@ export default function App() {
     });
     if (!confirmed) return;
     await serversApi.delete(selectedServer.id);
+    navigate("/overview", true);
     await loadServers();
   };
 
@@ -516,7 +592,7 @@ export default function App() {
         ...prev,
         [selectedServer.id]: res.success ? "online" : "offline",
       }));
-      await loadServers(selectedServer.id);
+      await loadServers();
       if (res.success) {
         showSyncToast(res.importedServicesCount ?? 0, res.importedAppsCount ?? 0);
         await Promise.all([
@@ -567,7 +643,7 @@ export default function App() {
     setTestResult(null);
     try {
       const updated = await serversApi.enableCaddy(selectedServer.id);
-      await loadServers(updated.id);
+      await loadServers();
       await loadContainers(updated);
       setTestResult({
         success: true,
@@ -602,7 +678,7 @@ export default function App() {
   const handleDockerInstalled = useCallback(
     async (serverId: string) => {
       setOnlineStatus((prev) => ({ ...prev, [serverId]: "online" }));
-      await loadServers(serverId);
+      await loadServers();
     },
     [loadServers]
   );
@@ -622,7 +698,7 @@ export default function App() {
   };
 
   const handleDockerUninstalled = useCallback(
-    async (serverId: string) => {
+    async () => {
       setContainers([]);
       setContainersError(null);
       setApps([]);
@@ -631,7 +707,7 @@ export default function App() {
       setHardeningOpen(false);
       setHardeningAudit(null);
       setMetricsRefreshTrigger((n) => n + 1);
-      await loadServers(serverId);
+      await loadServers();
     },
     [loadServers]
   );
@@ -643,7 +719,7 @@ export default function App() {
   ) => {
     if (!selectedServer) return;
     setCatalogOpen(false);
-    setActiveTab("services");
+    navigate(buildServerPath(selectedServer.id, "services"));
     setTerminalSession({
       mode: "deploy-service",
       serverId: selectedServer.id,
@@ -918,13 +994,19 @@ export default function App() {
     ? onlineStatus[selectedServer.id] ?? "unknown"
     : null;
 
+  const isWaitingForRouteServer = route.kind === "server" && !serversLoaded;
+
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-app text-primary">
       <Sidebar
         servers={servers}
         selectedServerId={selectedServerId}
         activeView={
-          selectedServer ? "server" : showDocs ? "docs" : "overview"
+          selectedServer || isWaitingForRouteServer
+            ? "server"
+            : showDocs
+            ? "docs"
+            : "overview"
         }
         onlineStatus={onlineStatus}
         userEmail={authStatus.email ?? ""}
@@ -933,10 +1015,7 @@ export default function App() {
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
-        onSelectOverview={() => {
-          setShowDocs(false);
-          setSelectedServerId(null);
-        }}
+        onSelectOverview={() => navigate("/overview")}
         onSelectDocs={() => openDocs()}
         onSelect={(id) => handleSelectServer(id)}
         onReorderServers={(orderedIds) => void handleReorderServers(orderedIds)}
@@ -965,10 +1044,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setShowDocs(false);
-                setSelectedServerId(null);
-              }}
+              onClick={() => navigate("/overview")}
               className="flex shrink-0 items-center gap-2 text-left cursor-pointer"
             >
               <svg
@@ -1041,13 +1117,24 @@ export default function App() {
               </>
             ) : (
               <span className="truncate font-medium text-secondary">
-                {showDocs ? "Docs" : "Overview"}
+                {isWaitingForRouteServer
+                  ? "Loading..."
+                  : showDocs
+                  ? "Docs"
+                  : "Overview"}
               </span>
             )}
           </div>
         </header>
 
-        {selectedServer ? (
+        {isWaitingForRouteServer ? (
+          <div className="flex flex-1 items-center justify-center text-secondary">
+            <div className="flex items-center gap-2.5 text-sm">
+              <Loader2 className="h-5 w-5 animate-spin text-accent-text" />
+              <span>Loading server...</span>
+            </div>
+          </div>
+        ) : selectedServer ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
             <ServerHeader
               server={selectedServer}
@@ -1080,9 +1167,11 @@ export default function App() {
 
             <div className="sticky top-0 z-20 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-subtle bg-card/95 px-3 backdrop-blur-sm sm:px-6 lg:static lg:z-auto lg:bg-card/50 lg:backdrop-blur-none">
               <button
-                onClick={() => setActiveTab("apps")}
+                onClick={() =>
+                  navigate(buildServerPath(selectedServer.id, "applications"))
+                }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
-                  activeTab === "apps"
+                  activeTab === "applications"
                     ? "border-accent text-accent-text"
                     : "border-transparent text-secondary hover:text-primary"
                 }`}
@@ -1095,7 +1184,9 @@ export default function App() {
               </button>
 
               <button
-                onClick={() => setActiveTab("services")}
+                onClick={() =>
+                  navigate(buildServerPath(selectedServer.id, "services"))
+                }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "services"
                     ? "border-accent text-accent-text"
@@ -1110,7 +1201,9 @@ export default function App() {
               </button>
 
               <button
-                onClick={() => setActiveTab("containers")}
+                onClick={() =>
+                  navigate(buildServerPath(selectedServer.id, "containers"))
+                }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "containers"
                     ? "border-accent text-accent-text"
@@ -1125,7 +1218,9 @@ export default function App() {
               </button>
 
               <button
-                onClick={() => setActiveTab("terminal")}
+                onClick={() =>
+                  navigate(buildServerPath(selectedServer.id, "terminal"))
+                }
                 className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-xs font-medium transition cursor-pointer ${
                   activeTab === "terminal"
                     ? "border-accent text-accent-text"
@@ -1144,7 +1239,7 @@ export default function App() {
                   : "flex-1 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 lg:min-h-0 lg:overflow-y-auto"
               }
             >
-              {activeTab === "apps" && (
+              {activeTab === "applications" && (
                 <AppsSection
                   server={selectedServer}
                   apps={apps}
@@ -1228,7 +1323,7 @@ export default function App() {
         ) : showDocs ? (
           <DocsPage
             activeDocId={activeDocId}
-            onSelectDoc={(docId) => setActiveDocId(getDocArticle(docId).id)}
+            onSelectDoc={(docId) => navigate(buildDocsPath(docId))}
           />
         ) : (
           <OverviewPage
