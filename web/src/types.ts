@@ -22,6 +22,9 @@ export interface Server {
   dockerInstalled: boolean;
   caddyEnabled: boolean;
   osInfo: string | null;
+  panelDomain?: string | null;
+  panelRepoUrl?: string | null;
+  panelBranch?: string | null;
   sortOrder: number;
   createdAt: string;
 }
@@ -89,6 +92,7 @@ export interface SelfHostPanelResponse {
   success: boolean;
   action: "deployed" | "updated" | string;
   domain: string;
+  gitRepoUrl: string;
   url: string;
   branch: string;
   commitHash: string | null;

@@ -18,6 +18,63 @@ import type { SelfHostPanelResponse, Server } from "../types";
 
 const DEFAULT_GIT_REPO_URL = "https://github.com/Vlad-Lukyanenko/Sindri.git";
 const DEFAULT_BRANCH = "main";
+const DOMAIN_LABEL_REGEX = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const IPV4_REGEX = /^\d{1,3}(\.\d{1,3}){3}$/;
+
+export function getBrowserDomainFallback(hostname: string): string {
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (!normalized) {
+    return "";
+  }
+
+  if (normalized === "localhost" || normalized.endsWith(".localhost")) {
+    return "";
+  }
+
+  if (
+    normalized.includes(":") ||
+    normalized.startsWith("[") ||
+    normalized.endsWith("]")
+  ) {
+    return "";
+  }
+
+  if (IPV4_REGEX.test(normalized)) {
+    return "";
+  }
+
+  const labels = normalized.split(".");
+  if (labels.length < 2) {
+    return "";
+  }
+
+  if (!labels.every((label) => DOMAIN_LABEL_REGEX.test(label))) {
+    return "";
+  }
+
+  const tld = labels[labels.length - 1];
+  if (/^\d+$/.test(tld) || tld.length < 2) {
+    return "";
+  }
+
+  return normalized;
+}
+
+export function resolveInitialSelfHostForm(
+  server: Pick<Server, "panelDomain" | "panelRepoUrl" | "panelBranch">,
+  browserHostname: string
+): { domain: string; gitRepoUrl: string; branch: string } {
+  const savedDomain = server.panelDomain?.trim() ?? "";
+  const domain = savedDomain || getBrowserDomainFallback(browserHostname);
+
+  const savedRepoUrl = server.panelRepoUrl?.trim() ?? "";
+  const gitRepoUrl = savedRepoUrl || DEFAULT_GIT_REPO_URL;
+
+  const savedBranch = server.panelBranch?.trim() ?? "";
+  const branch = savedBranch || DEFAULT_BRANCH;
+
+  return { domain, gitRepoUrl, branch };
+}
 
 interface SelfHostModalProps {
   server: Server;
@@ -30,9 +87,15 @@ export function SelfHostModal({
   onClose,
   onDeployed,
 }: SelfHostModalProps) {
-  const [domain, setDomain] = useState("");
-  const [gitRepoUrl, setGitRepoUrl] = useState(DEFAULT_GIT_REPO_URL);
-  const [branch, setBranch] = useState(DEFAULT_BRANCH);
+  const [initialForm] = useState(() =>
+    resolveInitialSelfHostForm(
+      server,
+      typeof window !== "undefined" ? window.location.hostname : ""
+    )
+  );
+  const [domain, setDomain] = useState(initialForm.domain);
+  const [gitRepoUrl, setGitRepoUrl] = useState(initialForm.gitRepoUrl);
+  const [branch, setBranch] = useState(initialForm.branch);
   const [deploying, setDeploying] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -153,6 +216,9 @@ export function SelfHostModal({
         gitRepoUrl: gitRepoUrl.trim(),
         branch: branch.trim() || DEFAULT_BRANCH,
       });
+      setDomain(response.domain);
+      setGitRepoUrl(response.gitRepoUrl);
+      setBranch(response.branch);
       setResult(response);
       onDeployed(response);
       if (response.selfRestarting || isSelfTarget) {

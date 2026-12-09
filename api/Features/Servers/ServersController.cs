@@ -753,6 +753,9 @@ public partial class ServersController(
                 }
             }
 
+            server.PanelDomain = domain;
+            server.PanelRepoUrl = repoUrl;
+            server.PanelBranch = branch;
             await db.SaveChangesAsync(ct);
 
             var summaryMessage = isSelfUpdate
@@ -793,6 +796,7 @@ public partial class ServersController(
                 true,
                 action,
                 domain,
+                repoUrl,
                 publicUrl,
                 branch,
                 commitHash,

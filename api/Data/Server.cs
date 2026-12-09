@@ -32,6 +32,15 @@ public class Server
     [MaxLength(255)]
     public string? OsInfo { get; set; }
 
+    [MaxLength(255)]
+    public string? PanelDomain { get; set; }
+
+    [MaxLength(500)]
+    public string? PanelRepoUrl { get; set; }
+
+    [MaxLength(120)]
+    public string? PanelBranch { get; set; }
+
     public int SortOrder { get; set; } = 0;
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

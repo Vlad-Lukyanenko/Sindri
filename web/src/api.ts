@@ -159,6 +159,7 @@ export const authApi = {
 
 export const serversApi = {
   list: () => request<Server[]>("/api/servers"),
+  getById: (id: string) => request<Server>(`/api/servers/${id}`),
   create: (data: CreateServerRequest) =>
     request<Server>("/api/servers", {
       method: "POST",

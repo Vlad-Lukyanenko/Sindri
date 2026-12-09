@@ -1450,16 +1450,33 @@ export default function App() {
 
       {selfHostOpen && selectedServer && (
         <SelfHostModal
+          key={selectedServer.id}
           server={selectedServer}
           onClose={() => setSelfHostOpen(false)}
           onDeployed={(res) => {
             setServers((prev) =>
               prev.map((s) =>
                 s.id === selectedServer.id
-                  ? { ...s, caddyEnabled: res.caddyEnabled || s.caddyEnabled }
+                  ? {
+                      ...s,
+                      caddyEnabled: res.caddyEnabled || s.caddyEnabled,
+                      panelDomain: res.domain,
+                      panelRepoUrl: res.gitRepoUrl,
+                      panelBranch: res.branch,
+                    }
                   : s
               )
             );
+            void serversApi
+              .getById(selectedServer.id)
+              .then((fresh) => {
+                setServers((prev) =>
+                  prev.map((s) => (s.id === fresh.id ? fresh : s))
+                );
+              })
+              .catch(() => {
+                // Ignore transient errors (e.g. while panel container is self-restarting)
+              });
             setOverviewRefreshTrigger((n) => n + 1);
             if (selectedServer.dockerInstalled) {
               void loadContainers(selectedServer);

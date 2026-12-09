@@ -24,6 +24,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.DockerInstalled).HasDefaultValue(false);
             entity.Property(s => s.CaddyEnabled).HasDefaultValue(false);
             entity.Property(s => s.OsInfo).HasMaxLength(255);
+            entity.Property(s => s.PanelDomain).HasMaxLength(255);
+            entity.Property(s => s.PanelRepoUrl).HasMaxLength(500);
+            entity.Property(s => s.PanelBranch).HasMaxLength(120);
             entity.Property(s => s.SortOrder).HasDefaultValue(0);
             entity.Property(s => s.CreatedAt).IsRequired();
         });

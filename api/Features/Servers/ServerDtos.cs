@@ -13,6 +13,9 @@ public record ServerDto(
     bool DockerInstalled,
     bool CaddyEnabled,
     string? OsInfo,
+    string? PanelDomain,
+    string? PanelRepoUrl,
+    string? PanelBranch,
     int SortOrder,
     DateTime CreatedAt)
 {
@@ -26,6 +29,9 @@ public record ServerDto(
         server.DockerInstalled,
         server.CaddyEnabled,
         server.OsInfo,
+        server.PanelDomain,
+        server.PanelRepoUrl,
+        server.PanelBranch,
         server.SortOrder,
         server.CreatedAt);
 }
@@ -85,6 +91,7 @@ public record SelfHostPanelResponse(
     bool Success,
     string Action,
     string Domain,
+    string GitRepoUrl,
     string Url,
     string Branch,
     string? CommitHash,
