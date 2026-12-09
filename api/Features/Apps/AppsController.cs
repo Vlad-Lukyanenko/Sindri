@@ -1552,6 +1552,7 @@ public class AppsController(
                 var isDeletingAdGuard = IsAdGuardHomeApp(app);
                 var deletedAppName = app.Name;
                 var deletedAppImage = app.DockerImage;
+                await RemoveUpdateStatusAsync(app, ct);
                 db.WebApps.Remove(app);
 
                 db.DeploymentRecords.Add(new DeploymentRecord
@@ -1650,6 +1651,7 @@ public class AppsController(
             var rmCmd = $"{prefix}rm -rf '{appPath}'";
             await ssh.RunCommandAsync(app.Server, rmCmd, ct);
 
+            await RemoveUpdateStatusAsync(app, ct);
             db.WebApps.Remove(app);
             await db.SaveChangesAsync(ct);
             cache.Remove(OverviewController.CacheKey);
@@ -1659,6 +1661,14 @@ public class AppsController(
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
+    }
+
+    private async Task RemoveUpdateStatusAsync(WebApp app, CancellationToken ct)
+    {
+        var status = await db.AppUpdateStatuses.SingleOrDefaultAsync(
+            item => item.ServerId == app.ServerId && item.AppName == app.Name, ct);
+        if (status is not null)
+            db.AppUpdateStatuses.Remove(status);
     }
 
     private static readonly JsonSerializerOptions MatrixJsonOptions = new()

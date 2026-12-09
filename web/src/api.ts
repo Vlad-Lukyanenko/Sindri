@@ -1,5 +1,7 @@
 import type {
   ActiveIncident,
+  AppImageUpdateEvent,
+  AppUpdateStatus,
   AdGuardWireGuardLinkResponse,
   AlertSettings,
   AuthStatus,
@@ -63,16 +65,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    ...init,
-  });
-
+async function ensureSuccess(res: Response, url: string) {
   if (!res.ok) {
     let errorMessage = `Request failed (${res.status})`;
     let errorCode: string | undefined;
@@ -100,6 +93,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
     throw new ApiError(errorMessage, res.status, errorCode, errorLogs);
   }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+  await ensureSuccess(res, url);
 
   if (res.status === 204) {
     return undefined as T;
@@ -309,6 +314,36 @@ export const servicesApi = {
 export const appsApi = {
   list: (serverId: string) =>
     request<WebApp[]>(`/api/servers/${serverId}/apps`),
+  listUpdates: (serverId: string, signal?: AbortSignal) =>
+    request<AppUpdateStatus[]>(`/api/servers/${serverId}/apps/updates`, { cache: "no-store", signal }),
+  checkUpdates: (serverId: string) =>
+    request<AppUpdateStatus[]>(`/api/servers/${serverId}/apps/check-updates`, { method: "POST" }),
+  updateImage: async (serverId: string, appName: string, onStep: (event: AppImageUpdateEvent) => void) => {
+    const url = `/api/servers/${serverId}/apps/${encodeURIComponent(appName)}/update`;
+    const response = await fetch(url, { method: "POST", credentials: "include" });
+    await ensureSuccess(response, url);
+    if (!response.body) throw new Error("The server did not return update progress.");
+
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("The update progress connection ended before the server reported the result.");
+        const lines = (pending + value).split("\n");
+        pending = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event = JSON.parse(line) as AppImageUpdateEvent;
+          if (event.step === "result") return event;
+          onStep(event);
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+  },
   getById: (serverId: string, appId: string) =>
     request<WebAppDetail>(`/api/servers/${serverId}/apps/${appId}`),
   getOpenClawToken: (serverId: string, appId: string) =>

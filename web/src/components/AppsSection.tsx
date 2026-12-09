@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Layers,
   AlertTriangle,
+  ArrowUpCircle,
   Rocket,
   RotateCcw,
   RefreshCw,
@@ -33,7 +34,7 @@ import {
   BookOpen,
   X,
 } from "lucide-react";
-import type { CatalogAppTemplate, Server, WebApp } from "../types";
+import type { AppUpdateStatus, CatalogAppTemplate, Server, WebApp } from "../types";
 import {
   ADGUARD_DOC_ID,
   MATRIX_DOC_ID,
@@ -43,6 +44,7 @@ import {
 } from "../docs/docsRegistry";
 import { useConfirm } from "./ConfirmDialog";
 import { CatalogInstallButton } from "./CatalogInstallButton";
+import { AppImageUpdateModal } from "./AppImageUpdateModal";
 import { appsApi } from "../api";
 
 interface AppsSectionProps {
@@ -118,6 +120,14 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+function formatLastChecked(isoDate: string): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(isoDate)) / 60_000));
+  if (minutes === 0) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
+  return `${Math.floor(minutes / 1440)}d ago`;
+}
+
 export function AppsSection({
   server,
   apps,
@@ -149,6 +159,53 @@ export function AppsSection({
   const [removeVolumes, setRemoveVolumes] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [gatewayTokenStatus, setGatewayTokenStatus] = useState<Record<string, string>>({});
+  const [updates, setUpdates] = useState<AppUpdateStatus[]>([]);
+  const [updateCandidate, setUpdateCandidate] = useState<WebApp | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [cacheError, setCacheError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!server.dockerInstalled || checkingUpdates || updateCandidate) return;
+    const controller = new AbortController();
+    const loadUpdates = async () => {
+      try {
+        const records = await appsApi.listUpdates(server.id, controller.signal);
+        if (controller.signal.aborted) return;
+        setUpdates(records);
+        setCacheError(null);
+      } catch {
+        if (!controller.signal.aborted) setCacheError("Could not load cached image updates.");
+      }
+    };
+    void loadUpdates();
+    const timer = window.setInterval(() => void loadUpdates(), 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [server.id, server.dockerInstalled, checkingUpdates, updateCandidate]);
+
+  const checkUpdates = async () => {
+    setCheckingUpdates(true);
+    setCheckError(null);
+    try {
+      setUpdates(await appsApi.checkUpdates(server.id));
+    } catch (error) {
+      setCheckError(error instanceof Error ? error.message : "Could not check for image updates.");
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
+  const appNames = new Set(apps.map((app) => app.name));
+  const currentUpdates = updates.filter((item) => appNames.has(item.appName));
+  const updatesByName = new Map(currentUpdates.map((item) => [item.appName, item]));
+  const lastChecked = currentUpdates.reduce<string | null>((latest, item) => {
+    const checked = item.lastCheckedAtUtc;
+    return checked && (!latest || Date.parse(checked) > Date.parse(latest)) ? checked : latest;
+  }, null);
+  const updateErrors = currentUpdates.filter((item) => item.lastError);
 
   const copyGatewayToken = async (app: WebApp) => {
     setGatewayTokenStatus((status) => ({ ...status, [app.id]: "Copying…" }));
@@ -212,10 +269,36 @@ export function AppsSection({
           Applications ({apps.length})
         </h3>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <span className="text-xs text-secondary" role="status" title={lastChecked ? new Date(lastChecked).toLocaleString() : undefined}>
+            {lastChecked ? `Checked ${formatLastChecked(lastChecked)}` : "Not checked yet"}
+          </span>
+          <button
+            type="button"
+            disabled={checkingUpdates || apps.length === 0}
+            onClick={() => void checkUpdates()}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 text-accent-text ${checkingUpdates ? "animate-spin" : ""}`} />
+            {checkingUpdates ? "Checking Updates…" : "Check Updates"}
+          </button>
           <DeployAppButton onClick={onCreateApp} />
           <CatalogInstallButton label="Install App" onClick={onInstallCatalogApp} />
         </div>
       </div>
+
+      {(checkError || cacheError) && (
+        <p role="alert" className="mb-3 text-xs text-rose-300">{checkError || cacheError}</p>
+      )}
+      {updateErrors.length > 0 && (
+        <details className="mb-3 text-xs text-amber-300">
+          <summary className="cursor-pointer">Image errors for {updateErrors.length} {updateErrors.length === 1 ? "app" : "apps"}</summary>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-secondary">
+            {updateErrors.map((item) => (
+              <li key={item.appName} className="whitespace-pre-line break-words"><strong>{item.appName}</strong> — {item.lastError}</li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {apps.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-subtle bg-card/30 p-12 text-center">
@@ -234,6 +317,7 @@ export function AppsSection({
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {apps.map((app) => {
+            const hasImageUpdate = updatesByName.get(app.name)?.hasUpdate;
             const isCatalog = app.sourceType === "Catalog";
             const isOpenClaw = isCatalog && app.templateId === "openclaw";
             const isWgEasy = isCatalog && app.templateId?.toLowerCase() === "wg-easy";
@@ -432,7 +516,15 @@ export function AppsSection({
                         </div>
                       )}
                     </div>
-                    <StatusBadge status={app.lastDeployStatus} />
+                    <div className="flex max-w-[55%] shrink-0 flex-wrap items-center justify-end gap-2">
+                      <StatusBadge status={app.lastDeployStatus} />
+                      {hasImageUpdate && (
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-200 ring-1 ring-amber-500/30">
+                          <ArrowUpCircle aria-hidden="true" className="h-3 w-3" />
+                          Update Available
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
@@ -983,6 +1075,17 @@ export function AppsSection({
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-subtle/80 pt-3">
+                  {hasImageUpdate && !isDeleting && (
+                    <button
+                      type="button"
+                      disabled={checkingUpdates || isRestarting || isStopping}
+                      onClick={() => setUpdateCandidate(app)}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+                    >
+                      <ArrowUpCircle aria-hidden="true" className="h-3.5 w-3.5 text-amber-300" />
+                      Update
+                    </button>
+                  )}
                   {isDeleting ? (
                     <span className="inline-flex items-center gap-1.5 text-xs text-secondary">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" />
@@ -1165,6 +1268,14 @@ export function AppsSection({
             );
           })}
         </div>
+      )}
+
+      {updateCandidate && (
+        <AppImageUpdateModal
+          app={updateCandidate}
+          onClose={() => setUpdateCandidate(null)}
+          onStatus={(status) => setUpdates((current) => [...current.filter((item) => item.appName !== status.appName), status])}
+        />
       )}
 
       {uninstallCandidate && (

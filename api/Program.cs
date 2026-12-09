@@ -78,12 +78,16 @@ builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(nameof(AppImageRegistry), client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<TelegramNotificationService>();
 builder.Services.AddSingleton<MonitoringControlService>();
 builder.Services.AddHostedService<ServerMonitoringBackgroundService>();
 builder.Services.AddSingleton<AppDeploymentLock>();
 builder.Services.AddScoped<GitAppDeployment>();
 builder.Services.AddHostedService<AppDeploymentWorker>();
+builder.Services.AddScoped<AppUpdateService>();
+builder.Services.AddHostedService<AppUpdateBackgroundService>();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 

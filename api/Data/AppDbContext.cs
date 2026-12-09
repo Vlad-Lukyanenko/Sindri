@@ -7,6 +7,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Server> Servers => Set<Server>();
     public DbSet<DeployedService> DeployedServices => Set<DeployedService>();
     public DbSet<WebApp> WebApps => Set<WebApp>();
+    public DbSet<AppUpdateStatus> AppUpdateStatuses => Set<AppUpdateStatus>();
     public DbSet<DeploymentRecord> DeploymentRecords => Set<DeploymentRecord>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
@@ -71,6 +72,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(a => new { a.ServerId, a.Name }).IsUnique();
 
             entity.HasOne(a => a.Server)
+                .WithMany()
+                .HasForeignKey(a => a.ServerId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AppUpdateStatus>(entity =>
+        {
+            entity.Property(a => a.AppName).HasMaxLength(64);
+            entity.Property(a => a.LastCheckedAtUtc).HasConversion(
+                value => value,
+                value => value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null);
+            entity.HasIndex(a => new { a.ServerId, a.AppName }).IsUnique();
+            entity.HasOne<Server>()
                 .WithMany()
                 .HasForeignKey(a => a.ServerId)
                 .OnDelete(DeleteBehavior.Cascade);

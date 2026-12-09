@@ -1315,6 +1315,7 @@ export default function App() {
             >
               {activeTab === "applications" && (
                 <AppsSection
+                  key={selectedServer.id}
                   server={selectedServer}
                   apps={apps}
                   appCatalog={appCatalog}

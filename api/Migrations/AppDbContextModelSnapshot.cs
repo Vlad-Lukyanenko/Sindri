@@ -104,6 +104,47 @@ namespace DevOpsTools.Api.Migrations
                     b.ToTable("AlertSettings");
                 });
 
+            modelBuilder.Entity("DevOpsTools.Api.Data.AppUpdateStatus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HasUpdate")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ImageReference")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastCheckedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LocalDigest")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RemoteDigest")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ServerId", "AppName")
+                        .IsUnique();
+
+                    b.ToTable("AppUpdateStatuses");
+                });
+
             modelBuilder.Entity("DevOpsTools.Api.Data.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -468,6 +509,15 @@ namespace DevOpsTools.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Server");
+                });
+
+            modelBuilder.Entity("DevOpsTools.Api.Data.AppUpdateStatus", b =>
+                {
+                    b.HasOne("DevOpsTools.Api.Data.Server", null)
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DevOpsTools.Api.Data.AuthToken", b =>

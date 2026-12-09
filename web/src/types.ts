@@ -480,6 +480,25 @@ export interface WebApp {
   openClawUrl?: string | null;
 }
 
+export interface AppUpdateStatus {
+  id: string;
+  serverId: string;
+  appName: string;
+  imageReference: string;
+  localDigest: string | null;
+  remoteDigest: string | null;
+  hasUpdate: boolean;
+  lastCheckedAtUtc: string | null;
+  lastError: string | null;
+}
+
+export interface AppImageUpdateEvent {
+  step: "snapshot" | "pull" | "recreate" | "verify" | "cleanup" | "result";
+  state: "running" | "completed" | "warning" | "failed";
+  message: string | null;
+  updateStatus: AppUpdateStatus | null;
+}
+
 export interface WebAppDetail extends Omit<WebApp, "hasEnvVars"> {
   envVars: string;
 }
