@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Plus,
-  PackagePlus,
   Package,
   Activity,
   Shield,
@@ -42,6 +40,7 @@ import {
   WIREGUARD_DOC_ID,
 } from "../docs/docsRegistry";
 import { useConfirm } from "./ConfirmDialog";
+import { CatalogInstallButton } from "./CatalogInstallButton";
 
 interface AppsSectionProps {
   server: Server;
@@ -67,6 +66,19 @@ interface AppsSectionProps {
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onDeleteApp: (app: WebApp, removeVolumes?: boolean) => void;
+}
+
+function DeployAppButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer"
+    >
+      <GitBranch aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+      Deploy App
+    </button>
+  );
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -183,23 +195,9 @@ export function AppsSection({
         <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
           Applications ({apps.length})
         </h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onInstallCatalogApp}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:border-accent/50 hover:bg-card-hover cursor-pointer"
-          >
-            <PackagePlus className="h-3.5 w-3.5 text-accent-text" />
-            Install App
-          </button>
-          <button
-            type="button"
-            onClick={onCreateApp}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Deploy App
-          </button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <DeployAppButton onClick={onCreateApp} />
+          <CatalogInstallButton label="Install App" onClick={onInstallCatalogApp} />
         </div>
       </div>
 
@@ -213,22 +211,8 @@ export function AppsSection({
             Install a ready-to-run app from the catalog (like WireGuard VPN) in 1 click, or connect any Git repository with a Dockerfile.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={onInstallCatalogApp}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-4 py-2 text-xs font-medium text-primary transition hover:border-accent/50 hover:bg-card-hover cursor-pointer"
-            >
-              <PackagePlus className="h-3.5 w-3.5 text-accent-text" />
-              Install from Catalog
-            </button>
-            <button
-              type="button"
-              onClick={onCreateApp}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Deploy Git App
-            </button>
+            <DeployAppButton onClick={onCreateApp} />
+            <CatalogInstallButton label="Install App" onClick={onInstallCatalogApp} />
           </div>
         </div>
       ) : (

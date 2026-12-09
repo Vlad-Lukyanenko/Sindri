@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { KeyRound, Trash2, Layers, Loader2, Plus } from "lucide-react";
+import { KeyRound, Trash2, Layers, Loader2 } from "lucide-react";
 import type { DeployedService, Server } from "../types";
+import { CatalogInstallButton } from "./CatalogInstallButton";
 
 interface DeployedServicesSectionProps {
   server: Server;
@@ -42,13 +43,9 @@ export function DeployedServicesSection({
         <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
           Managed Services ({services.length})
         </h3>
-        <button
-          onClick={onDeployService}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Install Service
-        </button>
+        <div className="ml-auto">
+          <CatalogInstallButton label="Install Service" onClick={onDeployService} />
+        </div>
       </div>
 
       {services.length === 0 ? (
@@ -60,13 +57,9 @@ export function DeployedServicesSection({
           <p className="mt-1 max-w-md text-xs text-secondary">
             Deploy PostgreSQL, RabbitMQ, Redis, MinIO, or Seq in one click with ready-to-copy connection strings.
           </p>
-          <button
-            onClick={onDeployService}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Install Service
-          </button>
+          <div className="mt-4 flex items-center justify-center">
+            <CatalogInstallButton label="Install Service" onClick={onDeployService} />
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
