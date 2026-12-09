@@ -112,12 +112,6 @@ export const terminalHub = {
       callbacks
     ),
 
-  streamDeployApp: (
-    serverId: string,
-    appId: string,
-    callbacks: StreamCallbacks
-  ) => startStream("StreamDeployApp", [serverId, appId], callbacks),
-
   streamRollbackApp: (
     serverId: string,
     appId: string,

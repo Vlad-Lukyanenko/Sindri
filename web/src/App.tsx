@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut, Menu } from "lucide-react";
-import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
+import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, deploymentsApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
@@ -292,7 +292,7 @@ export default function App() {
   const [appModalOpen, setAppModalOpen] = useState(false);
   const [installAppModalOpen, setInstallAppModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<WebApp | null>(null);
-  const [historyApp, setHistoryApp] = useState<WebApp | null>(null);
+  const [historyApp, setHistoryApp] = useState<{ app: WebApp; deploymentId?: string } | null>(null);
   const [matrixUsersApp, setMatrixUsersApp] = useState<WebApp | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
@@ -792,15 +792,19 @@ export default function App() {
     }
   };
 
-  const startAppDeploy = (app: WebApp) => {
-    if (!selectedServer) return;
-    setTerminalSession({
-      mode: "deploy-app",
-      serverId: selectedServer.id,
-      appId: app.id,
-      title: `Deploy App — ${app.name}`,
-      subtitle: `${selectedServer.name} • ${app.repoUrl} (${app.branch})`,
-    });
+  const startAppDeploy = async (app: WebApp) => {
+    try {
+      const { deploymentId } = await deploymentsApi.start(app.serverId, app.id);
+      if (window.location.pathname === buildServerPath(app.serverId)) {
+        setApps((items) => items.map((item) =>
+          item.id === app.id ? { ...item, lastDeployStatus: "Queued" } : item));
+        setHistoryApp({ app, deploymentId });
+      } else {
+        showToast(`Deployment started for ${app.name}.`, "success");
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to start deployment.", "error");
+    }
   };
 
   const startAppRollback = (app: WebApp) => {
@@ -824,6 +828,44 @@ export default function App() {
     },
     [loadApps, loadContainers, servers]
   );
+
+  const activeDeploymentAppIds = apps
+    .filter((app) => app.serverId === selectedServerId &&
+      (app.lastDeployStatus === "Queued" || app.lastDeployStatus === "Building"))
+    .map((app) => app.id).join(",");
+
+  useEffect(() => {
+    if (!selectedServerId || !activeDeploymentAppIds) return;
+
+    const appIds = activeDeploymentAppIds.split(",");
+    const controller = new AbortController();
+    let timer: number | undefined;
+
+    const check = async () => {
+      try {
+        const lists = await Promise.all(appIds.map((id) => deploymentsApi.listByApp(id, controller.signal)));
+        if (controller.signal.aborted) return;
+        const building = appIds.filter((_, index) => lists[index][0]?.status === "InProgress");
+        if (building.length > 0) {
+          setApps((items) => items.map((item) => item.lastDeployStatus === "Queued" && building.includes(item.id)
+            ? { ...item, lastDeployStatus: "Building" } : item));
+        }
+        if (lists.some((entries) => entries.length > 0 &&
+          entries[0].status !== "Queued" && entries[0].status !== "InProgress")) {
+          await handleAppDeployed(selectedServerId);
+        }
+      } catch {
+        // The next check retries a temporary connection failure.
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(check, 2500);
+    };
+
+    timer = window.setTimeout(check, 1500);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [activeDeploymentAppIds, handleAppDeployed, selectedServerId]);
 
   const handleRestartApp = async (app: WebApp) => {
     if (!selectedServer) return;
@@ -1290,7 +1332,7 @@ export default function App() {
                     setEditingApp(app);
                     setAppModalOpen(true);
                   }}
-                  onDeployApp={startAppDeploy}
+                  onDeployApp={(app) => void startAppDeploy(app)}
                   onRestartApp={(app) => void handleRestartApp(app)}
                   onStopApp={(app) => void handleStopApp(app)}
                   onLinkAdGuardToWireGuard={(app) => void handleLinkAdGuardToWireGuard(app)}
@@ -1298,7 +1340,7 @@ export default function App() {
                   onRefreshApps={() => void handleRefreshAppsStatus()}
                   onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
-                  onOpenHistory={(app) => setHistoryApp(app)}
+                  onOpenHistory={(app) => setHistoryApp({ app })}
                   onOpenMatrixUsers={(app) => setMatrixUsersApp(app)}
                   onOpenDocs={(docId) => openDocs(docId)}
                   onDeleteApp={(app, removeVolumes) =>
@@ -1396,9 +1438,11 @@ export default function App() {
           }}
           onCreated={(app, deployNow) => {
             setAppModalOpen(false);
-            void loadApps(selectedServer.id);
             if (deployNow) {
-              startAppDeploy(app);
+              setApps((items) => [app, ...items.filter((item) => item.id !== app.id)]);
+              void startAppDeploy(app);
+            } else {
+              void loadApps(selectedServer.id);
             }
           }}
           onUpdated={() => {
@@ -1452,7 +1496,9 @@ export default function App() {
 
       {historyApp && (
         <DeploymentHistoryModal
-          app={historyApp}
+          key={historyApp.deploymentId ?? historyApp.app.id}
+          app={historyApp.app}
+          initialDeploymentId={historyApp.deploymentId}
           onClose={() => setHistoryApp(null)}
         />
       )}

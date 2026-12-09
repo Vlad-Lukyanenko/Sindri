@@ -91,11 +91,11 @@ function StatusBadge({ status }: { status: string }) {
       </span>
     );
   }
-  if (s === "building") {
+  if (s === "building" || s === "queued") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-400 ring-1 ring-sky-500/30">
         <Loader2 className="h-3 w-3 animate-spin" />
-        Building
+        {s === "queued" ? "Queued" : "Building"}
       </span>
     );
   }
@@ -264,6 +264,7 @@ export function AppsSection({
               : null;
             const isDeleting = deletingId === app.id;
             const isRestarting = restartingId === app.id;
+            const isDeploying = app.lastDeployStatus === "Queued" || app.lastDeployStatus === "Building";
             const isStopping = stoppingId === app.id;
             const isLinkingAdGuard = linkingAdGuardId === app.id;
             const appUrl = app.domain
@@ -986,16 +987,16 @@ export function AppsSection({
                       ) : (
                         <>
                           <button
-                            onClick={() => onDeployApp(app)}
+                            onClick={() => isDeploying ? onOpenHistory(app) : onDeployApp(app)}
                             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
                           >
                             <Rocket className="h-3.5 w-3.5" />
-                            {app.lastDeployedAt ? "Redeploy" : "Deploy"}
+                            {isDeploying ? "View deployment" : app.lastDeployedAt ? "Redeploy" : "Deploy"}
                           </button>
 
                           <button
                             type="button"
-                            disabled={!app.previousCommitHash}
+                            disabled={isDeploying || !app.previousCommitHash}
                             onClick={() => setRollbackCandidate(app)}
                             title={
                               app.previousCommitHash
@@ -1061,14 +1062,16 @@ export function AppsSection({
                       )}
 
                       <button
+                        disabled={isDeploying}
                         onClick={() => onEditApp(app)}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                       >
                         <Settings className="h-3.5 w-3.5" />
                         Settings / .env
                       </button>
 
                       <button
+                        disabled={isDeploying}
                         onClick={async () => {
                           if (isNextcloud || isMattermost || isMatrix) {
                             setRemoveVolumes(false);
@@ -1099,7 +1102,7 @@ export function AppsSection({
                           }
                         }}
                         title="Delete Application"
-                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md bg-elevated p-1.5 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

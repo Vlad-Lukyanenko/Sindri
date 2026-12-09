@@ -391,10 +391,12 @@ export const appsApi = {
 };
 
 export const deploymentsApi = {
-  listByApp: (appId: string) =>
-    request<DeploymentSummary[]>(`/api/apps/${appId}/deployments`),
-  getById: (id: string) =>
-    request<DeploymentDetail>(`/api/deployments/${id}`),
+  start: (serverId: string, appId: string) =>
+    request<{ deploymentId: string }>(`/api/servers/${serverId}/apps/${appId}/deployments`, { method: "POST" }),
+  listByApp: (appId: string, signal?: AbortSignal) =>
+    request<DeploymentSummary[]>(`/api/apps/${appId}/deployments`, { signal, cache: "no-store" }),
+  getById: (id: string, signal?: AbortSignal) =>
+    request<DeploymentDetail>(`/api/deployments/${id}`, { signal, cache: "no-store" }),
   rollback: (appId: string) =>
     request<{ app: WebApp; deploymentId: string; status: string }>(
       `/api/apps/${appId}/rollback`,

@@ -18,7 +18,8 @@ public class TerminalHub(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
-    DockerCommandService docker) : Hub
+    DockerCommandService docker,
+    AppDeploymentLock deploymentLock) : Hub
 {
     public async IAsyncEnumerable<TerminalChunk> StreamDockerInstall(
         Guid serverId,
@@ -593,425 +594,19 @@ public class TerminalHub(
             ServiceDeployed: false);
     }
 
-    public async IAsyncEnumerable<TerminalChunk> StreamDeployApp(
-        Guid serverId,
-        Guid appId,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        var app = await db.WebApps
-            .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, cancellationToken);
-
-        if (app is null)
-        {
-            yield return new TerminalChunk("stderr", "Application not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
-            yield break;
-        }
-
-        var server = app.Server;
-        var prefix = DockerCommandService.DockerPrefix(server);
-        var isRoot = string.Equals(server.Username, "root", StringComparison.Ordinal);
-        var sudoPrefix = isRoot ? string.Empty : "sudo -n ";
-        var appPath = $"/opt/devopstools/apps/{app.Name}";
-        var envPath = $"{appPath}/.env";
-        var composePath = $"{appPath}/docker-compose.devopstools.yml";
-
-        var gitToken = secretProtector.UnprotectOptional(app.EncryptedGitToken);
-        var escapedToken = string.IsNullOrEmpty(gitToken) ? null : Uri.EscapeDataString(gitToken);
-
-        string Redact(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return text;
-            var clean = text;
-            if (!string.IsNullOrEmpty(gitToken))
-            {
-                clean = clean.Replace(gitToken, "***", StringComparison.Ordinal);
-            }
-            if (!string.IsNullOrEmpty(escapedToken))
-            {
-                clean = clean.Replace(escapedToken, "***", StringComparison.Ordinal);
-            }
-            return clean;
-        }
-
-        var deployment = new DeploymentRecord
-        {
-            Id = Guid.NewGuid(),
-            WebAppId = app.Id,
-            Status = "InProgress",
-            Branch = app.Branch,
-            Logs = string.Empty,
-            StartedAt = DateTime.UtcNow
-        };
-        db.DeploymentRecords.Add(deployment);
-        app.LastDeployStatus = "Building";
-        await db.SaveChangesAsync(cancellationToken);
-
-        var logBuffer = new StringBuilder();
-
-        TerminalChunk Emit(
-            string stream,
-            string text,
-            bool isCompleted = false,
-            int? exitCode = null,
-            bool? appDeployed = null)
-        {
-            var cleanText = Redact(text);
-            if (logBuffer.Length > 0)
-            {
-                logBuffer.Append('\n');
-            }
-            logBuffer.Append(cleanText);
-            return new TerminalChunk(stream, cleanText, DateTimeOffset.UtcNow, isCompleted, exitCode, AppDeployed: appDeployed);
-        }
-
-        TerminalChunk BufferChunk(TerminalChunk chunk)
-        {
-            var cleanText = Redact(chunk.Text);
-            if (logBuffer.Length > 0)
-            {
-                logBuffer.Append('\n');
-            }
-            logBuffer.Append(cleanText);
-            return chunk with { Text = cleanText };
-        }
-
-        async Task FinalizeDeploymentAsync(string status)
-        {
-            deployment.Status = status;
-            deployment.FinishedAt = DateTime.UtcNow;
-            deployment.Logs = logBuffer.ToString();
-
-            if (status == "Success")
-            {
-                app.LastDeployStatus = "Running";
-                app.LastDeployedAt = deployment.FinishedAt;
-                if (!string.IsNullOrEmpty(deployment.CommitHash))
-                {
-                    if (!string.IsNullOrEmpty(app.CurrentCommitHash))
-                    {
-                        app.PreviousCommitHash = app.CurrentCommitHash;
-                    }
-                    app.CurrentCommitHash = deployment.CommitHash;
-                }
-            }
-            else
-            {
-                app.LastDeployStatus = "Failed";
-            }
-
-            await db.SaveChangesAsync(CancellationToken.None);
-
-            var oldRecords = await db.DeploymentRecords
-                .Where(d => d.WebAppId == app.Id)
-                .OrderByDescending(d => d.StartedAt)
-                .Skip(20)
-                .ToListAsync(CancellationToken.None);
-
-            if (oldRecords.Count > 0)
-            {
-                db.DeploymentRecords.RemoveRange(oldRecords);
-                await db.SaveChangesAsync(CancellationToken.None);
-            }
-        }
-
-        yield return Emit("system", $"Starting deployment of '{app.Name}' ({app.RepoUrl} @ {app.Branch}) on {server.Name}...");
-
-        // 1. Prerequisites: git, shared network, app directory
-        string? stepError = null;
-        try
-        {
-            var gitCheck = await ssh.RunCommandAsync(server, "command -v git >/dev/null 2>&1", cancellationToken);
-            if (gitCheck.ExitCode != 0)
-            {
-                var installGit = await ssh.RunCommandAsync(
-                    server,
-                    $"{sudoPrefix}apt-get update && {sudoPrefix}apt-get install -y git",
-                    cancellationToken);
-                if (installGit.ExitCode != 0)
-                {
-                    stepError = $"Failed to install git: {installGit.StdErr.Trim()}";
-                }
-            }
-
-            if (stepError is null)
-            {
-                var netResult = await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(prefix), cancellationToken);
-                if (netResult.ExitCode != 0)
-                {
-                    stepError = $"Failed to ensure network '{AppComposeGenerator.SharedNetworkName}': {netResult.StdErr.Trim()}";
-                }
-            }
-
-            if (stepError is null)
-            {
-                var safeUser = server.Username.Replace("'", "'\\''");
-                var mkdirCmd = isRoot
-                    ? $"mkdir -p '{appPath}'"
-                    : $"sudo -n mkdir -p '{appPath}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{appPath}'";
-                var mkdirResult = await ssh.RunCommandAsync(server, mkdirCmd, cancellationToken);
-                if (mkdirResult.ExitCode != 0)
-                {
-                    stepError = $"Failed to prepare '{appPath}': {mkdirResult.StdErr.Trim()}";
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            Emit("stderr", "Deployment cancelled.");
-            await FinalizeDeploymentAsync("Failed");
-            yield break;
-        }
-        catch (Exception ex)
-        {
-            stepError = Redact(ex.Message);
-        }
-
-        if (stepError is not null)
-        {
-            var failChunk = Emit("stderr", stepError, isCompleted: true, exitCode: -1, appDeployed: false);
-            await FinalizeDeploymentAsync("Failed");
-            yield return failChunk;
-            yield break;
-        }
-
-        // 2. Fetch source code via Git
-        yield return Emit("system", $"Fetching branch '{app.Branch}' from repository...");
-
-        var authUrl = BuildAuthenticatedRepoUrl(app.RepoUrl, gitToken);
-        var safeAuthUrl = authUrl.Replace("'", "'\\''");
-        var safeCleanUrl = app.RepoUrl.Replace("'", "'\\''");
-        var safeBranch = app.Branch.Replace("'", "'\\''");
-
-        var gitCmd = $"""
-            if [ -d '{appPath}/.git' ]; then
-              git -C '{appPath}' remote set-url origin '{safeAuthUrl}' &&
-              git -C '{appPath}' fetch origin '{safeBranch}' &&
-              git -C '{appPath}' reset --hard 'origin/{safeBranch}' &&
-              git -C '{appPath}' remote set-url origin '{safeCleanUrl}'
-            else
-              git clone --branch '{safeBranch}' --single-branch '{safeAuthUrl}' '{appPath}' &&
-              git -C '{appPath}' remote set-url origin '{safeCleanUrl}'
-            fi
-            """;
-
-        var gitExit = -1;
-        string? gitStreamErr = null;
-        await using (var gitEnum = ssh
-            .StreamCommandAsync(server, gitCmd, code => gitExit = code, cancellationToken)
-            .GetAsyncEnumerator(cancellationToken))
-        {
-            while (true)
-            {
-                bool hasNext;
-                try
-                {
-                    hasNext = await gitEnum.MoveNextAsync();
-                }
-                catch (OperationCanceledException)
-                {
-                    Emit("stderr", "Deployment cancelled.");
-                    await FinalizeDeploymentAsync("Failed");
-                    yield break;
-                }
-                catch (Exception ex)
-                {
-                    gitStreamErr = Redact(ex.Message);
-                    break;
-                }
-
-                if (!hasNext) break;
-                yield return BufferChunk(gitEnum.Current);
-            }
-        }
-
-        if (gitStreamErr is not null || gitExit != 0)
-        {
-            var failChunk = Emit(
-                "stderr",
-                gitStreamErr ?? $"Git fetch/clone failed with exit code {gitExit}.",
-                isCompleted: true,
-                exitCode: gitExit == 0 ? -1 : gitExit,
-                appDeployed: false);
-            await FinalizeDeploymentAsync("Failed");
-            yield return failChunk;
-            yield break;
-        }
-
-        // Extract deployed commit hash & message
-        try
-        {
-            var commitResult = await ssh.RunCommandAsync(
-                server,
-                $"git -C '{appPath}' log -1 --format=\"%h|%s\"",
-                cancellationToken);
-            if (commitResult.ExitCode == 0 && !string.IsNullOrWhiteSpace(commitResult.StdOut))
-            {
-                var firstLine = commitResult.StdOut
-                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                    .FirstOrDefault();
-                if (!string.IsNullOrWhiteSpace(firstLine))
-                {
-                    var parts = firstLine.Split('|', 2);
-                    var hash = parts[0].Trim();
-                    var message = parts.Length > 1 ? parts[1].Trim() : null;
-                    if (!string.IsNullOrEmpty(hash))
-                    {
-                        deployment.CommitHash = hash.Length > 64 ? hash[..64] : hash;
-                    }
-                    if (!string.IsNullOrEmpty(message))
-                    {
-                        deployment.CommitMessage = message.Length > 500 ? message[..500] : message;
-                    }
-                    await db.SaveChangesAsync(cancellationToken);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            Emit("stderr", "Deployment cancelled.");
-            await FinalizeDeploymentAsync("Failed");
-            yield break;
-        }
-        catch
-        {
-            // Non-fatal if commit metadata cannot be extracted
-        }
-
-        if (!string.IsNullOrEmpty(deployment.CommitHash))
-        {
-            var commitSummary = string.IsNullOrEmpty(deployment.CommitMessage)
-                ? deployment.CommitHash
-                : $"{deployment.CommitHash} — {deployment.CommitMessage}";
-            yield return Emit("system", $"Checked out commit {commitSummary}");
-        }
-
-        // 3. Write .env and docker-compose.devopstools.yml
-        yield return Emit("system", "Writing .env and docker-compose.devopstools.yml...");
-
-        string? writeError = null;
-        try
-        {
-            var envVars = secretProtector.UnprotectOptional(app.EncryptedEnvVars) ?? string.Empty;
-            await ssh.WriteFileAsync(server, envPath, envVars, cancellationToken);
-            await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", cancellationToken);
-
-            var composeYaml = AppComposeGenerator.GenerateAppCompose(app);
-            await ssh.WriteFileAsync(server, composePath, composeYaml, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            Emit("stderr", "Deployment cancelled.");
-            await FinalizeDeploymentAsync("Failed");
-            yield break;
-        }
-        catch (Exception ex)
-        {
-            writeError = Redact(ex.Message);
-        }
-
-        if (writeError is not null)
-        {
-            var failChunk = Emit("stderr", $"Failed to write deployment files: {writeError}", isCompleted: true, exitCode: -1, appDeployed: false);
-            await FinalizeDeploymentAsync("Failed");
-            yield return failChunk;
-            yield break;
-        }
-
-        // 4. Tag current image as :previous for instant rollback, then build and start container
-        var imageName = AppComposeGenerator.GetAppImageName(app.Name);
-        try
-        {
-            var backupTagCmd = $"""
-                if {prefix}docker image inspect '{imageName}:latest' >/dev/null 2>&1; then
-                  {prefix}docker tag '{imageName}:latest' '{imageName}:previous' 2>/dev/null || true
-                elif {prefix}docker image inspect '{app.Name}-{app.Name}:latest' >/dev/null 2>&1; then
-                  {prefix}docker tag '{app.Name}-{app.Name}:latest' '{imageName}:previous' 2>/dev/null || true
-                fi
-                """;
-            await ssh.RunCommandAsync(server, backupTagCmd, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            Emit("stderr", "Deployment cancelled.");
-            await FinalizeDeploymentAsync("Failed");
-            yield break;
-        }
-        catch
-        {
-            // Non-fatal if tagging previous image fails
-        }
-
-        yield return Emit("system", "Building image and starting container (docker compose up -d --build)...");
-
-        var buildCmd = $"{prefix}docker compose --progress plain -f '{composePath}' up -d --build";
-        var buildExit = -1;
-        string? buildStreamErr = null;
-
-        await using (var buildEnum = ssh
-            .StreamCommandAsync(server, buildCmd, code => buildExit = code, cancellationToken)
-            .GetAsyncEnumerator(cancellationToken))
-        {
-            while (true)
-            {
-                bool hasNext;
-                try
-                {
-                    hasNext = await buildEnum.MoveNextAsync();
-                }
-                catch (OperationCanceledException)
-                {
-                    Emit("stderr", "Deployment cancelled.");
-                    await FinalizeDeploymentAsync("Failed");
-                    yield break;
-                }
-                catch (Exception ex)
-                {
-                    buildStreamErr = Redact(ex.Message);
-                    break;
-                }
-
-                if (!hasNext) break;
-                yield return BufferChunk(buildEnum.Current);
-            }
-        }
-
-        if (buildStreamErr is not null)
-        {
-            var failChunk = Emit("stderr", $"Build failed: {buildStreamErr}", isCompleted: true, exitCode: -1, appDeployed: false);
-            await FinalizeDeploymentAsync("Failed");
-            yield return failChunk;
-            yield break;
-        }
-
-        if (buildExit == 0)
-        {
-            var okChunk = Emit(
-                "system",
-                $"Application '{app.Name}' deployed and running.",
-                isCompleted: true,
-                exitCode: 0,
-                appDeployed: true);
-            await FinalizeDeploymentAsync("Success");
-            yield return okChunk;
-            yield break;
-        }
-
-        var exitFailChunk = Emit(
-            "stderr",
-            $"docker compose up -d --build exited with code {buildExit}.",
-            isCompleted: true,
-            exitCode: buildExit,
-            appDeployed: false);
-        await FinalizeDeploymentAsync("Failed");
-        yield return exitFailChunk;
-    }
-
     public async IAsyncEnumerable<TerminalChunk> StreamRollbackApp(
         Guid serverId,
         Guid appId,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        using var operation = deploymentLock.TryAcquire(appId);
+        if (operation is null)
+        {
+            yield return new TerminalChunk("stderr", "Another operation is in progress for this application.",
+                DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
+            yield break;
+        }
+
         var app = await db.WebApps
             .Include(a => a.Server)
             .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, cancellationToken);
@@ -1019,6 +614,13 @@ public class TerminalHub(
         if (app is null)
         {
             yield return new TerminalChunk("stderr", "Application not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
+            yield break;
+        }
+
+        if (await deploymentLock.HasActiveDeploymentAsync(db, appId, cancellationToken))
+        {
+            yield return new TerminalChunk("stderr", "A deployment is already in progress for this application.",
+                DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
             yield break;
         }
 
@@ -1264,20 +866,5 @@ public class TerminalHub(
             appDeployed: false);
         await FinalizeRollbackAsync("Failed");
         yield return exitRollbackFailChunk;
-    }
-
-    private static string BuildAuthenticatedRepoUrl(string repoUrl, string? gitToken)
-    {
-        if (string.IsNullOrWhiteSpace(gitToken))
-        {
-            return repoUrl;
-        }
-
-        var builder = new UriBuilder(repoUrl)
-        {
-            UserName = "oauth2",
-            Password = Uri.EscapeDataString(gitToken)
-        };
-        return builder.Uri.AbsoluteUri;
     }
 }

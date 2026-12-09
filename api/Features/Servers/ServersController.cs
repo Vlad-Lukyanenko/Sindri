@@ -213,14 +213,22 @@ public partial class ServersController(
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var server = await db.Servers.FindAsync([id], ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
         }
 
+        if (await db.DeploymentRecords.AnyAsync(d => d.ServerId == id && d.WebAppId != null
+            && d.FinishedAt == null && (d.Status == "Queued" || d.Status == "InProgress"), ct))
+        {
+            return Conflict(new { error = "Wait for the active application deployments to finish before removing this server." });
+        }
+
         db.Servers.Remove(server);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         monitoringControl.ClearServerState(id);
         cache.Remove(OverviewController.CacheKey);
         return NoContent();

@@ -21,7 +21,8 @@ public class AppsController(
     SecretProtector secretProtector,
     SshClientService ssh,
     DockerCommandService docker,
-    IMemoryCache cache) : ControllerBase
+    IMemoryCache cache,
+    AppDeploymentLock deploymentLock) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<WebAppSummaryDto>>> List(Guid serverId, CancellationToken ct)
@@ -839,6 +840,12 @@ public class AppsController(
         [FromBody] UpdateWebAppRequest request,
         CancellationToken ct)
     {
+        using var operation = deploymentLock.TryAcquire(appId);
+        if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
+        {
+            return Conflict(new { error = "Another operation is in progress for this application." });
+        }
+
         var app = await db.WebApps
             .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
 
@@ -890,6 +897,12 @@ public class AppsController(
         [FromBody] UpdateWebAppRequest request,
         CancellationToken ct)
     {
+        using var operation = deploymentLock.TryAcquire(appId);
+        if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
+        {
+            return Conflict(new { error = "Another operation is in progress for this application." });
+        }
+
         var app = await db.WebApps
             .Include(a => a.Server)
             .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
@@ -1416,6 +1429,12 @@ public class AppsController(
         [FromQuery] bool removeVolumes = true,
         CancellationToken ct = default)
     {
+        using var operation = deploymentLock.TryAcquire(appId);
+        if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
+        {
+            return Conflict(new { error = "Another operation is in progress for this application." });
+        }
+
         var app = await db.WebApps
             .Include(a => a.Server)
             .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);

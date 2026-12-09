@@ -467,7 +467,7 @@ export interface WebApp {
   domain: string | null;
   hostPort: number | null;
   hasEnvVars: boolean;
-  lastDeployStatus: "Pending" | "Building" | "Running" | "Failed" | string;
+  lastDeployStatus: "Pending" | "Queued" | "Building" | "Running" | "Failed" | string;
   currentCommitHash: string | null;
   previousCommitHash: string | null;
   lastDeployedAt: string | null;
@@ -508,7 +508,7 @@ export interface UpdateWebAppRequest {
 
 export interface DeploymentSummary {
   id: string;
-  status: "InProgress" | "Success" | "Failed" | string;
+  status: "Queued" | "InProgress" | "Success" | "Failed" | string;
   commitHash: string | null;
   commitMessage: string | null;
   branch: string;
@@ -622,13 +622,6 @@ export type TerminalSession =
       serviceType: string;
       instanceName: string;
       parameters: Record<string, string>;
-      title: string;
-      subtitle: string;
-    }
-  | {
-      mode: "deploy-app";
-      serverId: string;
-      appId: string;
       title: string;
       subtitle: string;
     }

@@ -1,5 +1,6 @@
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Alerts;
+using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Features.Services;
@@ -80,6 +81,9 @@ builder.Services.AddHttpClient();
 builder.Services.AddSingleton<TelegramNotificationService>();
 builder.Services.AddSingleton<MonitoringControlService>();
 builder.Services.AddHostedService<ServerMonitoringBackgroundService>();
+builder.Services.AddSingleton<AppDeploymentLock>();
+builder.Services.AddScoped<GitAppDeployment>();
+builder.Services.AddHostedService<AppDeploymentWorker>();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 

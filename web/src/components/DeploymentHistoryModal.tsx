@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   X,
   History,
@@ -18,7 +18,12 @@ import type { DeploymentDetail, DeploymentSummary, WebApp } from "../types";
 
 interface DeploymentHistoryModalProps {
   app: WebApp;
+  initialDeploymentId?: string;
   onClose: () => void;
+}
+
+function isActive(status: string) {
+  return status === "Queued" || status === "InProgress";
 }
 
 function formatDuration(seconds: number | null): string {
@@ -50,38 +55,53 @@ function DeploymentStatusBadge({ status }: { status: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-400 ring-1 ring-sky-500/30">
       <Loader2 className="h-3 w-3 animate-spin" />
-      InProgress
+      {s === "queued" ? "Queued" : "In progress"}
     </span>
   );
 }
 
-export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalProps) {
+export function DeploymentHistoryModal({ app, initialDeploymentId, onClose }: DeploymentHistoryModalProps) {
   const [deployments, setDeployments] = useState<DeploymentSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [chosenId, setChosenId] = useState<string | undefined>(initialDeploymentId);
   const [selectedDetail, setSelectedDetail] = useState<DeploymentDetail | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-
-  const loadList = useCallback(async () => {
-    setLoadingList(true);
-    setListError(null);
-    try {
-      const list = await deploymentsApi.listByApp(app.id);
-      setDeployments(list);
-    } catch (err) {
-      setListError(err instanceof Error ? err.message : "Failed to load deployment history.");
-    } finally {
-      setLoadingList(false);
-    }
-  }, [app.id]);
+  const [refresh, setRefresh] = useState(0);
+  const logRef = useRef<HTMLDivElement>(null);
+  const followLog = useRef(true);
+  const selectedId = chosenId ?? deployments[0]?.id;
 
   useEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    setLoadingList(true);
+    const loadList = async () => {
+      try {
+        const list = await deploymentsApi.listByApp(app.id, controller.signal);
+        if (controller.signal.aborted) return;
+        setDeployments(list);
+        setListError(null);
+        if (list.some((item) => isActive(item.status))) {
+          timer = window.setTimeout(loadList, 1500);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setListError(err instanceof Error ? err.message : "Failed to load deployment history.");
+        timer = window.setTimeout(loadList, 3000);
+      } finally {
+        if (!controller.signal.aborted) setLoadingList(false);
+      }
+    };
+
     void loadList();
-  }, [loadList]);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [app.id, refresh]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -91,21 +111,43 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const handleSelectDeployment = async (id: string) => {
-    setSelectedId(id);
-    setLoadingDetail(true);
+  useEffect(() => {
+    if (!selectedId) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    setSelectedDetail(null);
     setDetailError(null);
     setCopied(false);
-    try {
-      const detail = await deploymentsApi.getById(id);
-      setSelectedDetail(detail);
-    } catch (err) {
-      setSelectedDetail(null);
-      setDetailError(err instanceof Error ? err.message : "Failed to load deployment logs.");
-    } finally {
-      setLoadingDetail(false);
+    followLog.current = true;
+
+    const loadDetail = async () => {
+      try {
+        const detail = await deploymentsApi.getById(selectedId, controller.signal);
+        if (controller.signal.aborted) return;
+        setSelectedDetail(detail);
+        setDetailError(null);
+        if (isActive(detail.status)) {
+          timer = window.setTimeout(loadDetail, 1500);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setDetailError(err instanceof Error ? err.message : "Failed to load deployment logs.");
+        timer = window.setTimeout(loadDetail, 3000);
+      }
+    };
+
+    void loadDetail();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [selectedId, refresh]);
+
+  useEffect(() => {
+    if (followLog.current && logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight;
     }
-  };
+  }, [selectedDetail?.logs]);
 
   const handleCopyLogs = async () => {
     if (!selectedDetail) return;
@@ -145,7 +187,7 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void loadList()}
+              onClick={() => setRefresh((value) => value + 1)}
               disabled={loadingList}
               title="Refresh history"
               className="inline-flex items-center gap-1.5 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
@@ -199,7 +241,7 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => void handleSelectDeployment(d.id)}
+                          onClick={() => setChosenId(d.id)}
                       className={`w-full rounded-lg border p-3 text-left transition cursor-pointer ${
                         isSelected
                           ? "border-accent/60 bg-accent/10 ring-1 ring-accent/30"
@@ -210,7 +252,7 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
                         <DeploymentStatusBadge status={d.status} />
                         <span className="inline-flex items-center gap-1 font-mono text-[11px] text-secondary">
                           <Timer className="h-3 w-3 text-muted" />
-                          {formatDuration(d.durationSeconds)}
+                          {d.status === "Queued" ? "Waiting" : formatDuration(d.durationSeconds)}
                         </span>
                       </div>
 
@@ -257,7 +299,7 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
                   Click any build on the left to inspect its saved stdout/stderr build and startup logs.
                 </p>
               </div>
-            ) : loadingDetail ? (
+            ) : !detailError && selectedDetail?.id !== selectedId ? (
               <div className="flex flex-1 items-center justify-center text-xs text-secondary">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin text-accent-text" />
                 Loading build logs...
@@ -282,7 +324,7 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
                       {new Date(selectedDetail.startedAt).toLocaleString()}
                     </span>
                     <span className="font-mono text-[11px] text-muted">
-                      ({formatDuration(selectedDetail.durationSeconds)})
+                      ({selectedDetail.status === "Queued" ? "Waiting" : formatDuration(selectedDetail.durationSeconds)})
                     </span>
                   </div>
 
@@ -300,7 +342,14 @@ export function DeploymentHistoryModal({ app, onClose }: DeploymentHistoryModalP
                   </button>
                 </div>
 
-                <div className="terminal-surface flex-1 overflow-auto bg-[#070b14] p-4 font-mono text-xs leading-relaxed text-slate-200">
+                <div
+                  ref={logRef}
+                  onScroll={(event) => {
+                    const log = event.currentTarget;
+                    followLog.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+                  }}
+                  className="terminal-surface flex-1 overflow-auto bg-[#070b14] p-4 font-mono text-xs leading-relaxed text-slate-200"
+                >
                   {selectedDetail.logs ? (
                     <pre className="whitespace-pre-wrap break-words">{selectedDetail.logs}</pre>
                   ) : (

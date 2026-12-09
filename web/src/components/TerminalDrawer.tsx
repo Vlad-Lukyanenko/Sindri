@@ -45,8 +45,6 @@ function getSessionKey(session: TerminalSession): string {
       return `container-logs:${session.serverId}:${session.containerId}`;
     case "deploy-service":
       return `deploy-service:${session.serverId}:${session.serviceType}:${session.instanceName}`;
-    case "deploy-app":
-      return `deploy-app:${session.serverId}:${session.appId}`;
     case "rollback-app":
       return `rollback-app:${session.serverId}:${session.appId}`;
   }
@@ -150,12 +148,6 @@ export function TerminalDrawer({
             activeSession.serviceType,
             activeSession.instanceName,
             activeSession.parameters,
-            callbacks
-          )
-        : activeSession.mode === "deploy-app"
-        ? terminalHub.streamDeployApp(
-            activeSession.serverId,
-            activeSession.appId,
             callbacks
           )
         : activeSession.mode === "rollback-app"

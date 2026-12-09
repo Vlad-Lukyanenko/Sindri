@@ -1,6 +1,7 @@
 using System.Text;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Containers;
+using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Hubs;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace DevOpsTools.Api.Features.Apps;
 
@@ -17,8 +19,59 @@ public class DeploymentsController(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
-    IHubContext<TerminalHub> hubContext) : ControllerBase
+    IHubContext<TerminalHub> hubContext,
+    AppDeploymentLock deploymentLock,
+    IMemoryCache cache) : ControllerBase
 {
+    [HttpPost("api/servers/{serverId:guid}/apps/{appId:guid}/deployments")]
+    public async Task<IActionResult> Start(Guid serverId, Guid appId, CancellationToken ct)
+    {
+        using var operation = deploymentLock.TryAcquire(appId);
+        if (operation is null)
+        {
+            return Conflict(new { error = "Another operation is in progress for this application." });
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var app = await db.WebApps.Include(a => a.Server)
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+        if (app is null)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+        if (app.SourceType != "Git" || !WebAppValidators.IsValidName(app.Name) || !app.Server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Deployment requires a Git application on a server with Docker installed." });
+        }
+
+        var existing = await db.DeploymentRecords
+            .Where(d => d.WebAppId == appId && d.ServerId == serverId && d.FinishedAt == null
+                && (d.Status == "Queued" || d.Status == "InProgress"))
+            .OrderByDescending(d => d.StartedAt)
+            .FirstOrDefaultAsync(ct);
+        if (existing is not null)
+        {
+            return AcceptedAtAction(nameof(GetById), new { id = existing.Id }, new { deploymentId = existing.Id });
+        }
+
+        var deployment = new DeploymentRecord
+        {
+            WebAppId = appId,
+            ServerId = serverId,
+            AppName = app.Name,
+            Branch = app.Branch,
+            Status = "Queued",
+            Logs = "Deployment queued.\n"
+        };
+        db.DeploymentRecords.Add(deployment);
+        app.LastDeployStatus = "Queued";
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        cache.Remove(OverviewController.CacheKey);
+
+        return AcceptedAtAction(nameof(GetById), new { id = deployment.Id }, new { deploymentId = deployment.Id });
+    }
+
     [HttpGet("api/apps/{appId:guid}/deployments")]
     public async Task<ActionResult<List<DeploymentSummaryDto>>> ListByApp(Guid appId, CancellationToken ct)
     {
@@ -86,6 +139,12 @@ public class DeploymentsController(
     [HttpPost("api/apps/{id:guid}/rollback")]
     public async Task<ActionResult> Rollback(Guid id, CancellationToken ct)
     {
+        using var operation = deploymentLock.TryAcquire(id);
+        if (operation is null)
+        {
+            return Conflict(new { error = "Another operation is in progress for this application." });
+        }
+
         var app = await db.WebApps
             .Include(a => a.Server)
             .FirstOrDefaultAsync(a => a.Id == id, ct);
@@ -98,6 +157,10 @@ public class DeploymentsController(
         if (!WebAppValidators.IsValidName(app.Name))
         {
             return BadRequest(new { error = "Invalid application name." });
+        }
+        if (await deploymentLock.HasActiveDeploymentAsync(db, id, ct))
+        {
+            return Conflict(new { error = "A deployment is already in progress for this application." });
         }
 
         var server = app.Server;
