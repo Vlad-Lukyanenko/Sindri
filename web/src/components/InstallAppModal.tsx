@@ -12,6 +12,7 @@ import {
   Image,
   Package,
   Globe,
+  ExternalLink,
   GitBranch,
   Kanban,
   Lock,
@@ -414,16 +415,15 @@ export function InstallAppModal({
                         ];
 
                         return (
-                          <button
-                            key={tpl.id}
-                            type="button"
-                            onClick={() => handleSelectTemplate(tpl)}
-                            className="group flex flex-col justify-between rounded-xl border border-subtle bg-input/60 p-4 text-left transition hover:border-accent/50 hover:bg-elevated/60 cursor-pointer"
-                          >
-                            <div>
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-2.5">
-                                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-card ring-1 ring-subtle transition group-hover:ring-accent/40">
+                          <div key={tpl.id} className="group relative">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTemplate(tpl)}
+                              className="flex h-full w-full flex-col justify-between rounded-xl border border-subtle bg-input/60 p-4 text-left transition group-hover:border-accent/50 group-hover:bg-elevated/60 cursor-pointer"
+                            >
+                              <div>
+                                <div className={`flex items-center gap-2.5 ${tpl.websiteUrl ? "pr-8" : ""}`}>
+                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-card ring-1 ring-subtle transition group-hover:ring-accent/40">
                                     <AppTemplateIcon icon={tpl.icon} />
                                   </div>
                                   <div>
@@ -435,32 +435,45 @@ export function InstallAppModal({
                                     </div>
                                   </div>
                                 </div>
+
+                                <p className="mt-3 text-xs leading-relaxed text-secondary">
+                                  {tpl.description}
+                                </p>
                               </div>
 
-                              <p className="mt-3 text-xs leading-relaxed text-secondary">
-                                {tpl.description}
-                              </p>
-                            </div>
-
-                            <div className="mt-3 w-full">
-                              <CatalogResourceBadges template={tpl} metrics={metrics} />
-                              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
-                                <span className="truncate font-mono text-muted">
-                                  {tpl.dockerImage}
-                                </span>
-                                <div className="flex flex-wrap items-center gap-1">
-                                  {portBadges.map((badge) => (
-                                    <span
-                                      key={badge}
-                                      className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary"
-                                    >
-                                      {badge}
-                                    </span>
-                                  ))}
+                              <div className="mt-3 w-full">
+                                <CatalogResourceBadges template={tpl} metrics={metrics} />
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
+                                  <span className="truncate font-mono text-muted">
+                                    {tpl.dockerImage}
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {portBadges.map((badge) => (
+                                      <span
+                                        key={badge}
+                                        className="shrink-0 rounded bg-elevated px-2 py-0.5 font-mono text-secondary"
+                                      >
+                                        {badge}
+                                      </span>
+                                    ))}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          </button>
+                            </button>
+                            {tpl.websiteUrl && (
+                              <a
+                                href={tpl.websiteUrl}
+                                onClick={(e) => e.stopPropagation()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={tpl.websiteUrl}
+                                aria-label={`Open ${tpl.name} website in a new tab`}
+                                className="absolute right-4 top-4 inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition hover:bg-elevated hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                              >
+                                <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </div>
                         );
                       })}
                     </div>

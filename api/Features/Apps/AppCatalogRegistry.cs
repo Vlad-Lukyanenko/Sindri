@@ -54,7 +54,8 @@ public record CatalogAppTemplate(
     bool ExposeHostWebPort = true,
     bool AttachSharedNetwork = true,
     string? VpnStaticIp = null,
-    bool RequireDomain = false)
+    bool RequireDomain = false,
+    string? WebsiteUrl = null)
 {
     public string[] Architectures { get; init; } = ["amd64"];
 }
@@ -77,6 +78,7 @@ public static class AppCatalogRegistry
         new(
             Id: "wg-easy",
             Name: "WireGuard VPN",
+            WebsiteUrl: "https://wg-easy.github.io/wg-easy/latest/",
             MinCpuCores: 0.5,
             MinRamMb: 128,
             MinDiskGb: 1,
@@ -155,6 +157,7 @@ public static class AppCatalogRegistry
         new(
             Id: "adguard-home",
             Name: "AdGuard Home",
+            WebsiteUrl: "https://adguard.com/en/adguard-home/overview.html",
             MinCpuCores: 0.5,
             MinRamMb: 128,
             MinDiskGb: 1,
@@ -180,6 +183,7 @@ public static class AppCatalogRegistry
         new(
             Id: NextcloudTemplateId,
             Name: "Nextcloud",
+            WebsiteUrl: "https://nextcloud.com/",
             MinCpuCores: 1,
             MinRamMb: 2048,
             MinDiskGb: 20,
@@ -227,6 +231,7 @@ public static class AppCatalogRegistry
         new(
             Id: MattermostTemplateId,
             Name: "Mattermost",
+            WebsiteUrl: "https://mattermost.com/",
             MinCpuCores: 1,
             MinRamMb: 2048,
             MinDiskGb: 10,
@@ -268,6 +273,7 @@ public static class AppCatalogRegistry
         new(
             Id: MatrixTemplateId,
             Name: "Matrix (Synapse)",
+            WebsiteUrl: "https://element-hq.github.io/synapse/latest/",
             MinCpuCores: 2,
             MinRamMb: 2048,
             MinDiskGb: 15,
@@ -314,6 +320,7 @@ public static class AppCatalogRegistry
         new(
             Id: ZiplineTemplateId,
             Name: "Zipline",
+            WebsiteUrl: "https://zipline.diced.sh/",
             MinCpuCores: 1,
             MinRamMb: 512,
             MinDiskGb: 10,
@@ -336,6 +343,7 @@ public static class AppCatalogRegistry
         new(
             Id: PicoShareTemplateId,
             Name: "PicoShare",
+            WebsiteUrl: "https://p.mtlynch.io/",
             MinCpuCores: 0.5,
             MinRamMb: 128,
             MinDiskGb: 5,
@@ -361,6 +369,7 @@ public static class AppCatalogRegistry
         new(
             Id: ShotShareTemplateId,
             Name: "ShotShare",
+            WebsiteUrl: "https://shotshare.dev/",
             MinCpuCores: 0.5,
             MinRamMb: 128,
             MinDiskGb: 5,
@@ -382,6 +391,7 @@ public static class AppCatalogRegistry
         new(
             Id: MiniPaintTemplateId,
             Name: "miniPaint",
+            WebsiteUrl: "https://viliusle.github.io/miniPaint/",
             MinCpuCores: 0.5,
             MinRamMb: 64,
             MinDiskGb: 1,
@@ -402,6 +412,7 @@ public static class AppCatalogRegistry
         new(
             Id: ExcalidrawTemplateId,
             Name: "Excalidraw",
+            WebsiteUrl: "https://excalidraw.com/",
             MinCpuCores: 0.5,
             MinRamMb: 64,
             MinDiskGb: 1,
@@ -422,6 +433,7 @@ public static class AppCatalogRegistry
         new(
             Id: UptimeKumaTemplateId,
             Name: "Uptime Kuma",
+            WebsiteUrl: "https://uptime.kuma.pet/",
             MinCpuCores: 0.5,
             MinRamMb: 256,
             MinDiskGb: 2,
@@ -447,6 +459,7 @@ public static class AppCatalogRegistry
         new(
             Id: OpenClawCatalog.Id,
             Name: "OpenClaw",
+            WebsiteUrl: "https://openclaw.ai/",
             MinCpuCores: 1,
             MinRamMb: 1024,
             MinDiskGb: 2,

@@ -345,6 +345,7 @@ export interface CatalogAppConfigField {
 export interface CatalogAppTemplate extends CatalogResources {
   id: string;
   name: string;
+  websiteUrl?: string | null;
   category: string;
   description: string;
   icon: string;

@@ -15,6 +15,7 @@ internal static class DeveloperToolsCatalog
     internal static readonly CatalogAppTemplate Forgejo = new(
         Id: ForgejoId,
         Name: "Forgejo",
+        WebsiteUrl: "https://forgejo.org/",
         MinCpuCores: 1,
         MinRamMb: 512,
         MinDiskGb: 5,
@@ -43,6 +44,7 @@ internal static class DeveloperToolsCatalog
     internal static readonly CatalogAppTemplate Plane = new(
         Id: PlaneId,
         Name: "Plane",
+        WebsiteUrl: "https://plane.so/",
         MinCpuCores: 2,
         MinRamMb: 2048,
         MinDiskGb: 10,
