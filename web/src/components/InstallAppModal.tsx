@@ -28,10 +28,12 @@ import {
   MATRIX_DOC_ID,
   UPTIME_KUMA_DOC_ID,
 } from "../docs/docsRegistry";
-import type { CatalogAppTemplate, Server, WebApp } from "../types";
+import type { CatalogAppTemplate, Server, ServerMetrics, WebApp } from "../types";
+import { CatalogMemoryWarning, CatalogResourceBadges } from "./CatalogResourceInfo";
 
 interface InstallAppModalProps {
   server: Server;
+  metrics: ServerMetrics | null;
   catalog: CatalogAppTemplate[];
   existingAppNames: string[];
   existingApps?: WebApp[];
@@ -110,6 +112,7 @@ function AppTemplateIcon({ icon }: { icon: string }) {
 
 export function InstallAppModal({
   server,
+  metrics,
   catalog,
   existingAppNames,
   existingApps = [],
@@ -437,6 +440,7 @@ export function InstallAppModal({
                               <p className="mt-3 text-xs leading-relaxed text-secondary">
                                 {tpl.description}
                               </p>
+                              <CatalogResourceBadges minRamMb={tpl.minRamMb} containerCount={tpl.containerCount} />
                             </div>
 
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
@@ -913,33 +917,36 @@ export function InstallAppModal({
         </div>
 
         {selectedTemplate && (
-          <div className="flex items-center justify-end gap-2 border-t border-subtle px-5 py-3.5">
-            <button
-              type="button"
-              disabled={installing}
-              onClick={onClose}
-              className="rounded-lg border border-strong px-4 py-2 text-xs font-medium text-secondary hover:bg-elevated disabled:opacity-50 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              form="install-catalog-form"
-              disabled={installing}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
-            >
-              {installing ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Installing...
-                </>
-              ) : (
-                <>
-                  <Download className="h-3.5 w-3.5" />
-                  Install Application
-                </>
-              )}
-            </button>
+          <div className="space-y-3 border-t border-subtle px-5 py-3.5">
+            <CatalogMemoryWarning template={selectedTemplate} serverName={server.name} metrics={metrics} />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={installing}
+                onClick={onClose}
+                className="rounded-lg border border-strong px-4 py-2 text-xs font-medium text-secondary hover:bg-elevated disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="install-catalog-form"
+                disabled={installing}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+              >
+                {installing ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Installing...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-3.5 w-3.5" />
+                    Install Application
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         )}
       </div>

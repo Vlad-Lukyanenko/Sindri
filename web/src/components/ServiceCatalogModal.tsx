@@ -14,10 +14,12 @@ import {
   Layers,
   Leaf,
 } from "lucide-react";
-import type { CatalogService, Server } from "../types";
+import type { CatalogService, Server, ServerMetrics } from "../types";
+import { CatalogMemoryWarning, CatalogResourceBadges } from "./CatalogResourceInfo";
 
 interface ServiceCatalogModalProps {
   server: Server;
+  metrics: ServerMetrics | null;
   catalog: CatalogService[];
   existingInstanceNames: string[];
   onClose: () => void;
@@ -122,6 +124,7 @@ const INSTANCE_REGEX = /^[a-z0-9-]+$/;
 
 export function ServiceCatalogModal({
   server,
+  metrics,
   catalog,
   existingInstanceNames,
   onClose,
@@ -324,15 +327,8 @@ export function ServiceCatalogModal({
                                 <ServiceIcon serviceId={svc.id} />
                               </div>
                               <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm font-semibold text-primary">
-                                    {svc.name}
-                                  </span>
-                                  {svc.id === "mssql" && (
-                                    <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300 ring-1 ring-rose-500/30">
-                                      Min 2 GB RAM
-                                    </span>
-                                  )}
+                                <div className="text-sm font-semibold text-primary">
+                                  {svc.name}
                                 </div>
                                 <div className="text-[11px] text-secondary">
                                   {svc.category}
@@ -344,6 +340,7 @@ export function ServiceCatalogModal({
                           <p className="mt-3 text-xs leading-relaxed text-secondary">
                             {svc.description}
                           </p>
+                          <CatalogResourceBadges minRamMb={svc.minRamMb} containerCount={svc.containerCount} />
                         </div>
 
                         <div className="mt-4 flex items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
@@ -474,6 +471,8 @@ export function ServiceCatalogModal({
                   );
                 })}
               </div>
+
+              <CatalogMemoryWarning template={selectedService} serverName={server.name} metrics={metrics} />
 
               <div className="flex items-center justify-end gap-2 border-t border-subtle pt-4">
                 <button

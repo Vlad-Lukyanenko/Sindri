@@ -16,6 +16,7 @@ public static class ServiceCatalog
         new(
             Id: "postgres",
             Name: "PostgreSQL 17",
+            MinRamMb: 256,
             Category: "Relational Database",
             Group: "Databases",
             SortOrder: 1,
@@ -29,10 +30,11 @@ public static class ServiceCatalog
                 new("Database", "Database Name", "text", "appdb"),
                 new("Username", "Username", "text", "postgres"),
                 new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+            ]) { Architectures = ["amd64", "arm64"] },
         new(
             Id: "mysql",
             Name: "MySQL 8",
+            MinRamMb: 512,
             Category: "Relational Database",
             Group: "Databases",
             SortOrder: 2,
@@ -45,15 +47,16 @@ public static class ServiceCatalog
                 new("HostPort", "Host Port", "number", "3306"),
                 new("Database", "Database Name", "text", "app_db"),
                 new("Password", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+            ]) { Architectures = ["amd64", "arm64"] },
         new(
             Id: "mssql",
             Name: "MS SQL Server 2022",
+            MinRamMb: 2048,
             Category: "Relational Database",
             Group: "Databases",
             SortOrder: 3,
             Image: "mcr.microsoft.com/mssql/server:2022-latest",
-            Description: "Microsoft SQL Server 2022 Express with persistent storage (Min 2 GB RAM).",
+            Description: "Microsoft SQL Server 2022 Express with persistent storage.",
             DefaultInstanceName: "mssql-main",
             DefaultPorts: [1433],
             Fields:
@@ -65,6 +68,7 @@ public static class ServiceCatalog
         new(
             Id: "mongodb",
             Name: "MongoDB 8",
+            MinRamMb: 512,
             Category: "Document Database",
             Group: "Databases",
             SortOrder: 4,
@@ -77,12 +81,13 @@ public static class ServiceCatalog
                 new("HostPort", "Host Port", "number", "27017"),
                 new("Username", "Root Username", "text", "admin"),
                 new("Password", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+            ]) { Architectures = ["amd64", "arm64"] },
 
         // Cache & Messaging
         new(
             Id: "redis",
             Name: "Redis 7",
+            MinRamMb: 128,
             Category: "Cache / Store",
             Group: "Cache & Messaging",
             SortOrder: 5,
@@ -94,10 +99,11 @@ public static class ServiceCatalog
             [
                 new("HostPort", "Host Port", "number", "6379"),
                 new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+            ]) { Architectures = ["amd64", "arm64"] },
         new(
             Id: "rabbitmq",
             Name: "RabbitMQ 4 (Management)",
+            MinRamMb: 256,
             Category: "Message Broker",
             Group: "Cache & Messaging",
             SortOrder: 6,
@@ -111,12 +117,13 @@ public static class ServiceCatalog
                 new("ManagementPort", "Management UI Port", "number", "15672"),
                 new("Username", "Username", "text", "admin"),
                 new("Password", "Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+            ]) { Architectures = ["amd64", "arm64"] },
 
         // Storage & Observability
         new(
             Id: "minio",
             Name: "MinIO (S3 Storage)",
+            MinRamMb: 512,
             Category: "Object Storage",
             Group: "Storage & Observability",
             SortOrder: 7,
@@ -130,10 +137,11 @@ public static class ServiceCatalog
                 new("ConsolePort", "Console UI Port", "number", "9001"),
                 new("RootUser", "Root User", "text", "minioadmin"),
                 new("RootPassword", "Root Password", "password", "", Required: true, AutoGeneratePassword: true)
-            ]),
+            ]) { Architectures = ["amd64", "arm64"] },
         new(
             Id: "seq",
             Name: "Seq (Structured Logs)",
+            MinRamMb: 2048,
             Category: "Observability",
             Group: "Storage & Observability",
             SortOrder: 8,
@@ -145,7 +153,7 @@ public static class ServiceCatalog
             [
                 new("HostPort", "HTTP / Ingestion Port", "number", "5341"),
                 new("AdminPassword", "Admin Password", "password", "", Required: false, AutoGeneratePassword: true, Placeholder: "Optional admin password")
-            ])
+            ]) { Architectures = ["amd64", "arm64"] }
     ];
 
     public static IReadOnlyList<CatalogServiceDto> GetAll() =>

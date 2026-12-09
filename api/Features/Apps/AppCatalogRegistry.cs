@@ -47,10 +47,15 @@ public record CatalogAppTemplate(
     IReadOnlyList<string> Sysctls,
     IReadOnlyList<CatalogAppVolume> Volumes,
     IReadOnlyList<CatalogAppConfigField> ConfigFields,
+    int MinRamMb,
+    int ContainerCount = 1,
     bool ExposeHostWebPort = true,
     bool AttachSharedNetwork = true,
     string? VpnStaticIp = null,
-    bool RequireDomain = false);
+    bool RequireDomain = false)
+{
+    public string[] Architectures { get; init; } = ["amd64"];
+}
 
 public record AppExtraPortDto(
     int HostPort,
@@ -70,6 +75,7 @@ public static class AppCatalogRegistry
         new(
             Id: "wg-easy",
             Name: "WireGuard VPN",
+            MinRamMb: 128,
             Category: "Networking & Privacy",
             Description: "Fast, modern WireGuard VPN server with a clean web UI for managing clients, QR codes, and traffic stats.",
             Icon: "shield",
@@ -141,10 +147,11 @@ public static class AppCatalogRegistry
             ],
             ExposeHostWebPort: true,
             AttachSharedNetwork: false,
-            VpnStaticIp: AppComposeGenerator.WgEasyVpnStaticIp),
+            VpnStaticIp: AppComposeGenerator.WgEasyVpnStaticIp) { Architectures = ["amd64", "arm64"] },
         new(
             Id: "adguard-home",
             Name: "AdGuard Home",
+            MinRamMb: 128,
             Category: "Networking & Privacy",
             Description: "Network-wide DNS ad & tracker blocker bound privately to your WireGuard VPN network",
             Icon: "shield-check",
@@ -163,10 +170,12 @@ public static class AppCatalogRegistry
             ConfigFields: [],
             ExposeHostWebPort: false,
             AttachSharedNetwork: false,
-            VpnStaticIp: AppComposeGenerator.AdGuardVpnStaticIp),
+            VpnStaticIp: AppComposeGenerator.AdGuardVpnStaticIp) { Architectures = ["amd64", "arm64"] },
         new(
             Id: NextcloudTemplateId,
             Name: "Nextcloud",
+            MinRamMb: 1024,
+            ContainerCount: 4,
             Category: "Storage & Productivity",
             Description: "Self-hosted file sync, cloud storage, photos, and calendar powered by MariaDB & Redis",
             Icon: "cloud",
@@ -206,10 +215,12 @@ public static class AppCatalogRegistry
                     AutoGeneratePassword: true)
             ],
             ExposeHostWebPort: true,
-            AttachSharedNetwork: true),
+            AttachSharedNetwork: true) { Architectures = ["amd64", "arm64"] },
         new(
             Id: MattermostTemplateId,
             Name: "Mattermost",
+            MinRamMb: 2048,
+            ContainerCount: 2,
             Category: "Communication & Collaboration",
             Description: "Self-hosted private team & family messaging with mobile apps, file sharing, and invite-only access",
             Icon: "message-square",
@@ -247,6 +258,7 @@ public static class AppCatalogRegistry
         new(
             Id: MatrixTemplateId,
             Name: "Matrix (Synapse)",
+            MinRamMb: 1024,
             Category: "Communication & Collaboration",
             Description: "Self-hosted end-to-end encrypted Matrix homeserver with native Sliding Sync for Element X and Element clients",
             Icon: "message-circle",
@@ -285,10 +297,12 @@ public static class AppCatalogRegistry
             ],
             ExposeHostWebPort: false,
             AttachSharedNetwork: true,
-            RequireDomain: true),
+            RequireDomain: true) { Architectures = ["amd64", "arm64"] },
         new(
             Id: ZiplineTemplateId,
             Name: "Zipline",
+            MinRamMb: 512,
+            ContainerCount: 2,
             Category: "Media & Sharing",
             Description: "Feature-rich screenshot and file upload server with dashboard, short URLs, expiration timers, and Flameshot / ShareX integration.",
             Icon: "image",
@@ -303,10 +317,11 @@ public static class AppCatalogRegistry
             ConfigFields: [],
             ExposeHostWebPort: false,
             AttachSharedNetwork: true,
-            RequireDomain: true),
+            RequireDomain: true) { Architectures = ["amd64", "arm64"] },
         new(
             Id: PicoShareTemplateId,
             Name: "PicoShare",
+            MinRamMb: 128,
             Category: "Media & Sharing",
             Description: "Ultra-lightweight single-container file and screenshot sharing service with direct links and passphrase protection.",
             Icon: "image",
@@ -325,10 +340,11 @@ public static class AppCatalogRegistry
             ],
             ExposeHostWebPort: false,
             AttachSharedNetwork: true,
-            RequireDomain: true),
+            RequireDomain: true) { Architectures = ["amd64", "arm64"] },
         new(
             Id: ShotShareTemplateId,
             Name: "ShotShare",
+            MinRamMb: 256,
             Category: "Media & Sharing",
             Description: "Lightweight self-hosted screenshot gallery and instant image sharing app backed by SQLite.",
             Icon: "image",
@@ -347,6 +363,7 @@ public static class AppCatalogRegistry
         new(
             Id: MiniPaintTemplateId,
             Name: "miniPaint",
+            MinRamMb: 64,
             Category: "Media & Sharing",
             Description: "Browser-based image editor with layers, filters, text tools, and clipboard paste support — runs completely client-side.",
             Icon: "image",
@@ -364,6 +381,7 @@ public static class AppCatalogRegistry
         new(
             Id: ExcalidrawTemplateId,
             Name: "Excalidraw",
+            MinRamMb: 64,
             Category: "Media & Sharing",
             Description: "Virtual hand-drawn style whiteboard for architecture diagrams, wireframes, and mind maps with local browser persistence.",
             Icon: "image",
@@ -377,10 +395,11 @@ public static class AppCatalogRegistry
             Volumes: [],
             ConfigFields: [],
             ExposeHostWebPort: false,
-            RequireDomain: true),
+            RequireDomain: true) { Architectures = ["amd64", "arm64"] },
         new(
             Id: UptimeKumaTemplateId,
             Name: "Uptime Kuma",
+            MinRamMb: 256,
             Category: "Monitoring",
             Description: "Self-hosted status page and HTTP/TCP/SSL uptime monitoring tool",
             Icon: "activity",
@@ -397,12 +416,13 @@ public static class AppCatalogRegistry
             ],
             ConfigFields: [],
             ExposeHostWebPort: true,
-            AttachSharedNetwork: true),
+            AttachSharedNetwork: true) { Architectures = ["amd64", "arm64"] },
         DeveloperToolsCatalog.Forgejo,
         DeveloperToolsCatalog.Plane,
         new(
             Id: OpenClawCatalog.Id,
             Name: "OpenClaw",
+            MinRamMb: 1024,
             Category: "AI & Automation",
             Description: "Self-hosted autonomous AI assistant gateway for Telegram & Matrix with network sandboxing and bring-your-own LLM API key.",
             Icon: "bot",
@@ -426,7 +446,7 @@ public static class AppCatalogRegistry
                     HelpText: "With a token but no ID, a Telegram user can request pairing. Groups are disabled.")
             ],
             ExposeHostWebPort: false,
-            AttachSharedNetwork: false)
+            AttachSharedNetwork: false) { Architectures = ["amd64", "arm64"] }
     ];
 
     public const string WgEasyTemplateId = "wg-easy";

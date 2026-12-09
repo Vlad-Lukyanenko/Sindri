@@ -15,6 +15,8 @@ internal static class DeveloperToolsCatalog
     internal static readonly CatalogAppTemplate Forgejo = new(
         Id: ForgejoId,
         Name: "Forgejo",
+        MinRamMb: 512,
+        ContainerCount: 2,
         Category: "Developer Tools",
         Description: "Fast, lightweight self-hosted Git service with Pull Requests, Actions CI, and a built-in Docker Container Registry.",
         Icon: "git-branch",
@@ -34,11 +36,13 @@ internal static class DeveloperToolsCatalog
             new("admin_email", "", "Admin Email", "email", "", Placeholder: "admin@example.com")
         ],
         ExposeHostWebPort: false,
-        RequireDomain: true);
+        RequireDomain: true) { Architectures = ["amd64", "arm64"] };
 
     internal static readonly CatalogAppTemplate Plane = new(
         Id: PlaneId,
         Name: "Plane",
+        MinRamMb: 2048,
+        ContainerCount: 12, // The one-time migrator exits after setup.
         Category: "Developer Tools",
         Description: "Modern open-source project management tool (Jira & Linear alternative) with issues, cycles, modules, and Kanban boards.",
         Icon: "kanban",
@@ -58,7 +62,7 @@ internal static class DeveloperToolsCatalog
         ],
         ConfigFields: [],
         ExposeHostWebPort: false,
-        RequireDomain: true);
+        RequireDomain: true) { Architectures = ["amd64", "arm64"] };
 
     internal static bool Matches(string? templateId) => templateId is ForgejoId or PlaneId;
 

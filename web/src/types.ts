@@ -226,7 +226,13 @@ export interface CatalogField {
   placeholder?: string | null;
 }
 
-export interface CatalogService {
+export interface CatalogResources {
+  minRamMb: number;
+  containerCount: number;
+  architectures: string[];
+}
+
+export interface CatalogService extends CatalogResources {
   id: string;
   name: string;
   category: string;
@@ -333,7 +339,7 @@ export interface CatalogAppConfigField {
   options?: string[] | null;
 }
 
-export interface CatalogAppTemplate {
+export interface CatalogAppTemplate extends CatalogResources {
   id: string;
   name: string;
   category: string;

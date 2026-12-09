@@ -22,7 +22,12 @@ public record CatalogServiceDto(
     string Description,
     string DefaultInstanceName,
     int[] DefaultPorts,
-    List<CatalogFieldDto> Fields);
+    List<CatalogFieldDto> Fields,
+    int MinRamMb,
+    int ContainerCount = 1)
+{
+    public string[] Architectures { get; init; } = ["amd64"];
+}
 
 public record DeployedServiceDto(
     Guid Id,

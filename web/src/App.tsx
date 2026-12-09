@@ -48,6 +48,7 @@ import type {
   OverviewServer,
   Server,
   ServerHardeningAudit,
+  ServerMetrics,
   TerminalSession,
   TestConnectionResponse,
   UpdateServerRequest,
@@ -304,6 +305,7 @@ export default function App() {
   const [selfHostSessions, setSelfHostSessions] = useState<string[]>([]);
   const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
+  const [serverMetrics, setServerMetrics] = useState<{ serverId: string; metrics: ServerMetrics } | null>(null);
   const [metricsRefreshTrigger, setMetricsRefreshTrigger] = useState(0);
   const [overviewRefreshTrigger, setOverviewRefreshTrigger] = useState(0);
   const pendingHardeningServerIdRef = useRef<string | null>(null);
@@ -312,6 +314,11 @@ export default function App() {
     selectedServerId !== null
       ? servers.find((s) => s.id === selectedServerId) ?? null
       : null;
+  const selectedServerMetrics = serverMetrics?.serverId === selectedServerId ? serverMetrics.metrics : null;
+
+  const handleMetricsChange = useCallback((serverId: string, metrics: ServerMetrics | null) => {
+    setServerMetrics(metrics ? { serverId, metrics } : null);
+  }, []);
 
   const loadServers = useCallback(async () => {
     try {
@@ -1244,7 +1251,9 @@ export default function App() {
             />
 
             <ServerMetricsBar
+              key={selectedServer.id}
               serverId={selectedServer.id}
+              onMetricsChange={handleMetricsChange}
               refreshTrigger={metricsRefreshTrigger}
               mobileCollapsed={mobileSpecsCollapsed}
               onToggleMobileCollapsed={handleToggleMobileSpecs}
@@ -1470,6 +1479,7 @@ export default function App() {
       {installAppModalOpen && selectedServer && (
         <InstallAppModal
           server={selectedServer}
+          metrics={selectedServerMetrics}
           catalog={appCatalog}
           existingAppNames={apps.map((a) => a.name)}
           existingApps={apps}
@@ -1491,6 +1501,7 @@ export default function App() {
       {catalogOpen && selectedServer && (
         <ServiceCatalogModal
           server={selectedServer}
+          metrics={selectedServerMetrics}
           catalog={catalog}
           existingInstanceNames={deployedServices.map((s) => s.instanceName)}
           onClose={() => setCatalogOpen(false)}

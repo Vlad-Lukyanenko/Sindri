@@ -23,6 +23,7 @@ type PruneNotice = {
 
 interface ServerMetricsBarProps {
   serverId: string;
+  onMetricsChange: (serverId: string, metrics: ServerMetrics | null) => void;
   refreshTrigger?: number;
   mobileCollapsed?: boolean;
   onToggleMobileCollapsed?: () => void;
@@ -66,6 +67,7 @@ function getPercentTextColor(percent: number): string {
 
 export function ServerMetricsBar({
   serverId,
+  onMetricsChange,
   refreshTrigger = 0,
   mobileCollapsed = false,
   onToggleMobileCollapsed,
@@ -229,6 +231,10 @@ export function ServerMetricsBar({
       void fetchMetrics(true);
     }
   }, [refreshTrigger, fetchMetrics]);
+
+  useEffect(() => {
+    onMetricsChange(serverId, error ? null : metrics);
+  }, [serverId, metrics, error, onMetricsChange]);
 
   if (initialLoading) {
     return (
