@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -36,12 +37,12 @@ const CATEGORY_OPTIONS = [
 ] as const;
 
 const STATUS_OPTIONS = [
-  { value: "", label: "All" },
+  { value: "", label: "All Statuses" },
   { value: "Success", label: "Success" },
   { value: "Failed", label: "Failed" },
 ] as const;
 
-const PAGE_SIZES = [25, 50, 100];
+const PAGE_SIZES = [10, 25, 50, 100];
 
 type ActionTone = "success" | "info" | "warning" | "danger" | "neutral";
 
@@ -109,12 +110,12 @@ function fullTimestamp(iso: string): string {
   return `${d.toLocaleString()} · ${d.toISOString()} (UTC)`;
 }
 
-const inputClass =
-  "rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder:text-muted transition focus:border-accent focus:outline-none";
+const controlClass =
+  "h-9 rounded-lg border border-strong bg-input text-sm text-primary placeholder:text-muted transition focus:border-accent focus:outline-none";
 
 export function AuditLogPage() {
-  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
-  const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [items, setItems] = useState<AuditLogEntry[]>([]);
@@ -126,15 +127,15 @@ export function AuditLogPage() {
 
   const load = useCallback(
     (signal?: AbortSignal) => {
-      const fromUtc = applied.from ? new Date(applied.from).toISOString() : undefined;
-      const toUtc = applied.to ? new Date(applied.to).toISOString() : undefined;
+      const fromUtc = filters.from ? new Date(filters.from).toISOString() : undefined;
+      const toUtc = filters.to ? new Date(filters.to).toISOString() : undefined;
 
       return auditApi
         .list(
           {
-            search: applied.search.trim() || undefined,
-            category: applied.category || undefined,
-            status: applied.status || undefined,
+            search: filters.search || undefined,
+            category: filters.category || undefined,
+            status: filters.status || undefined,
             from: fromUtc,
             to: toUtc,
             page,
@@ -153,7 +154,7 @@ export function AuditLogPage() {
           setError(err instanceof Error ? err.message : "Failed to load the audit log.");
         });
     },
-    [applied, page, pageSize]
+    [filters, page, pageSize]
   );
 
   useEffect(() => {
@@ -166,21 +167,38 @@ export function AuditLogPage() {
     return () => controller.abort();
   }, [load, refreshToken]);
 
-  const hasActiveFilters =
-    Boolean(applied.search.trim()) ||
-    Boolean(applied.category) ||
-    Boolean(applied.status) ||
-    Boolean(applied.from) ||
-    Boolean(applied.to);
+  // Debounce the search field so we don't hit the API on every keystroke.
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const handler = setTimeout(() => {
+      setFilters((prev) => (prev.search === trimmed ? prev : { ...prev, search: trimmed }));
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [searchInput]);
 
-  const applyFilters = () => {
-    setApplied(draft);
+  const hasActiveFilters =
+    Boolean(searchInput.trim()) ||
+    Boolean(filters.search) ||
+    Boolean(filters.category) ||
+    Boolean(filters.status) ||
+    Boolean(filters.from) ||
+    Boolean(filters.to);
+
+  const updateFilter = (patch: Partial<Filters>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+    setPage(1);
+  };
+
+  const applySearchNow = () => {
+    const trimmed = searchInput.trim();
+    setFilters((prev) => (prev.search === trimmed ? prev : { ...prev, search: trimmed }));
     setPage(1);
   };
 
   const clearFilters = () => {
-    setDraft(EMPTY_FILTERS);
-    setApplied(EMPTY_FILTERS);
+    setSearchInput("");
+    setFilters(EMPTY_FILTERS);
     setPage(1);
   };
 
@@ -216,93 +234,102 @@ export function AuditLogPage() {
 
       {/* Filter Bar */}
       <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-3 sm:px-6">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
-          <div className="relative sm:col-span-2 lg:col-span-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64 lg:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               type="text"
-              value={draft.search}
-              onChange={(e) => setDraft((d) => ({ ...d, search: e.target.value }))}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") applyFilters();
+                if (e.key === "Enter") applySearchNow();
               }}
               placeholder="Search user, action, target, IP, or details…"
-              className={`w-full pl-9 ${inputClass}`}
+              title="Search the audit log"
+              className={`w-full pl-9 pr-3 ${controlClass}`}
             />
           </div>
 
-          <select
-            value={draft.category}
-            onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))}
-            className={`lg:col-span-3 ${inputClass}`}
-          >
-            {CATEGORY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={draft.status}
-            onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}
-            className={`lg:col-span-2 ${inputClass}`}
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <div className="flex flex-col gap-1 lg:col-span-3">
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              From (local)
-            </label>
-            <input
-              type="datetime-local"
-              value={draft.from}
-              onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))}
-              className={inputClass}
-            />
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={applyFilters}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
-          >
-            <Search className="h-3.5 w-3.5" />
-            Apply Filters
-          </button>
-          <button
-            type="button"
-            onClick={clearFilters}
-            disabled={!hasActiveFilters && draft === EMPTY_FILTERS}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3.5 py-2 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" />
-            Clear
-          </button>
-
-          <div className="ml-auto flex items-center gap-1.5 text-xs text-secondary">
-            <span>Page size</span>
+          <div className="relative w-full sm:w-44">
             <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              className={`rounded-lg border border-strong bg-input px-2 py-1.5 text-xs text-primary focus:border-accent focus:outline-none`}
+              value={filters.category}
+              onChange={(e) => updateFilter({ category: e.target.value })}
+              aria-label="Category"
+              className={`w-full appearance-none pl-3 pr-8 ${controlClass}`}
             >
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
+              {CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          </div>
+
+          <div className="relative w-full sm:w-40">
+            <select
+              value={filters.status}
+              onChange={(e) => updateFilter({ status: e.target.value })}
+              aria-label="Status"
+              className={`w-full appearance-none pl-3 pr-8 ${controlClass}`}
+            >
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          </div>
+
+          <input
+            type="datetime-local"
+            value={filters.from}
+            onChange={(e) => updateFilter({ from: e.target.value })}
+            title="From (local time)"
+            aria-label="From date and time"
+            className={`w-full sm:w-auto ${controlClass}`}
+          />
+          <input
+            type="datetime-local"
+            value={filters.to}
+            onChange={(e) => updateFilter({ to: e.target.value })}
+            title="To (local time)"
+            aria-label="To date and time"
+            className={`w-full sm:w-auto ${controlClass}`}
+          />
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          )}
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <span className="text-xs text-secondary">Page size</span>
+            <div className="relative">
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                aria-label="Page size"
+                className={`appearance-none pl-2.5 pr-8 ${controlClass}`}
+              >
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            </div>
           </div>
         </div>
       </div>
