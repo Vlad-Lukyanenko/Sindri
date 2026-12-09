@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   X,
   ArrowLeft,
+  Activity,
   Shield,
   ShieldCheck,
   Cloud,
@@ -18,7 +19,11 @@ import {
   BookOpen,
 } from "lucide-react";
 import { appsApi } from "../api";
-import { ADGUARD_DOC_ID, MATRIX_DOC_ID } from "../docs/docsRegistry";
+import {
+  ADGUARD_DOC_ID,
+  MATRIX_DOC_ID,
+  UPTIME_KUMA_DOC_ID,
+} from "../docs/docsRegistry";
 import type { CatalogAppTemplate, Server, WebApp } from "../types";
 
 interface InstallAppModalProps {
@@ -36,6 +41,7 @@ const CATEGORY_ORDER = [
   "Networking & Privacy",
   "Storage & Productivity",
   "Communication & Collaboration",
+  "Monitoring",
 ];
 const PASSWORD_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -62,6 +68,8 @@ function AppTemplateIcon({ icon }: { icon: string }) {
       return <MessageSquare className="h-5 w-5 text-accent-text" />;
     case "message-circle":
       return <MessageCircle className="h-5 w-5 text-accent-text" />;
+    case "activity":
+      return <Activity className="h-5 w-5 text-emerald-400" />;
     default:
       return <Package className="h-5 w-5 text-accent-text" />;
   }
@@ -585,6 +593,36 @@ export function InstallAppModal({
                 </div>
               )}
 
+              {selectedTemplate.id === "uptime-kuma" && (
+                <div className="rounded-lg border border-subtle bg-elevated/60 p-3.5 text-xs space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-medium text-primary">
+                      <Activity className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      Status Page &amp; Uptime Monitoring
+                    </div>
+                    {onOpenDocs && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDocs(UPTIME_KUMA_DOC_ID)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        Uptime Kuma setup guide
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-secondary">
+                    Deploys <span className="font-mono text-primary">louislam/uptime-kuma:latest</span>{" "}
+                    with persistent monitor data in{" "}
+                    <span className="font-mono text-primary">
+                      /opt/devopstools/apps/{appName || "uptime-kuma"}/data
+                    </span>
+                    . Create your admin account on first launch, then configure HTTP(s)/TCP/SSL
+                    monitors and Telegram notifications.
+                  </p>
+                </div>
+              )}
+
               {selectedTemplate.configFields.length > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {selectedTemplate.configFields.map((field) => {
@@ -724,6 +762,8 @@ export function InstallAppModal({
                         ? "cloud.sindrilab.dev (recommended for HTTPS sync clients)"
                         : selectedTemplate.id === "mattermost"
                         ? "chat.sindrilab.dev (recommended for HTTPS & mobile apps)"
+                        : selectedTemplate.id === "uptime-kuma"
+                        ? "status.example.com (leave empty to expose a host port)"
                         : selectedTemplate.exposeHostWebPort
                         ? "vpn.example.com (leave empty to expose a host port)"
                         : "adguard.example.com (leave empty to keep UI private inside WireGuard VPN)"

@@ -387,6 +387,7 @@ public partial class ServerSyncService(
         if (lower.Contains("nextcloud")) return AppCatalogRegistry.GetById(AppCatalogRegistry.NextcloudTemplateId);
         if (lower.Contains("mattermost")) return AppCatalogRegistry.GetById(AppCatalogRegistry.MattermostTemplateId);
         if (lower.Contains("matrixdotorg/synapse") || lower.Contains("synapse")) return AppCatalogRegistry.GetById(AppCatalogRegistry.MatrixTemplateId);
+        if (lower.Contains("louislam/uptime-kuma") || lower.Contains("uptime-kuma")) return AppCatalogRegistry.GetById(AppCatalogRegistry.UptimeKumaTemplateId);
         return null;
     }
 

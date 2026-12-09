@@ -3,6 +3,7 @@ import {
   Plus,
   PackagePlus,
   Package,
+  Activity,
   Shield,
   ShieldCheck,
   Cloud,
@@ -34,7 +35,12 @@ import {
   X,
 } from "lucide-react";
 import type { CatalogAppTemplate, Server, WebApp } from "../types";
-import { ADGUARD_DOC_ID, MATRIX_DOC_ID, WIREGUARD_DOC_ID } from "../docs/docsRegistry";
+import {
+  ADGUARD_DOC_ID,
+  MATRIX_DOC_ID,
+  UPTIME_KUMA_DOC_ID,
+  WIREGUARD_DOC_ID,
+} from "../docs/docsRegistry";
 import { useConfirm } from "./ConfirmDialog";
 
 interface AppsSectionProps {
@@ -236,6 +242,9 @@ export function AppsSection({
             const isMatrix =
               (isCatalog && app.templateId?.toLowerCase() === "matrix") ||
               (app.dockerImage?.toLowerCase().includes("matrixdotorg/synapse") ?? false);
+            const isUptimeKuma =
+              (isCatalog && app.templateId?.toLowerCase() === "uptime-kuma") ||
+              (app.dockerImage?.toLowerCase().includes("louislam/uptime-kuma") ?? false);
             const template = isCatalog
               ? appCatalog.find((t) => t.id === app.templateId) ?? null
               : null;
@@ -322,6 +331,8 @@ export function AppsSection({
                               <MessageSquare className="h-3 w-3" />
                             ) : template?.icon === "message-circle" ? (
                               <MessageCircle className="h-3 w-3" />
+                            ) : template?.icon === "activity" ? (
+                              <Activity className="h-3 w-3" />
                             ) : (
                               <Package className="h-3 w-3" />
                             )}
@@ -1026,7 +1037,7 @@ export function AppsSection({
                         </button>
                       )}
 
-                      {(isWgEasy || isAdGuardHome || isMatrix) && (
+                      {(isWgEasy || isAdGuardHome || isMatrix || isUptimeKuma) && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1035,6 +1046,8 @@ export function AppsSection({
                                 ? MATRIX_DOC_ID
                                 : isAdGuardHome
                                 ? ADGUARD_DOC_ID
+                                : isUptimeKuma
+                                ? UPTIME_KUMA_DOC_ID
                                 : WIREGUARD_DOC_ID
                             )
                           }

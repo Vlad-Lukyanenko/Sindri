@@ -440,32 +440,33 @@ export function SettingsModal({
 
         {/* Body with extensible sidebar sections */}
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav className="shrink-0 border-b border-subtle bg-sidebar/60 p-3 sm:w-52 sm:border-b-0 sm:border-r">
-            <div className="flex gap-1 overflow-x-auto sm:flex-col">
-              {SETTINGS_SECTIONS.map((section) => {
-                const Icon = section.icon;
-                const isActive = section.id === activeSection;
-                return (
-                  <button
-                    key={section.id}
-                    type="button"
-                    onClick={() => setActiveSection(section.id)}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
-                      isActive
-                        ? "bg-elevated text-primary ring-1 ring-accent/40"
-                        : "text-secondary hover:bg-card-hover/60 hover:text-primary"
+          <nav
+            aria-label="Settings sections"
+            className="shrink-0 space-y-1 border-b border-subtle bg-sidebar/60 p-3 sm:w-56 sm:border-b-0 sm:border-r"
+          >
+            {SETTINGS_SECTIONS.map((section) => {
+              const Icon = section.icon;
+              const isActive = section.id === activeSection;
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  onClick={() => setActiveSection(section.id)}
+                  className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-xs font-medium transition cursor-pointer ${
+                    isActive
+                      ? "border-accent/40 bg-accent/10 text-primary"
+                      : "border-transparent text-secondary hover:bg-card-hover/60 hover:text-primary"
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      isActive ? "text-accent-text" : "text-muted"
                     }`}
-                  >
-                    <Icon
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        isActive ? "text-accent-text" : "text-muted"
-                      }`}
-                    />
-                    <span className="whitespace-nowrap">{section.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                  />
+                  <span className="truncate">{section.label}</span>
+                </button>
+              );
+            })}
           </nav>
 
           <div className="flex-1 overflow-y-auto p-5">

@@ -284,7 +284,27 @@ public static class AppCatalogRegistry
             ],
             ExposeHostWebPort: false,
             AttachSharedNetwork: true,
-            RequireDomain: true)
+            RequireDomain: true),
+        new(
+            Id: UptimeKumaTemplateId,
+            Name: "Uptime Kuma",
+            Category: "Monitoring",
+            Description: "Self-hosted status page and HTTP/TCP/SSL uptime monitoring tool",
+            Icon: "activity",
+            DockerImage: "louislam/uptime-kuma:latest",
+            DefaultAppName: "uptime-kuma",
+            InternalWebPort: 3001,
+            DefaultHostPort: 3001,
+            ExtraPorts: [],
+            Capabilities: [],
+            Sysctls: [],
+            Volumes:
+            [
+                new("data", "/app/data")
+            ],
+            ConfigFields: [],
+            ExposeHostWebPort: true,
+            AttachSharedNetwork: true)
     ];
 
     public const string WgEasyTemplateId = "wg-easy";
@@ -299,6 +319,7 @@ public static class AppCatalogRegistry
     public const string MattermostDefaultSiteName = "Private Chat";
     public const string MatrixTemplateId = "matrix";
     public const string MatrixDefaultAdminUsername = "admin";
+    public const string UptimeKumaTemplateId = "uptime-kuma";
     public const string FallbackPublicDns = "1.1.1.1";
 
     private const string PasswordAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";

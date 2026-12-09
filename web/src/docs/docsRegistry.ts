@@ -1,5 +1,6 @@
 import type React from "react";
 import {
+  Activity,
   FileCode2,
   Globe,
   KeyRound,
@@ -14,16 +15,19 @@ import { CustomDomainsDoc } from "./articles/CustomDomainsDoc";
 import { WireGuardGuideDoc } from "./articles/WireGuardGuideDoc";
 import { AdGuardWireGuardDoc } from "./articles/AdGuardWireGuardDoc";
 import { MatrixSynapseDoc } from "./articles/MatrixSynapseDoc";
+import { UptimeKumaDoc } from "./articles/UptimeKumaDoc";
 
 export const WIREGUARD_DOC_ID = "wireguard-vpn";
 export const ADGUARD_DOC_ID = "adguard-wireguard-dns";
 export const MATRIX_DOC_ID = "matrix-synapse-element-x";
+export const UPTIME_KUMA_DOC_ID = "uptime-kuma-monitoring";
 
 export type DocCategory =
   | "Getting Started"
   | "Deployments"
   | "Networking"
-  | "Services";
+  | "Services"
+  | "Monitoring";
 
 export interface DocArticle {
   id: string;
@@ -39,6 +43,7 @@ export const DOC_CATEGORIES: readonly DocCategory[] = [
   "Deployments",
   "Networking",
   "Services",
+  "Monitoring",
 ] as const;
 
 export const DOCS_REGISTRY: readonly DocArticle[] = [
@@ -95,6 +100,15 @@ export const DOCS_REGISTRY: readonly DocArticle[] = [
       "Manage users, discovery, federation privacy, and LiveKit voice/video calls from Matrix Settings, and onboard Element X clients.",
     icon: MessageCircle,
     component: MatrixSynapseDoc,
+  },
+  {
+    id: UPTIME_KUMA_DOC_ID,
+    category: "Monitoring",
+    title: "Monitoring with Uptime Kuma",
+    description:
+      "Set up your admin account, configure HTTP(s), SSL certificate expiry, and TCP port monitors, and connect Telegram alerts.",
+    icon: Activity,
+    component: UptimeKumaDoc,
   },
 ] as const;
 
