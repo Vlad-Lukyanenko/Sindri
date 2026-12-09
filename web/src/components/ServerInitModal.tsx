@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Circle, CircleMinus, ListChecks, Loader2, X, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, CircleMinus, Info, ListChecks, Loader2, X, XCircle } from "lucide-react";
 import { serversApi } from "../api";
 import type { Server, ServerInitEvent, ServerInitStep } from "../types";
 
@@ -30,6 +30,8 @@ export function ServerInitModal({ server, onClose, onSettled }: ServerInitModalP
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<Partial<Record<ServerInitStep, ServerInitEvent>>>({});
   const [result, setResult] = useState<{ failed: boolean; message: string } | null>(null);
+
+  const isServerInitialized = server.dockerInstalled && server.caddyEnabled;
 
   useEffect(() => {
     const element = dialog.current;
@@ -92,7 +94,9 @@ export function ServerInitModal({ server, onClose, onSettled }: ServerInitModalP
       <div className="flex items-center justify-between gap-3 border-b border-subtle px-5 py-3.5">
         <h3 id="server-init-title" className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <ListChecks aria-hidden="true" className="h-5 w-5 shrink-0 text-accent-text" />
-          <span className="break-all">Init Server · {server.name}</span>
+          <span className="break-all">
+            {isServerInitialized ? "Re-run Setup" : "Init Server"} · {server.name}
+          </span>
         </h3>
         <button
           type="button"
@@ -110,6 +114,15 @@ export function ServerInitModal({ server, onClose, onSettled }: ServerInitModalP
           <p className="text-sm text-secondary">
             Setup enables UFW with SSH, HTTP, and HTTPS allowed and configures swap on servers with less than 4 GB of RAM.
           </p>
+        )}
+        {isServerInitialized && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-secondary">
+            <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+            <p>
+              Server is already configured (Docker &amp; HTTPS Proxy active). Re-running
+              setup will safely re-verify components without affecting running apps.
+            </p>
+          </div>
         )}
         <ol aria-label="Server setup progress" aria-live="polite" className="space-y-2">
           {steps.map(([step, label]) => {
@@ -156,7 +169,13 @@ export function ServerInitModal({ server, onClose, onSettled }: ServerInitModalP
           className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-4 py-2 text-xs font-medium text-accent-text transition hover:bg-accent/25 disabled:opacity-50"
         >
           {running && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
-          {running ? "Setting up…" : result ? "Run again" : "Init Server"}
+          {running
+            ? "Setting up…"
+            : result
+              ? "Run again"
+              : isServerInitialized
+                ? "Re-run Setup"
+                : "Init Server"}
         </button>
       </div>
     </dialog>

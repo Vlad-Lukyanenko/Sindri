@@ -14,6 +14,7 @@ import {
   Loader2,
   Rocket,
   ListChecks,
+  RotateCcw,
   ChevronDown,
   ChevronUp,
   Bell,
@@ -103,6 +104,8 @@ export function ServerHeader({
   const hasHardeningWarnings =
     hardeningWarningsCount !== null && hardeningWarningsCount > 0;
 
+  const isServerInitialized = server.dockerInstalled && server.caddyEnabled;
+
   return (
     <div
       className={`shrink-0 border-b border-subtle bg-card/50 px-4 sm:px-6 lg:py-5 ${
@@ -188,10 +191,18 @@ export function ServerHeader({
           <button
             type="button"
             onClick={onOpenInit}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            className={
+              isServerInitialized
+                ? "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
+                : "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            }
           >
-            <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
-            Init Server
+            {isServerInitialized ? (
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            ) : (
+              <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+            )}
+            {isServerInitialized ? "Re-run Setup" : "Init Server"}
           </button>
           <button
             type="button"
@@ -412,10 +423,18 @@ export function ServerHeader({
           <button
             type="button"
             onClick={onOpenInit}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            className={
+              isServerInitialized
+                ? "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
+                : "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            }
           >
-            <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
-            Init Server
+            {isServerInitialized ? (
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            ) : (
+              <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+            )}
+            {isServerInitialized ? "Re-run Setup" : "Init Server"}
           </button>
           <button
             onClick={onTestConnection}
