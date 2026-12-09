@@ -2,6 +2,13 @@ using System.ComponentModel.DataAnnotations;
 
 namespace DevOpsTools.Api.Data;
 
+public enum AppDeploymentMode
+{
+    Dockerfile,
+    GitCompose,
+    InlineCompose
+}
+
 public class WebApp
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -38,6 +45,16 @@ public class WebApp
     [Required]
     [MaxLength(255)]
     public string DockerfilePath { get; set; } = "Dockerfile";
+
+    public AppDeploymentMode DeploymentMode { get; set; } = AppDeploymentMode.Dockerfile;
+
+    [MaxLength(255)]
+    public string? ComposeFilePath { get; set; }
+
+    public string? ComposeContent { get; set; }
+
+    [MaxLength(128)]
+    public string? TargetServiceName { get; set; }
 
     public int InternalPort { get; set; } = 8080;
 

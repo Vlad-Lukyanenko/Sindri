@@ -62,6 +62,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(a => a.RepoUrl).IsRequired().HasMaxLength(500);
             entity.Property(a => a.Branch).IsRequired().HasMaxLength(120).HasDefaultValue("main");
             entity.Property(a => a.DockerfilePath).IsRequired().HasMaxLength(255).HasDefaultValue("Dockerfile");
+            entity.Property(a => a.DeploymentMode).HasConversion<string>().HasDefaultValue(AppDeploymentMode.Dockerfile);
             entity.Property(a => a.InternalPort).HasDefaultValue(8080);
             entity.Property(a => a.Domain).HasMaxLength(255);
             entity.Property(a => a.LastDeployStatus).IsRequired().HasMaxLength(32).HasDefaultValue("Pending");

@@ -86,6 +86,33 @@ public class SshClientService(SecretProtector secretProtector)
         }
     }
 
+    public async Task WritePrivateFileAsync(Server server, string remotePath, string content, CancellationToken ct)
+    {
+        var safePath = remotePath.Replace("'", "'\\''");
+        var bytes = Encoding.UTF8.GetBytes(content);
+        var command = $"""
+            set -eu
+            tmp=$(mktemp -- '{safePath}.sindri.XXXXXXXX')
+            trap 'rm -f -- "$tmp"' EXIT
+            cat > "$tmp"
+            [ "$(wc -c < "$tmp")" -eq {bytes.Length} ]
+            mv -fT -- "$tmp" '{safePath}'
+            """;
+
+        using var client = CreateClient(server);
+        await client.ConnectAsync(ct);
+        using var cmd = client.CreateCommand(command);
+        var execution = cmd.ExecuteAsync(ct);
+        using (var input = cmd.CreateInputStream())
+        {
+            await input.WriteAsync(bytes, ct);
+        }
+
+        await execution;
+        if (cmd.ExitStatus != 0)
+            throw new InvalidOperationException($"Failed to write remote file '{remotePath}': {cmd.Error.Trim()}");
+    }
+
     public async IAsyncEnumerable<TerminalChunk> StreamCommandAsync(
         Server server,
         string command,

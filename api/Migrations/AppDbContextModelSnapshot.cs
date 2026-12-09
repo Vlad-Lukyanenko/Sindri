@@ -418,12 +418,25 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("main");
 
+                    b.Property<string>("ComposeContent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ComposeFilePath")
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CurrentCommitHash")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("DeploymentMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Dockerfile");
 
                     b.Property<string>("DockerImage")
                         .HasMaxLength(255)
@@ -490,6 +503,10 @@ namespace DevOpsTools.Api.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Git");
+
+                    b.Property<string>("TargetServiceName")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("TemplateId")
                         .HasMaxLength(64)

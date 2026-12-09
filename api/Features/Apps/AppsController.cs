@@ -80,6 +80,7 @@ public class AppsController(
     }
 
     [HttpGet("{appId:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<WebAppDetailDto>> GetById(Guid serverId, Guid appId, CancellationToken ct)
     {
         var app = await db.WebApps
@@ -113,7 +114,11 @@ public class AppsController(
             app.CurrentCommitHash,
             app.PreviousCommitHash,
             app.LastDeployedAt,
-            app.CreatedAt));
+            app.CreatedAt,
+            app.DeploymentMode.ToString(),
+            app.ComposeFilePath,
+            app.ComposeContent,
+            app.TargetServiceName));
     }
 
     [HttpGet("{appId:guid}/openclaw-token")]
@@ -185,7 +190,20 @@ public class AppsController(
         var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
         var hostPort = string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
-        var validationError = ValidateFields(name, request.RepoUrl, branch, dockerfile, domain, request.InternalPort, hostPort);
+        if (request.DeploymentMode is not (null or nameof(AppDeploymentMode.Dockerfile)
+            or nameof(AppDeploymentMode.GitCompose) or nameof(AppDeploymentMode.InlineCompose)))
+        {
+            return BadRequest(new { error = "Choose Dockerfile, GitCompose, or InlineCompose." });
+        }
+
+        var deploymentMode = request.DeploymentMode is null ? AppDeploymentMode.Dockerfile
+            : Enum.Parse<AppDeploymentMode>(request.DeploymentMode);
+        var composePath = CustomAppCompose.NormalizePath(request.ComposeFilePath);
+        var target = CustomAppCompose.NormalizeTarget(request.TargetServiceName);
+        if (deploymentMode != AppDeploymentMode.Dockerfile)
+            hostPort = null;
+        var validationError = ValidateFields(name, request.RepoUrl, branch, dockerfile, domain, request.InternalPort,
+            hostPort, deploymentMode, composePath, request.ComposeContent, target);
         if (validationError is not null)
         {
             return BadRequest(new { error = validationError });
@@ -211,10 +229,15 @@ public class AppsController(
             Id = Guid.NewGuid(),
             ServerId = serverId,
             Name = name,
-            RepoUrl = request.RepoUrl.Trim(),
+            RepoUrl = deploymentMode == AppDeploymentMode.InlineCompose ? string.Empty : request.RepoUrl!.Trim(),
             Branch = branch,
-            EncryptedGitToken = secretProtector.ProtectOptional(request.GitToken?.Trim()),
-            DockerfilePath = dockerfile,
+            EncryptedGitToken = deploymentMode == AppDeploymentMode.InlineCompose
+                ? null : secretProtector.ProtectOptional(request.GitToken?.Trim()),
+            DockerfilePath = deploymentMode == AppDeploymentMode.Dockerfile ? dockerfile : "Dockerfile",
+            DeploymentMode = deploymentMode,
+            ComposeFilePath = deploymentMode == AppDeploymentMode.GitCompose ? composePath : null,
+            ComposeContent = deploymentMode == AppDeploymentMode.InlineCompose ? request.ComposeContent : null,
+            TargetServiceName = deploymentMode == AppDeploymentMode.Dockerfile ? null : target,
             InternalPort = request.InternalPort,
             Domain = domain,
             HostPort = hostPort,
@@ -1063,7 +1086,9 @@ public class AppsController(
 
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
-        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
+        var branch = string.IsNullOrWhiteSpace(request.Branch)
+            ? (app.DeploymentMode == AppDeploymentMode.GitCompose ? app.Branch : "main")
+            : request.Branch.Trim();
         var dockerfile = string.IsNullOrWhiteSpace(request.DockerfilePath) ? "Dockerfile" : request.DockerfilePath.Trim();
         var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
         if (catalogTemplate?.RequireDomain == true && string.IsNullOrEmpty(domain))
@@ -1071,12 +1096,16 @@ public class AppsController(
             return BadRequest(new { error = $"A custom domain is required for {catalogTemplate.Name}." });
         }
 
-        var allowHostPort = catalogTemplate is null || catalogTemplate.ExposeHostWebPort;
+        var allowHostPort = app.DeploymentMode == AppDeploymentMode.Dockerfile
+            && (catalogTemplate is null || catalogTemplate.ExposeHostWebPort);
         var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
         var validationError = isCatalog
             ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
-            : ValidateFields(app.Name, request.RepoUrl ?? string.Empty, branch, dockerfile, domain, request.InternalPort, hostPort);
+            : ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
+                hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
+                request.ComposeContent ?? app.ComposeContent,
+                CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName));
         if (validationError is not null)
         {
             return BadRequest(new { error = validationError });
@@ -1127,7 +1156,9 @@ public class AppsController(
 
         var isCatalog = IsCatalogApp(app);
         var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
-        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
+        var branch = string.IsNullOrWhiteSpace(request.Branch)
+            ? (app.DeploymentMode == AppDeploymentMode.GitCompose ? app.Branch : "main")
+            : request.Branch.Trim();
         var dockerfile = string.IsNullOrWhiteSpace(request.DockerfilePath) ? "Dockerfile" : request.DockerfilePath.Trim();
         var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
         if (catalogTemplate?.RequireDomain == true && string.IsNullOrEmpty(domain))
@@ -1135,12 +1166,16 @@ public class AppsController(
             return BadRequest(new { error = $"A custom domain is required for {catalogTemplate.Name}." });
         }
 
-        var allowHostPort = catalogTemplate is null || catalogTemplate.ExposeHostWebPort;
+        var allowHostPort = app.DeploymentMode == AppDeploymentMode.Dockerfile
+            && (catalogTemplate is null || catalogTemplate.ExposeHostWebPort);
         var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
 
         var validationError = isCatalog
             ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
-            : ValidateFields(app.Name, request.RepoUrl ?? string.Empty, branch, dockerfile, domain, request.InternalPort, hostPort);
+            : ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
+                hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
+                request.ComposeContent ?? app.ComposeContent,
+                CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName));
         if (validationError is not null)
         {
             return BadRequest(new { error = validationError });
@@ -1155,7 +1190,21 @@ public class AppsController(
             });
         }
 
+        if (app.DeploymentMode != AppDeploymentMode.Dockerfile && !app.Server.DockerInstalled)
+        {
+            return BadRequest(new { error = "Docker must be installed on this server before applying Compose settings." });
+        }
+
         ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort, isCatalog);
+        if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
+        {
+            var deployment = DeploymentsController.QueueDeployment(db, app, "Configuration update queued.");
+            await db.SaveChangesAsync(ct);
+            cache.Remove(OverviewController.CacheKey);
+            return AcceptedAtAction(nameof(DeploymentsController.GetById), "Deployments",
+                new { id = deployment.Id }, WebAppSummaryDto.FromEntity(app));
+        }
+
         await db.SaveChangesAsync(ct);
 
         var server = app.Server;
@@ -1805,6 +1854,40 @@ public class AppsController(
                     }
                 }
 
+                await db.SaveChangesAsync(ct);
+                cache.Remove(OverviewController.CacheKey);
+                return NoContent();
+            }
+
+            if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
+            {
+                var removalFile = CustomAppCompose.Quote($"{appPath}/{CustomAppCompose.RemovalFileName}");
+                var protectedContainers = await ssh.RunCommandAsync(app.Server, $"""
+                    if [ -f {removalFile} ]; then
+                      {prefix}docker ps -aq --filter 'label=com.docker.compose.project={app.Name}' --filter 'label=sindri.protected=true'
+                    fi
+                    """, ct);
+                if (protectedContainers.ExitCode != 0)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = "Could not check the Compose project's containers." });
+                if (!string.IsNullOrWhiteSpace(protectedContainers.StdOut))
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = "Cannot uninstall a project with a protected container." });
+
+                var removeData = removeVolumes ? " --volumes" : string.Empty;
+                var compose = CustomAppCompose.BuildPrefix(prefix, app);
+                var down = await ssh.RunCommandAsync(app.Server,
+                    $"if [ -f {removalFile} ]; then {compose} --env-file /dev/null -f {removalFile} down --remove-orphans{removeData}; fi", ct);
+                if (down.ExitCode != 0)
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = down.StdErr.Trim() });
+
+                if (removeVolumes)
+                {
+                    var cleanup = await ssh.RunCommandAsync(app.Server, $"{prefix}rm -rf -- '{appPath}'", ct);
+                    if (cleanup.ExitCode != 0)
+                        return StatusCode(StatusCodes.Status502BadGateway, new { error = "Could not remove the Compose project directory." });
+                }
+
+                await RemoveUpdateStatusAsync(app, ct);
+                db.WebApps.Remove(app);
                 await db.SaveChangesAsync(ct);
                 cache.Remove(OverviewController.CacheKey);
                 return NoContent();
@@ -3772,18 +3855,25 @@ public class AppsController(
     {
         if (!isCatalog)
         {
-            app.RepoUrl = (request.RepoUrl ?? string.Empty).Trim();
-            app.Branch = branch;
-            app.DockerfilePath = dockerfile;
+            if (app.DeploymentMode != AppDeploymentMode.InlineCompose)
+            {
+                app.RepoUrl = (request.RepoUrl ?? app.RepoUrl).Trim();
+                app.Branch = branch;
+                if (request.ClearGitToken)
+                    app.EncryptedGitToken = null;
+                else if (!string.IsNullOrWhiteSpace(request.GitToken))
+                    app.EncryptedGitToken = secretProtector.Protect(request.GitToken.Trim());
+            }
 
-            if (request.ClearGitToken)
-            {
-                app.EncryptedGitToken = null;
-            }
-            else if (!string.IsNullOrWhiteSpace(request.GitToken))
-            {
-                app.EncryptedGitToken = secretProtector.Protect(request.GitToken.Trim());
-            }
+            if (app.DeploymentMode == AppDeploymentMode.Dockerfile)
+                app.DockerfilePath = dockerfile;
+            else
+                app.TargetServiceName = CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName);
+
+            if (app.DeploymentMode == AppDeploymentMode.GitCompose)
+                app.ComposeFilePath = CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath);
+            if (app.DeploymentMode == AppDeploymentMode.InlineCompose)
+                app.ComposeContent = request.ComposeContent ?? app.ComposeContent;
         }
 
         app.InternalPort = request.InternalPort;
@@ -3817,20 +3907,24 @@ public class AppsController(
 
     private static string? ValidateFields(
         string name,
-        string repoUrl,
+        string? repoUrl,
         string branch,
         string dockerfile,
         string? domain,
         int internalPort,
-        int? hostPort)
+        int? hostPort,
+        AppDeploymentMode deploymentMode,
+        string composePath,
+        string? composeContent,
+        string? target)
     {
         if (!WebAppValidators.IsValidName(name))
             return "App name must contain only lowercase letters, digits, and hyphens (^[a-z0-9-]+$).";
-        if (!WebAppValidators.IsValidRepoUrl(repoUrl))
+        if (deploymentMode != AppDeploymentMode.InlineCompose && !WebAppValidators.IsValidRepoUrl(repoUrl))
             return "Repository URL must be a valid HTTP/HTTPS Git URL.";
-        if (!WebAppValidators.IsValidBranch(branch))
+        if (deploymentMode != AppDeploymentMode.InlineCompose && !WebAppValidators.IsValidBranch(branch))
             return "Branch name contains invalid characters.";
-        if (!WebAppValidators.IsValidDockerfilePath(dockerfile))
+        if (deploymentMode == AppDeploymentMode.Dockerfile && !WebAppValidators.IsValidDockerfilePath(dockerfile))
             return "Dockerfile path must be a valid relative path without '..'.";
         if (!WebAppValidators.IsValidDomain(domain))
             return "Domain must be a valid hostname (e.g. app.example.com).";
@@ -3838,6 +3932,6 @@ public class AppsController(
             return "Internal port must be between 1 and 65535.";
         if (hostPort.HasValue && hostPort.Value is < 1 or > 65535)
             return "Host port must be between 1 and 65535.";
-        return null;
+        return CustomAppCompose.Validate(deploymentMode, composePath, composeContent, target, domain);
     }
 }

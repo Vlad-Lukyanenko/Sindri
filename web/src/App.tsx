@@ -1474,8 +1474,12 @@ export default function App() {
               void loadApps(selectedServer.id);
             }
           }}
-          onUpdated={() => {
+          onUpdated={(app) => {
             setAppModalOpen(false);
+            if (app.lastDeployStatus === "Queued") {
+              setApps((items) => items.map((item) => item.id === app.id ? app : item));
+              setHistoryApp({ app });
+            }
             void loadApps(selectedServer.id);
             if (selectedServer.dockerInstalled) {
               void loadContainers(selectedServer);

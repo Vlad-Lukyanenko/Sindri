@@ -447,6 +447,8 @@ export function AppsSection({
           {apps.map((app) => {
             const hasImageUpdate = updatesByName.get(app.name)?.hasUpdate;
             const isCatalog = app.sourceType === "Catalog";
+            const isInlineCompose = app.deploymentMode === "InlineCompose";
+            const isCompose = isInlineCompose || app.deploymentMode === "GitCompose";
             const isOpenClaw = isCatalog && app.templateId === "openclaw";
             const isForgejo = isCatalog && app.templateId === "forgejo";
             const isPlane = isCatalog && app.templateId === "plane";
@@ -564,8 +566,8 @@ export function AppsSection({
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary ring-1 ring-strong/60">
-                            <GitBranch className="h-3 w-3 text-accent-text" />
-                            Git
+                            {isCompose ? <Layers className="h-3 w-3 text-accent-text" /> : <GitBranch className="h-3 w-3 text-accent-text" />}
+                            {isInlineCompose ? "Compose · Pasted YAML" : isCompose ? "Compose · Git" : "Git"}
                           </span>
                         )}
                         {isDeveloperTool && (
@@ -651,13 +653,17 @@ export function AppsSection({
                         </div>
                       ) : (
                         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-secondary">
-                          <span className="max-w-full break-all font-mono text-[11px] text-secondary">
-                            {app.repoUrl}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-secondary">
-                            <GitBranch className="h-3 w-3 text-accent-text" />
-                            {app.branch}
-                          </span>
+                          {!isInlineCompose && (
+                            <>
+                              <span className="max-w-full break-all font-mono text-[11px] text-secondary">
+                                {app.repoUrl}
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-secondary">
+                                <GitBranch className="h-3 w-3 text-accent-text" />
+                                {app.branch}
+                              </span>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1336,20 +1342,22 @@ export function AppsSection({
                             {isDeploying ? "View deployment" : app.lastDeployedAt ? "Redeploy" : "Deploy"}
                           </button>
 
-                          <button
-                            type="button"
-                            disabled={isDeploying || !app.previousCommitHash}
-                            onClick={() => setRollbackCandidate(app)}
-                            title={
-                              app.previousCommitHash
-                                ? `Rollback to ${app.previousCommitHash}`
-                                : "No previous release available"
-                            }
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:text-amber-200 disabled:cursor-not-allowed disabled:text-muted disabled:ring-strong/50 disabled:hover:bg-elevated cursor-pointer"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            Rollback
-                          </button>
+                          {!isCompose && (
+                            <button
+                              type="button"
+                              disabled={isDeploying || !app.previousCommitHash}
+                              onClick={() => setRollbackCandidate(app)}
+                              title={
+                                app.previousCommitHash
+                                  ? `Rollback to ${app.previousCommitHash}`
+                                  : "No previous release available"
+                              }
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/20 transition hover:bg-amber-500/15 hover:text-amber-200 disabled:cursor-not-allowed disabled:text-muted disabled:ring-strong/50 disabled:hover:bg-elevated cursor-pointer"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Rollback
+                            </button>
+                          )}
                         </>
                       )}
 
@@ -1393,13 +1401,15 @@ export function AppsSection({
                         </button>
                       )}
 
-                      <button
-                        onClick={() => onOpenLogs(app)}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
-                      >
-                        <Terminal className="h-3.5 w-3.5" />
-                        Logs
-                      </button>
+                      {!isCompose && (
+                        <button
+                          onClick={() => onOpenLogs(app)}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+                        >
+                          <Terminal className="h-3.5 w-3.5" />
+                          Logs
+                        </button>
+                      )}
 
                       {!isCatalog && (
                         <button
@@ -1423,7 +1433,7 @@ export function AppsSection({
                       <button
                         disabled={isDeploying}
                         onClick={async () => {
-                          if (isNextcloud || isMattermost || isMatrix || isOpenClaw || isDeveloperTool) {
+                          if (isCompose || isNextcloud || isMattermost || isMatrix || isOpenClaw || isDeveloperTool) {
                             setRemoveVolumes(false);
                             setUninstallCandidate(app);
                             return;
@@ -1502,7 +1512,11 @@ export function AppsSection({
             </div>
 
             <div className="px-5 py-4 space-y-3">
-              {["forgejo", "plane"].includes(uninstallCandidate.templateId ?? "") ? (
+              {["GitCompose", "InlineCompose"].includes(uninstallCandidate.deploymentMode) ? (
+                <p className="text-xs leading-relaxed text-secondary">
+                  This will stop and remove the containers in this Compose project.
+                </p>
+              ) : ["forgejo", "plane"].includes(uninstallCandidate.templateId ?? "") ? (
                 <p className="text-xs leading-relaxed text-secondary">
                   This will remove the application’s Docker Compose containers, network, and HTTPS route.
                   Any Git SSH firewall rule added for Forgejo will also be removed.
@@ -1559,7 +1573,11 @@ export function AppsSection({
                     Also permanently delete persistent data volumes
                   </span>
                   <span className="block text-[11px] leading-relaxed text-secondary">
-                    {["forgejo", "plane"].includes(uninstallCandidate.templateId ?? "") ? (
+                    {["GitCompose", "InlineCompose"].includes(uninstallCandidate.deploymentMode) ? (
+                      removeVolumes
+                        ? "Compose-managed volumes and the project directory will be permanently deleted."
+                        : "The project's data volumes and files will stay on the VM."
+                    ) : ["forgejo", "plane"].includes(uninstallCandidate.templateId ?? "") ? (
                       removeVolumes
                         ? "Application data and stored deployment credentials will be permanently deleted."
                         : "Application data and deployment credentials will stay on the VM."

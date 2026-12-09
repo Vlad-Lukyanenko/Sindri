@@ -41,7 +41,7 @@ public class DeploymentsController(
         }
         if (app.SourceType != "Git" || !WebAppValidators.IsValidName(app.Name) || !app.Server.DockerInstalled)
         {
-            return BadRequest(new { error = "Deployment requires a Git application on a server with Docker installed." });
+            return BadRequest(new { error = "Deployment requires a custom application on a server with Docker installed." });
         }
 
         var existing = await db.DeploymentRecords
@@ -54,22 +54,28 @@ public class DeploymentsController(
             return AcceptedAtAction(nameof(GetById), new { id = existing.Id }, new { deploymentId = existing.Id });
         }
 
-        var deployment = new DeploymentRecord
-        {
-            WebAppId = appId,
-            ServerId = serverId,
-            AppName = app.Name,
-            Branch = app.Branch,
-            Status = "Queued",
-            Logs = "Deployment queued.\n"
-        };
-        db.DeploymentRecords.Add(deployment);
-        app.LastDeployStatus = "Queued";
+        var deployment = QueueDeployment(db, app, "Deployment queued.");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         cache.Remove(OverviewController.CacheKey);
 
         return AcceptedAtAction(nameof(GetById), new { id = deployment.Id }, new { deploymentId = deployment.Id });
+    }
+
+    internal static DeploymentRecord QueueDeployment(AppDbContext db, WebApp app, string message)
+    {
+        var deployment = new DeploymentRecord
+        {
+            WebAppId = app.Id,
+            ServerId = app.ServerId,
+            AppName = app.Name,
+            Branch = app.DeploymentMode == AppDeploymentMode.InlineCompose ? null : app.Branch,
+            Status = "Queued",
+            Logs = message + "\n"
+        };
+        db.DeploymentRecords.Add(deployment);
+        app.LastDeployStatus = "Queued";
+        return deployment;
     }
 
     [HttpGet("api/apps/{appId:guid}/deployments")]
@@ -152,6 +158,11 @@ public class DeploymentsController(
         if (app is null)
         {
             return NotFound(new { error = "Application not found." });
+        }
+
+        if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
+        {
+            return BadRequest(new { error = "Image rollback is only available for Dockerfile deployments." });
         }
 
         if (!WebAppValidators.IsValidName(app.Name))

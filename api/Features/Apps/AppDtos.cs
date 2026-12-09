@@ -112,7 +112,10 @@ public record WebAppSummaryDto(
     MattermostMetadataDto? Mattermost = null,
     MatrixMetadataDto? Matrix = null,
     string? OpenClawUrl = null,
-    string? ForgejoAdminUsername = null)
+    string? ForgejoAdminUsername = null,
+    string DeploymentMode = nameof(AppDeploymentMode.Dockerfile),
+    string? ComposeFilePath = null,
+    string? TargetServiceName = null)
 {
     public static WebAppSummaryDto FromEntity(
         WebApp app,
@@ -147,7 +150,10 @@ public record WebAppSummaryDto(
         mattermost,
         matrix,
         openClawUrl,
-        forgejoAdminUsername);
+        forgejoAdminUsername,
+        app.DeploymentMode.ToString(),
+        app.ComposeFilePath,
+        app.TargetServiceName);
 }
 
 public record WebAppDetailDto(
@@ -170,7 +176,11 @@ public record WebAppDetailDto(
     string? CurrentCommitHash,
     string? PreviousCommitHash,
     DateTime? LastDeployedAt,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string DeploymentMode,
+    string? ComposeFilePath,
+    string? ComposeContent,
+    string? TargetServiceName);
 
 public record InstallCatalogAppRequest(
     [Required, MaxLength(64)] string TemplateId,
@@ -181,14 +191,18 @@ public record InstallCatalogAppRequest(
 
 public record CreateWebAppRequest(
     [Required, MaxLength(64)] string Name,
-    [Required, MaxLength(500)] string RepoUrl,
+    [MaxLength(500)] string? RepoUrl,
     [MaxLength(120)] string? Branch,
     string? GitToken,
     [MaxLength(255)] string? DockerfilePath,
     [Range(1, 65535)] int InternalPort = 8080,
     [MaxLength(255)] string? Domain = null,
     [Range(1, 65535)] int? HostPort = null,
-    string? EnvVars = null);
+    string? EnvVars = null,
+    [MaxLength(16)] string? DeploymentMode = null,
+    [MaxLength(255)] string? ComposeFilePath = null,
+    string? ComposeContent = null,
+    [MaxLength(128)] string? TargetServiceName = null);
 
 public record UpdateWebAppRequest(
     [MaxLength(500)] string? RepoUrl = null,
@@ -199,7 +213,10 @@ public record UpdateWebAppRequest(
     [Range(1, 65535)] int InternalPort = 8080,
     [MaxLength(255)] string? Domain = null,
     [Range(1, 65535)] int? HostPort = null,
-    string? EnvVars = null);
+    string? EnvVars = null,
+    [MaxLength(255)] string? ComposeFilePath = null,
+    string? ComposeContent = null,
+    [MaxLength(128)] string? TargetServiceName = null);
 
 public static partial class WebAppValidators
 {

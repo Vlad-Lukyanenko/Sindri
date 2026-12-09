@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen } from "lucide-react";
+import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen, Layers3, FileCode } from "lucide-react";
 import { appsApi, servicesApi } from "../api";
 import { DomainDnsCheck, normalizeCustomDomain, useDomainDnsCheck } from "./DomainDnsCheck";
 import type {
+  AppDeploymentMode,
   CreateWebAppRequest,
   Server,
   ServiceLinkPreset,
@@ -82,6 +83,13 @@ export function AppModal({
     isCatalog && editingApp?.templateId?.toLowerCase() === "adguard-home";
   const isMatrixApp =
     isCatalog && editingApp?.templateId?.toLowerCase() === "matrix";
+
+  const [deploymentMode, setDeploymentMode] = useState<AppDeploymentMode>(editingApp?.deploymentMode ?? "Dockerfile");
+  const [composeFilePath, setComposeFilePath] = useState(editingApp?.composeFilePath ?? "docker-compose.yml");
+  const [composeContent, setComposeContent] = useState("");
+  const [targetServiceName, setTargetServiceName] = useState(editingApp?.targetServiceName ?? "");
+  const isCompose = !isCatalog && deploymentMode !== "Dockerfile";
+  const isInline = deploymentMode === "InlineCompose";
 
   const [loadingDetail, setLoadingDetail] = useState(isEdit);
   const [name, setName] = useState(editingApp?.name ?? "");
@@ -222,6 +230,10 @@ export function AppModal({
         setRepoUrl(detail.repoUrl);
         setBranch(detail.branch);
         setDockerfilePath(detail.dockerfilePath);
+        setDeploymentMode(detail.deploymentMode ?? "Dockerfile");
+        setComposeFilePath(detail.composeFilePath ?? "docker-compose.yml");
+        setComposeContent(detail.composeContent ?? "");
+        setTargetServiceName(detail.targetServiceName ?? "");
         setInternalPort(String(detail.internalPort));
         setDomain(detail.domain ?? "");
         setSavedDomain(detail.domain ?? "");
@@ -283,8 +295,20 @@ export function AppModal({
       setError("A custom domain is required for Matrix (Synapse).");
       return;
     }
+    if (isInline && !composeContent.split(/\r?\n/).some((line) => line.trim() && !line.trimStart().startsWith("#"))) {
+      setError("Paste the contents of your Compose file.");
+      return;
+    }
+    const target = targetServiceName.trim();
+    if (isCompose && ((trimmedDomain && !target) || (target && !/^[a-zA-Z0-9_.-]+$/.test(target)))) {
+      setError(trimmedDomain && !target
+        ? "Enter the Compose service name that should receive traffic for this domain."
+        : "Target service name may contain only letters, digits, underscores, periods, and hyphens.");
+      return;
+    }
+
     let parsedHostPort: number | null = null;
-    if (!isPrivateVpnApp && !isMatrixApp && !trimmedDomain && hostPort.trim()) {
+    if (!isCompose && !isPrivateVpnApp && !isMatrixApp && !trimmedDomain && hostPort.trim()) {
       parsedHostPort = Number(hostPort.trim());
       if (
         !Number.isInteger(parsedHostPort) ||
@@ -311,42 +335,32 @@ export function AppModal({
         }
       }
 
+      const settings = {
+        internalPort: parsedInternalPort,
+        domain: trimmedDomain || undefined,
+        hostPort: parsedHostPort,
+        envVars,
+      };
+      const source = {
+        ...(isInline ? { composeContent } : {
+          repoUrl: repoUrl.trim(),
+          branch: branch.trim() || "main",
+          gitToken: clearGitToken ? undefined : gitToken.trim() || undefined,
+        }),
+        ...(deploymentMode === "Dockerfile" ? { dockerfilePath: dockerfilePath.trim() || "Dockerfile" } : {}),
+        ...(deploymentMode === "GitCompose" ? { composeFilePath: composeFilePath.trim() || "docker-compose.yml" } : {}),
+        ...(isCompose ? { targetServiceName: target } : {}),
+      };
+
       if (isEdit && editingApp) {
-        const payload: UpdateWebAppRequest = isCatalog
-          ? {
-              internalPort: parsedInternalPort,
-              domain: trimmedDomain || undefined,
-              hostPort: trimmedDomain ? null : parsedHostPort,
-              envVars,
-            }
-          : {
-              repoUrl: repoUrl.trim(),
-              branch: branch.trim() || "main",
-              gitToken: clearGitToken ? undefined : gitToken.trim() || undefined,
-              clearGitToken,
-              dockerfilePath: dockerfilePath.trim() || "Dockerfile",
-              internalPort: parsedInternalPort,
-              domain: trimmedDomain || undefined,
-              hostPort: trimmedDomain ? null : parsedHostPort,
-              envVars,
-            };
+        const payload: UpdateWebAppRequest = isCatalog ? settings : { ...settings, ...source, clearGitToken };
         const updated =
           mode === "apply"
             ? await appsApi.applyConfig(server.id, editingApp.id, payload)
             : await appsApi.update(server.id, editingApp.id, payload);
         onUpdated(updated);
       } else {
-        const payload: CreateWebAppRequest = {
-          name: trimmedName,
-          repoUrl: repoUrl.trim(),
-          branch: branch.trim() || "main",
-          gitToken: gitToken.trim() || undefined,
-          dockerfilePath: dockerfilePath.trim() || "Dockerfile",
-          internalPort: parsedInternalPort,
-          domain: trimmedDomain || undefined,
-          hostPort: trimmedDomain ? null : parsedHostPort,
-          envVars: envVars || undefined,
-        };
+        const payload: CreateWebAppRequest = { ...settings, ...source, name: trimmedName, deploymentMode };
         const created = await appsApi.create(server.id, payload);
         onCreated(created, mode === "deploy");
       }
@@ -376,12 +390,14 @@ export function AppModal({
           <div className="flex items-center gap-2">
             {isCatalog ? (
               <Package className="h-4 w-4 text-emerald-400" />
+            ) : isCompose ? (
+              <Layers3 className="h-4 w-4 text-accent-text" />
             ) : (
               <GitBranch className="h-4 w-4 text-accent-text" />
             )}
             <div>
               <h2 className="text-base font-semibold text-primary">
-                {isEdit ? `App Settings — ${editingApp?.name}` : "Deploy Git Application"}
+                {isEdit ? `App Settings — ${editingApp?.name}` : "Deploy Custom Application"}
               </h2>
               <p className="text-xs text-secondary">
                 Target VM: <span className="font-mono text-secondary">{server.name}</span> ({server.host})
@@ -439,6 +455,40 @@ export function AppModal({
                 </div>
               ) : (
                 <>
+                  {!isEdit ? (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="block text-xs font-medium text-secondary">
+                        Deployment Mode
+                        <select
+                          value={isCompose ? "compose" : "dockerfile"}
+                          onChange={(e) => setDeploymentMode(e.target.value === "compose" ? "GitCompose" : "Dockerfile")}
+                          className="mt-1 w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary focus:border-accent focus:outline-none"
+                        >
+                          <option value="dockerfile">Dockerfile</option>
+                          <option value="compose">Docker Compose</option>
+                        </select>
+                      </label>
+                      {isCompose && (
+                        <label className="block text-xs font-medium text-secondary">
+                          Compose Source
+                          <select
+                            value={deploymentMode}
+                            onChange={(e) => setDeploymentMode(e.target.value === "InlineCompose" ? "InlineCompose" : "GitCompose")}
+                            className="mt-1 w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary focus:border-accent focus:outline-none"
+                          >
+                            <option value="GitCompose">From Git Repository</option>
+                            <option value="InlineCompose">Paste YAML</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  ) : isCompose && (
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-elevated px-2 py-1 text-xs text-secondary">
+                      <Layers3 className="h-3.5 w-3.5 text-accent-text" />
+                      {isInline ? "Docker Compose · Pasted YAML" : "Docker Compose · Git Repository"}
+                    </span>
+                  )}
+
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-secondary">
@@ -458,103 +508,166 @@ export function AppModal({
                         className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-60"
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-secondary">
-                        Branch
-                      </label>
-                      <input
-                        type="text"
-                        name="sindri_git_branch"
-                        autoComplete="off"
-                        required
-                        value={branch}
-                        onChange={(e) => setBranch(e.target.value)}
-                        placeholder="main"
-                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-secondary">
-                      Git Repository URL (HTTPS)
-                    </label>
-                    <input
-                      type="url"
-                      name="git_repo_url"
-                      autoComplete="off"
-                      data-1p-ignore="true"
-                      data-lpignore="true"
-                      required
-                      value={repoUrl}
-                      onChange={(e) => setRepoUrl(e.target.value)}
-                      placeholder="https://github.com/user/repo.git"
-                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-secondary">
-                      <Lock className="h-3.5 w-3.5 text-secondary" />
-                      Git Access Token (optional, for private repos)
-                    </label>
-                    <input
-                      type="password"
-                      name="git_access_token"
-                      autoComplete="new-password"
-                      data-1p-ignore="true"
-                      data-lpignore="true"
-                      disabled={clearGitToken}
-                      value={gitToken}
-                      onChange={(e) => setGitToken(e.target.value)}
-                      placeholder={
-                        isEdit && editingApp?.hasGitToken
-                          ? "•••••••• (leave blank to keep existing token)"
-                          : "ghp_... or GitLab PAT"
-                      }
-                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
-                    />
-                    {isEdit && editingApp?.hasGitToken && (
-                      <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
+                    {!isInline && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-secondary">
+                          Branch
+                        </label>
                         <input
-                          type="checkbox"
-                          checked={clearGitToken}
-                          onChange={(e) => setClearGitToken(e.target.checked)}
-                          className="rounded border-strong bg-input"
+                          type="text"
+                          name="sindri_git_branch"
+                          autoComplete="off"
+                          required
+                          value={branch}
+                          onChange={(e) => setBranch(e.target.value)}
+                          placeholder="main"
+                          className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
                         />
-                        Remove saved Git token
-                      </label>
+                      </div>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="block text-xs font-medium text-secondary">
-                          Dockerfile Path
+                  {!isInline && (
+                    <>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-secondary">
+                          Git Repository URL (HTTPS)
                         </label>
-                        {onOpenDocs && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenDocs("deployment-guide")}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            Need a Dockerfile?
-                          </button>
+                        <input
+                          type="url"
+                          name="git_repo_url"
+                          autoComplete="off"
+                          data-1p-ignore="true"
+                          data-lpignore="true"
+                          required
+                          value={repoUrl}
+                          onChange={(e) => setRepoUrl(e.target.value)}
+                          placeholder="https://github.com/user/repo.git"
+                          className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-secondary">
+                          <Lock className="h-3.5 w-3.5 text-secondary" />
+                          Git Access Token (optional, for private repos)
+                        </label>
+                        <input
+                          type="password"
+                          name="git_access_token"
+                          autoComplete="new-password"
+                          data-1p-ignore="true"
+                          data-lpignore="true"
+                          disabled={clearGitToken}
+                          value={gitToken}
+                          onChange={(e) => setGitToken(e.target.value)}
+                          placeholder={
+                            isEdit && editingApp?.hasGitToken
+                              ? "•••••••• (leave blank to keep existing token)"
+                              : "ghp_... or GitLab PAT"
+                          }
+                          className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
+                        />
+                        {isEdit && editingApp?.hasGitToken && (
+                          <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={clearGitToken}
+                              onChange={(e) => setClearGitToken(e.target.checked)}
+                              className="rounded border-strong bg-input"
+                            />
+                            Remove saved Git token
+                          </label>
                         )}
                       </div>
-                      <input
-                        type="text"
-                        name="dockerfile_path"
-                        autoComplete="off"
+                    </>
+                  )}
+
+                  {isInline && (
+                    <label className="block text-xs font-medium text-secondary">
+                      <span className="mb-1 flex items-center gap-1.5">
+                        <FileCode className="h-3.5 w-3.5 text-accent-text" />
+                        docker-compose.yml
+                      </span>
+                      <textarea
                         required
-                        value={dockerfilePath}
-                        onChange={(e) => setDockerfilePath(e.target.value)}
-                        placeholder="Dockerfile"
-                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                        rows={10}
+                        spellCheck={false}
+                        value={composeContent}
+                        onChange={(e) => setComposeContent(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+                          e.preventDefault();
+                          const editor = e.currentTarget;
+                          const { selectionStart, selectionEnd } = editor;
+                          setComposeContent(editor.value.slice(0, selectionStart) + "  " + editor.value.slice(selectionEnd));
+                          requestAnimationFrame(() => editor.setSelectionRange(selectionStart + 2, selectionStart + 2));
+                        }}
+                        placeholder={"services:\n  web:\n    image: nginx:alpine"}
+                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
                       />
-                    </div>
+                    </label>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {deploymentMode === "Dockerfile" && (
+                      <div>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-secondary">
+                            Dockerfile Path
+                          </label>
+                          {onOpenDocs && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDocs("deployment-guide")}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
+                            >
+                              <BookOpen className="h-3 w-3" />
+                              Need a Dockerfile?
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          name="dockerfile_path"
+                          autoComplete="off"
+                          required
+                          value={dockerfilePath}
+                          onChange={(e) => setDockerfilePath(e.target.value)}
+                          placeholder="Dockerfile"
+                          className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    {deploymentMode === "GitCompose" && (
+                      <label className="block text-xs font-medium text-secondary">
+                        Compose File Path
+                        <input
+                          value={composeFilePath}
+                          onChange={(e) => setComposeFilePath(e.target.value)}
+                          placeholder="docker-compose.yml"
+                          maxLength={255}
+                          className="mt-1 w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                        />
+                      </label>
+                    )}
+                    {isCompose && (
+                      <label className="block text-xs font-medium text-secondary">
+                        Target Service Name
+                        <input
+                          value={targetServiceName}
+                          onChange={(e) => setTargetServiceName(e.target.value)}
+                          placeholder="web"
+                          required={Boolean(domain.trim())}
+                          maxLength={128}
+                          aria-describedby="compose-target-help"
+                          className="mt-1 w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+                        />
+                        <span id="compose-target-help" className="mt-1 block text-[11px] text-muted">
+                          Required for domain routing.
+                        </span>
+                      </label>
+                    )}
                     <div>
                       <label className="mb-1 block text-xs font-medium text-secondary">
                         Container Internal Port
@@ -608,6 +721,8 @@ export function AppModal({
                         ? "adguard.example.com (leave empty for VPN-only access)"
                         : isMatrixApp
                         ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
+                        : isCompose
+                        ? "app.example.com (optional)"
                         : "app.example.com (leave empty to expose a host port)"
                     }
                     className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
@@ -645,7 +760,12 @@ export function AppModal({
                   )}
                 </div>
 
-                {!isPrivateVpnApp && !isMatrixApp && !domain.trim() && (
+                {isCompose && !domain.trim() && (
+                  <p className="text-[11px] text-muted">
+                    Publish ports in your Compose file to access services directly.
+                  </p>
+                )}
+                {!isCompose && !isPrivateVpnApp && !isMatrixApp && !domain.trim() && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-secondary">
                       Fallback Host Port (optional)
@@ -861,9 +981,16 @@ export function AppModal({
                 <p className="mt-1 text-[11px] text-muted">
                   Encrypted at rest in SQLite and written to the VM as <span className="font-mono">.env</span> (chmod 600).
                 </p>
+                {isCompose && (
+                  <p className="mt-1 text-[11px] text-muted">
+                    Use <code>{"${VAR}"}</code> to interpolate values in your YAML or add <code>env_file: .env</code> to a service to pass them to its container.
+                  </p>
+                )}
                 {isEdit && (
                   <p className="mt-1 text-[11px] text-muted">
-                    Changes to ports or environment variables require container recreation. Use Save &amp; Apply to apply immediately without rebuilding.
+                    {isCompose
+                      ? "Save & Apply queues a Compose deploy with the updated settings and .env."
+                      : "Changes to ports or environment variables require container recreation. Use Save & Apply to apply immediately without rebuilding."}
                   </p>
                 )}
               </div>

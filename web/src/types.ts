@@ -481,6 +481,8 @@ export interface InstallCatalogAppRequest {
   configValues: Record<string, string>;
 }
 
+export type AppDeploymentMode = "Dockerfile" | "GitCompose" | "InlineCompose";
+
 export interface WebApp {
   id: string;
   serverId: string;
@@ -493,6 +495,9 @@ export interface WebApp {
   branch: string;
   hasGitToken: boolean;
   dockerfilePath: string;
+  deploymentMode: AppDeploymentMode;
+  composeFilePath: string | null;
+  targetServiceName: string | null;
   internalPort: number;
   domain: string | null;
   hostPort: number | null;
@@ -531,14 +536,19 @@ export interface AppImageUpdateEvent {
 
 export interface WebAppDetail extends Omit<WebApp, "hasEnvVars"> {
   envVars: string;
+  composeContent: string | null;
 }
 
 export interface CreateWebAppRequest {
   name: string;
-  repoUrl: string;
+  repoUrl?: string;
+  deploymentMode?: AppDeploymentMode;
   branch?: string;
   gitToken?: string;
   dockerfilePath?: string;
+  composeFilePath?: string;
+  composeContent?: string;
+  targetServiceName?: string;
   internalPort: number;
   domain?: string;
   hostPort?: number | null;
@@ -551,6 +561,9 @@ export interface UpdateWebAppRequest {
   gitToken?: string;
   clearGitToken?: boolean;
   dockerfilePath?: string;
+  composeFilePath?: string;
+  composeContent?: string;
+  targetServiceName?: string;
   internalPort: number;
   domain?: string;
   hostPort?: number | null;

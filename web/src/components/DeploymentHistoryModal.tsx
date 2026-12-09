@@ -4,6 +4,7 @@ import {
   History,
   GitBranch,
   GitCommitHorizontal,
+  Layers,
   Clock,
   Timer,
   Copy,
@@ -61,6 +62,7 @@ function DeploymentStatusBadge({ status }: { status: string }) {
 }
 
 export function DeploymentHistoryModal({ app, initialDeploymentId, onClose }: DeploymentHistoryModalProps) {
+  const isInlineCompose = app.deploymentMode === "InlineCompose";
   const [deployments, setDeployments] = useState<DeploymentSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -179,7 +181,7 @@ export function DeploymentHistoryModal({ app, initialDeploymentId, onClose }: De
                 Deployment History — {app.name}
               </h2>
               <p className="truncate font-mono text-[11px] text-secondary">
-                {app.repoUrl} • {app.branch}
+                {isInlineCompose ? "Docker Compose · Pasted YAML" : `${app.repoUrl} • ${app.branch}`}
               </p>
             </div>
           </div>
@@ -257,7 +259,12 @@ export function DeploymentHistoryModal({ app, initialDeploymentId, onClose }: De
                       </div>
 
                       <div className="mt-2 flex items-center gap-1.5 min-w-0">
-                        {d.commitHash ? (
+                        {isInlineCompose ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded bg-elevated px-1.5 py-0.5 text-[11px] text-secondary">
+                            <Layers className="h-3 w-3 text-accent-text" />
+                            Compose
+                          </span>
+                        ) : d.commitHash ? (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-300 ring-1 ring-strong">
                             <GitCommitHorizontal className="h-3 w-3 text-amber-400" />
                             {d.commitHash}
@@ -267,16 +274,20 @@ export function DeploymentHistoryModal({ app, initialDeploymentId, onClose }: De
                             no commit
                           </span>
                         )}
-                        <span className="truncate text-xs text-primary" title={d.commitMessage ?? undefined}>
-                          {d.commitMessage || "No commit message"}
-                        </span>
+                        {!isInlineCompose && (
+                          <span className="truncate text-xs text-primary" title={d.commitMessage ?? undefined}>
+                            {d.commitMessage || "No commit message"}
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-                        <span className="inline-flex items-center gap-1 rounded bg-elevated/70 px-1.5 py-0.5 font-mono text-[10px] text-secondary">
-                          <GitBranch className="h-2.5 w-2.5 text-accent-text" />
-                          {d.branch}
-                        </span>
+                        {d.branch && (
+                          <span className="inline-flex items-center gap-1 rounded bg-elevated/70 px-1.5 py-0.5 font-mono text-[10px] text-secondary">
+                            <GitBranch className="h-2.5 w-2.5 text-accent-text" />
+                            {d.branch}
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" />
                           {new Date(d.startedAt).toLocaleString()}
