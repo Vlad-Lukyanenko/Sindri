@@ -87,6 +87,28 @@ public partial class ServersController(
         return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
     }
 
+    [HttpPost("{id:guid}/dns/verify")]
+    public async Task<ActionResult<DnsVerificationResult>> VerifyDns(
+        Guid id,
+        [FromBody] VerifyDnsRequest request,
+        [FromServices] DnsVerificationService dns,
+        CancellationToken ct)
+    {
+        var domain = DnsVerificationService.NormalizeDomain(request.Domain);
+        if (domain is null)
+        {
+            return BadRequest(new { error = "Enter a valid domain (e.g. app.example.com)." });
+        }
+
+        var host = await db.Servers.Where(server => server.Id == id).Select(server => server.Host).SingleOrDefaultAsync(ct);
+        if (host is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        return await dns.VerifyAsync(domain, host, ct);
+    }
+
     [HttpPut("reorder")]
     public async Task<IActionResult> Reorder([FromBody] ReorderServersRequest request, CancellationToken ct)
     {

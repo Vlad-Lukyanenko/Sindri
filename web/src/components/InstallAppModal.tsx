@@ -32,6 +32,7 @@ import {
 } from "../docs/docsRegistry";
 import type { CatalogAppTemplate, Server, ServerMetrics, WebApp } from "../types";
 import { CatalogMemoryWarning, CatalogResourceBadges, CatalogResourceSummary } from "./CatalogResourceInfo";
+import { DomainDnsCheck, normalizeCustomDomain, useDomainDnsCheck } from "./DomainDnsCheck";
 
 interface InstallAppModalProps {
   server: Server;
@@ -154,7 +155,10 @@ export function InstallAppModal({
   const [revealedFields, setRevealedFields] = useState<Record<string, boolean>>({});
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDnsInstall, setPendingDnsInstall] = useState(false);
   const compatibility = selectedTemplate ? architectureCompatibility(selectedTemplate, server) : null;
+  const normalizedDomain = selectedTemplate ? normalizeCustomDomain(domain) : null;
+  const dns = useDomainDnsCheck(server, normalizedDomain, true);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -257,10 +261,10 @@ export function InstallAppModal({
     setRevealedFields({});
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const install = async (overrideDns = false) => {
     if (!selectedTemplate || installing || compatibility?.blocked) return;
     setError(null);
+    setPendingDnsInstall(false);
 
     const trimmedName = appName.trim().toLowerCase();
     if (
@@ -293,7 +297,15 @@ export function InstallAppModal({
       }
     }
 
-    const trimmedDomain = domain.trim().toLowerCase();
+    if (domain.trim() && !normalizedDomain) {
+      setError("Enter a valid custom domain (e.g. app.example.com).");
+      return;
+    }
+    if (normalizedDomain?.startsWith("*.")) {
+      setError("Enter a specific hostname to attach it with automatic HTTPS. You can still check wildcard DNS.");
+      return;
+    }
+    const trimmedDomain = normalizedDomain ?? "";
     if (selectedTemplate.requireDomain && !trimmedDomain) {
       setError(`A custom domain is required for ${selectedTemplate.name}.`);
       return;
@@ -310,6 +322,14 @@ export function InstallAppModal({
 
     setInstalling(true);
     try {
+      if (trimmedDomain && !overrideDns) {
+        const verification = await dns.check();
+        if (!verification?.isMatch) {
+          if (verification) setPendingDnsInstall(true);
+          return;
+        }
+      }
+
       const created = await appsApi.installCatalog(server.id, {
         templateId: selectedTemplate.id,
         name: trimmedName,
@@ -325,6 +345,11 @@ export function InstallAppModal({
     } finally {
       setInstalling(false);
     }
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void install();
   };
 
   return (
@@ -347,6 +372,7 @@ export function InstallAppModal({
                   onClick={() => {
                     setSelectedTemplate(null);
                     setError(null);
+                    setPendingDnsInstall(false);
                   }}
                   className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-elevated px-2.5 py-1 text-xs font-medium text-secondary transition hover:border-strong hover:text-primary disabled:opacity-50 cursor-pointer"
                 >
@@ -860,7 +886,10 @@ export function InstallAppModal({
                     required={Boolean(selectedTemplate.requireDomain)}
                     disabled={installing}
                     value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
+                    onChange={(e) => {
+                      setDomain(e.target.value);
+                      setPendingDnsInstall(false);
+                    }}
                     placeholder={
                       DOMAIN_EXAMPLES[selectedTemplate.id] ?? (selectedTemplate.id === "matrix"
                         ? "matrix.sindrilab.dev (required for Element X & HTTPS discovery)"
@@ -935,11 +964,21 @@ export function InstallAppModal({
                       </>
                     )}
                     {!server.caddyEnabled && domain.trim() && (
-                      <span className="ml-1 text-amber-300">
+                      <span className="ml-1 text-warning">
                         Remember to click &ldquo;Enable Auto-HTTPS&rdquo; in the server header.
                       </span>
                     )}
                   </p>
+                  {domain.trim() && (
+                    <DomainDnsCheck
+                      dns={dns}
+                      disabled={installing || !normalizedDomain}
+                      confirmation={pendingDnsInstall ? {
+                        label: "Install Anyway",
+                        onContinue: () => void install(true),
+                      } : undefined}
+                    />
+                  )}
                 </div>
 
                 {selectedTemplate.exposeHostWebPort && !domain.trim() && (

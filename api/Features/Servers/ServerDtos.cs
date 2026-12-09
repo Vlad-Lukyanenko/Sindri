@@ -3,6 +3,16 @@ using DevOpsTools.Api.Data;
 
 namespace DevOpsTools.Api.Features.Servers;
 
+public record VerifyDnsRequest([Required, MaxLength(2048)] string Domain);
+
+public record DnsVerificationResult(
+    string Domain,
+    string? ExpectedIp,
+    string[] ResolvedIps,
+    string Status,
+    bool IsMatch,
+    string Message);
+
 public record ServerDto(
     Guid Id,
     string Name,

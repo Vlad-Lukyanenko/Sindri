@@ -16,6 +16,7 @@ import type {
   DeployedService,
   DeploymentDetail,
   DeploymentSummary,
+  DnsVerificationResult,
   DockerPruneResult,
   HardeningActionResult,
   InstallCatalogAppRequest,
@@ -201,6 +202,12 @@ export const authApi = {
 export const serversApi = {
   list: () => request<Server[]>("/api/servers"),
   getById: (id: string) => request<Server>(`/api/servers/${id}`),
+  verifyDns: (id: string, domain: string, signal: AbortSignal) =>
+    request<DnsVerificationResult>(`/api/servers/${id}/dns/verify`, {
+      method: "POST",
+      body: JSON.stringify({ domain }),
+      signal,
+    }),
   create: (data: CreateServerRequest) =>
     request<Server>("/api/servers", {
       method: "POST",

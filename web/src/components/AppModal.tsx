@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen } from "lucide-react";
 import { appsApi, servicesApi } from "../api";
+import { DomainDnsCheck, normalizeCustomDomain, useDomainDnsCheck } from "./DomainDnsCheck";
 import type {
   CreateWebAppRequest,
   Server,
@@ -20,6 +21,12 @@ interface AppModalProps {
 
 const APP_NAME_REGEX = /^[a-z0-9-]+$/;
 const DB_NAME_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
+type SaveMode = "save" | "deploy" | "apply";
+const DNS_OVERRIDE_LABELS: Record<SaveMode, string> = {
+  save: "Save Anyway",
+  deploy: "Deploy Anyway",
+  apply: "Save & Apply Anyway",
+};
 
 function suggestDbName(appName: string, fallback: string | null): string {
   const sanitized = appName
@@ -89,6 +96,7 @@ export function AppModal({
     String(editingApp?.internalPort ?? 8080)
   );
   const [domain, setDomain] = useState(editingApp?.domain ?? "");
+  const [savedDomain, setSavedDomain] = useState(editingApp?.domain ?? "");
   const [hostPort, setHostPort] = useState(
     editingApp?.hostPort ? String(editingApp.hostPort) : ""
   );
@@ -96,7 +104,11 @@ export function AppModal({
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDnsMode, setPendingDnsMode] = useState<SaveMode | null>(null);
   const busy = saving || applying;
+  const normalizedDomain = normalizeCustomDomain(domain);
+  const domainChanged = normalizedDomain !== normalizeCustomDomain(savedDomain);
+  const dns = useDomainDnsCheck(server, normalizedDomain, !loadingDetail && domainChanged);
 
   // + Link Service popover state (metadata-driven via GET /services/link-presets)
   const [linkOpen, setLinkOpen] = useState(false);
@@ -212,6 +224,7 @@ export function AppModal({
         setDockerfilePath(detail.dockerfilePath);
         setInternalPort(String(detail.internalPort));
         setDomain(detail.domain ?? "");
+        setSavedDomain(detail.domain ?? "");
         setHostPort(detail.hostPort ? String(detail.hostPort) : "");
         setEnvVars(detail.envVars);
       })
@@ -229,8 +242,10 @@ export function AppModal({
     };
   }, [editingApp, server.id]);
 
-  const submitForm = async (mode: "save" | "deploy" | "apply") => {
+  const submitForm = async (mode: SaveMode, overrideDns = false) => {
+    if (busy || loadingDetail) return;
     setError(null);
+    setPendingDnsMode(null);
 
     const trimmedName = name.trim().toLowerCase();
     if (!isEdit) {
@@ -255,7 +270,15 @@ export function AppModal({
       return;
     }
 
-    const trimmedDomain = domain.trim().toLowerCase();
+    if (domain.trim() && !normalizedDomain) {
+      setError("Enter a valid custom domain (e.g. app.example.com).");
+      return;
+    }
+    if (normalizedDomain?.startsWith("*.")) {
+      setError("Enter a specific hostname to attach it with automatic HTTPS. You can still check wildcard DNS.");
+      return;
+    }
+    const trimmedDomain = normalizedDomain ?? "";
     if (isMatrixApp && !trimmedDomain) {
       setError("A custom domain is required for Matrix (Synapse).");
       return;
@@ -280,6 +303,14 @@ export function AppModal({
     }
 
     try {
+      if (trimmedDomain && domainChanged && !overrideDns) {
+        const verification = await dns.check();
+        if (!verification?.isMatch) {
+          if (verification) setPendingDnsMode(mode);
+          return;
+        }
+      }
+
       if (isEdit && editingApp) {
         const payload: UpdateWebAppRequest = isCatalog
           ? {
@@ -360,7 +391,8 @@ export function AppModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary cursor-pointer"
+            disabled={busy}
+            className="rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -546,7 +578,7 @@ export function AppModal({
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-secondary">
-                      <Globe className="h-3.5 w-3.5 text-emerald-400" />
+                      <Globe className="h-3.5 w-3.5 text-accent-text" />
                       Custom Domain (Auto-HTTPS via Caddy)
                     </label>
                     {onOpenDocs && (
@@ -565,8 +597,12 @@ export function AppModal({
                     name="app_custom_domain"
                     autoComplete="off"
                     required={isMatrixApp}
+                    disabled={busy}
                     value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
+                    onChange={(e) => {
+                      setDomain(e.target.value);
+                      setPendingDnsMode(null);
+                    }}
                     placeholder={
                       isPrivateVpnApp
                         ? "adguard.example.com (leave empty for VPN-only access)"
@@ -592,11 +628,21 @@ export function AppModal({
                       </>
                     )}
                     {!server.caddyEnabled && domain.trim() && (
-                      <span className="ml-1 text-amber-300">
+                      <span className="ml-1 text-warning">
                         Remember to click &ldquo;Enable Auto-HTTPS&rdquo; in the server header.
                       </span>
                     )}
                   </p>
+                  {domain.trim() && (
+                    <DomainDnsCheck
+                      dns={dns}
+                      disabled={busy || !normalizedDomain}
+                      confirmation={pendingDnsMode ? {
+                        label: DNS_OVERRIDE_LABELS[pendingDnsMode],
+                        onContinue: () => void submitForm(pendingDnsMode, true),
+                      } : undefined}
+                    />
+                  )}
                 </div>
 
                 {!isPrivateVpnApp && !isMatrixApp && !domain.trim() && (

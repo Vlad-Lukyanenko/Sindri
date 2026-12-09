@@ -80,6 +80,11 @@ builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient<DnsVerificationService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(4);
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/dns-json");
+}).ConfigurePrimaryHttpMessageHandler(DnsVerificationService.CreateHandler);
 builder.Services.AddHttpClient(nameof(AppImageRegistry), client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<TelegramNotificationService>();

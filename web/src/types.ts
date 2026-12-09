@@ -12,6 +12,15 @@ export interface UserPreferences {
   theme: ThemeId;
 }
 
+export interface DnsVerificationResult {
+  domain: string;
+  expectedIp: string | null;
+  resolvedIps: string[];
+  status: "Matched" | "Mismatch" | "NotFound" | "Error";
+  isMatch: boolean;
+  message: string;
+}
+
 export interface Server {
   id: string;
   name: string;
