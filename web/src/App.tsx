@@ -208,6 +208,7 @@ export default function App() {
 
   const [testing, setTesting] = useState(false);
   const [enablingCaddy, setEnablingCaddy] = useState(false);
+  const [togglingMonitoring, setTogglingMonitoring] = useState(false);
   const [refreshingServer, setRefreshingServer] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResponse | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(null);
@@ -662,6 +663,35 @@ export default function App() {
       });
     } finally {
       setEnablingCaddy(false);
+    }
+  };
+
+  const handleToggleServerMonitoring = async () => {
+    if (!selectedServer) return;
+    setTogglingMonitoring(true);
+    try {
+      const updated = await serversApi.toggleMonitoring(
+        selectedServer.id,
+        !selectedServer.isMonitoringEnabled
+      );
+      setServers((prev) =>
+        prev.map((s) => (s.id === updated.id ? updated : s))
+      );
+      showToast(
+        updated.isMonitoringEnabled
+          ? `Monitoring opted in for "${updated.name}".`
+          : `Monitoring disabled for "${updated.name}".`,
+        "success"
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Failed to toggle VM monitoring.",
+        "error"
+      );
+    } finally {
+      setTogglingMonitoring(false);
     }
   };
 
@@ -1140,11 +1170,13 @@ export default function App() {
               server={selectedServer}
               testing={testing}
               enablingCaddy={enablingCaddy}
+              togglingMonitoring={togglingMonitoring}
               refreshing={loadingContainers || refreshingServer}
               hardeningWarningsCount={hardeningAudit?.warningsCount ?? null}
               testResult={testResult}
               mobileSpecsCollapsed={mobileSpecsCollapsed}
               onToggleMobileSpecs={handleToggleMobileSpecs}
+              onToggleMonitoring={() => void handleToggleServerMonitoring()}
               onTestConnection={handleTestConnection}
               onOpenHardening={() => setHardeningOpen(true)}
               onInstallDocker={handleInstallDocker}
@@ -1509,6 +1541,8 @@ export default function App() {
         <SettingsModal
           currentTheme={theme}
           userEmail={authStatus.email ?? ""}
+          monitoredServersCount={servers.filter((s) => s.isMonitoringEnabled).length}
+          totalServersCount={servers.length}
           savingTheme={savingTheme}
           themeError={themeError}
           canInstallPwa={canInstallPwa}

@@ -1,4 +1,5 @@
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Features.Services;
@@ -75,6 +76,10 @@ builder.Services.AddSingleton<IServiceLinkProvider, RabbitMqServiceLinkProvider>
 builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<TelegramNotificationService>();
+builder.Services.AddSingleton<MonitoringControlService>();
+builder.Services.AddHostedService<ServerMonitoringBackgroundService>();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 

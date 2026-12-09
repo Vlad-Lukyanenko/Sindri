@@ -10,6 +10,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DeploymentRecord> DeploymentRecords => Set<DeploymentRecord>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
+    public DbSet<AlertSettings> AlertSettings => Set<AlertSettings>();
+    public DbSet<ActiveIncident> ActiveIncidents => Set<ActiveIncident>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -23,6 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.EncryptedPrivateKey).IsRequired();
             entity.Property(s => s.DockerInstalled).HasDefaultValue(false);
             entity.Property(s => s.CaddyEnabled).HasDefaultValue(false);
+            entity.Property(s => s.IsMonitoringEnabled).HasDefaultValue(false);
             entity.Property(s => s.OsInfo).HasMaxLength(255);
             entity.Property(s => s.PanelDomain).HasMaxLength(255);
             entity.Property(s => s.PanelRepoUrl).HasMaxLength(500);
@@ -125,6 +128,36 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasOne(t => t.User)
                 .WithMany()
                 .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AlertSettings>(entity =>
+        {
+            entity.HasKey(a => a.Id);
+            entity.Property(a => a.IsEnabled).HasDefaultValue(false);
+            entity.Property(a => a.TelegramBotToken).HasMaxLength(1000);
+            entity.Property(a => a.TelegramChatId).HasMaxLength(120);
+            entity.Property(a => a.DeadManSwitchUrl).HasMaxLength(500);
+            entity.Property(a => a.CheckIntervalSeconds).HasDefaultValue(60);
+            entity.Property(a => a.DiskThresholdPercent).HasDefaultValue(85);
+            entity.Property(a => a.CpuThresholdPercent).HasDefaultValue(90);
+            entity.Property(a => a.RamThresholdPercent).HasDefaultValue(90);
+            entity.Property(a => a.SustainedMinutes).HasDefaultValue(5);
+        });
+
+        modelBuilder.Entity<ActiveIncident>(entity =>
+        {
+            entity.HasKey(i => i.Id);
+            entity.Property(i => i.IncidentKey).IsRequired().HasMaxLength(160);
+            entity.Property(i => i.Summary).IsRequired().HasMaxLength(500);
+            entity.Property(i => i.FiredAtUtc).IsRequired();
+
+            entity.HasIndex(i => new { i.ServerId, i.IncidentKey, i.ResolvedAtUtc });
+            entity.HasIndex(i => i.FiredAtUtc);
+
+            entity.HasOne(i => i.Server)
+                .WithMany()
+                .HasForeignKey(i => i.ServerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

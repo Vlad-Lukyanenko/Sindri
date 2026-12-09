@@ -1,16 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  AlertTriangle,
+  Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Eye,
+  EyeOff,
+  Loader2,
   Palette,
+  RefreshCw,
+  Send,
   Settings as SettingsIcon,
+  SlidersHorizontal,
   Smartphone,
   X,
 } from "lucide-react";
+import { alertsApi } from "../api";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
+import type { ActiveIncident, AlertSettings } from "../types";
 
-type SettingsSectionId = "appearance";
+export type SettingsSectionId = "appearance" | "alerts";
 
 interface SettingsSection {
   id: SettingsSectionId;
@@ -26,11 +38,21 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     description: "Customize the color theme and visual style of SindriLab.",
     icon: Palette,
   },
+  {
+    id: "alerts",
+    label: "Alerts & Monitoring",
+    description:
+      "Configure opt-in background VM & container health checks, Telegram notifications, and Dead Man's Switch pings.",
+    icon: Bell,
+  },
 ] as const;
 
 interface SettingsModalProps {
   currentTheme: ThemeId;
   userEmail: string;
+  initialSection?: SettingsSectionId;
+  monitoredServersCount?: number;
+  totalServersCount?: number;
   savingTheme?: boolean;
   themeError?: string | null;
   canInstallPwa?: boolean;
@@ -136,9 +158,23 @@ function ThemePreviewSwatch({ theme }: { theme: ThemeDefinition }) {
   );
 }
 
+function formatIncidentTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function SettingsModal({
   currentTheme,
   userEmail,
+  initialSection = "appearance",
+  monitoredServersCount = 0,
+  totalServersCount = 0,
   savingTheme = false,
   themeError = null,
   canInstallPwa = false,
@@ -148,7 +184,102 @@ export function SettingsModal({
   onInstallPwa,
   onClose,
 }: SettingsModalProps) {
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>("appearance");
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
+
+  // Alerts & Monitoring state
+  const [loadingAlerts, setLoadingAlerts] = useState(false);
+  const [alertsLoaded, setAlertsLoaded] = useState(false);
+  const [alertsLoadError, setAlertsLoadError] = useState<string | null>(null);
+
+  const [isEnabled, setIsEnabled] = useState(false);
+  const [hasSavedToken, setHasSavedToken] = useState(false);
+  const [maskedToken, setMaskedToken] = useState<string | null>(null);
+  const [telegramBotToken, setTelegramBotToken] = useState("");
+  const [showBotToken, setShowBotToken] = useState(false);
+  const [clearTelegramBotToken, setClearTelegramBotToken] = useState(false);
+  const [telegramChatId, setTelegramChatId] = useState("");
+  const [deadManSwitchUrl, setDeadManSwitchUrl] = useState("");
+  const [checkIntervalSeconds, setCheckIntervalSeconds] = useState("60");
+  const [diskThresholdPercent, setDiskThresholdPercent] = useState("85");
+  const [cpuThresholdPercent, setCpuThresholdPercent] = useState("90");
+  const [ramThresholdPercent, setRamThresholdPercent] = useState("90");
+  const [sustainedMinutes, setSustainedMinutes] = useState("5");
+
+  const [thresholdsOpen, setThresholdsOpen] = useState(false);
+  const [incidentsOpen, setIncidentsOpen] = useState(false);
+  const [incidents, setIncidents] = useState<ActiveIncident[]>([]);
+  const [loadingIncidents, setLoadingIncidents] = useState(false);
+
+  const [savingAlerts, setSavingAlerts] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const [sendingTest, setSendingTest] = useState(false);
+  const [testFeedback, setTestFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const applySettingsToForm = useCallback((settings: AlertSettings) => {
+    setIsEnabled(settings.isEnabled);
+    setHasSavedToken(settings.hasTelegramBotToken);
+    setMaskedToken(settings.telegramBotTokenMasked);
+    setTelegramBotToken("");
+    setClearTelegramBotToken(false);
+    setTelegramChatId(settings.telegramChatId ?? "");
+    setDeadManSwitchUrl(settings.deadManSwitchUrl ?? "");
+    setCheckIntervalSeconds(String(settings.checkIntervalSeconds));
+    setDiskThresholdPercent(String(settings.diskThresholdPercent));
+    setCpuThresholdPercent(String(settings.cpuThresholdPercent));
+    setRamThresholdPercent(String(settings.ramThresholdPercent));
+    setSustainedMinutes(String(settings.sustainedMinutes));
+  }, []);
+
+  const loadIncidents = useCallback(async () => {
+    setLoadingIncidents(true);
+    try {
+      const list = await alertsApi.getIncidents({ limit: 20 });
+      setIncidents(list);
+      if (list.some((i) => i.isActive)) {
+        setIncidentsOpen(true);
+      }
+    } catch {
+      // Non-fatal if incidents fail to load
+    } finally {
+      setLoadingIncidents(false);
+    }
+  }, []);
+
+  const loadAlertSettings = useCallback(async () => {
+    setLoadingAlerts(true);
+    setAlertsLoadError(null);
+    try {
+      const [settings, incidentList] = await Promise.all([
+        alertsApi.getSettings(),
+        alertsApi.getIncidents({ limit: 20 }).catch(() => [] as ActiveIncident[]),
+      ]);
+      applySettingsToForm(settings);
+      setIncidents(incidentList);
+      if (incidentList.some((i) => i.isActive)) {
+        setIncidentsOpen(true);
+      }
+      setAlertsLoaded(true);
+    } catch (err) {
+      setAlertsLoadError(
+        err instanceof Error ? err.message : "Failed to load alert settings."
+      );
+    } finally {
+      setLoadingAlerts(false);
+    }
+  }, [applySettingsToForm]);
+
+  useEffect(() => {
+    if (activeSection === "alerts" && !alertsLoaded && !loadingAlerts) {
+      void loadAlertSettings();
+    }
+  }, [activeSection, alertsLoaded, loadingAlerts, loadAlertSettings]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -160,8 +291,120 @@ export function SettingsModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
+  const handleSendTestAlert = async () => {
+    setTestFeedback(null);
+    setSendingTest(true);
+    try {
+      const res = await alertsApi.sendTest({
+        telegramBotToken: clearTelegramBotToken
+          ? ""
+          : telegramBotToken.trim() || undefined,
+        telegramChatId: telegramChatId.trim() || undefined,
+      });
+      setTestFeedback({
+        type: "success",
+        message: res.message || "Test alert sent to Telegram successfully.",
+      });
+    } catch (err) {
+      setTestFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to send test alert.",
+      });
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
+  const handleSaveAlerts = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaveFeedback(null);
+
+    const parsedInterval = Number(checkIntervalSeconds);
+    const parsedDisk = Number(diskThresholdPercent);
+    const parsedCpu = Number(cpuThresholdPercent);
+    const parsedRam = Number(ramThresholdPercent);
+    const parsedSustained = Number(sustainedMinutes);
+
+    if (!Number.isInteger(parsedDisk) || parsedDisk < 10 || parsedDisk > 99) {
+      setSaveFeedback({
+        type: "error",
+        message: "Disk % threshold must be an integer between 10 and 99.",
+      });
+      setThresholdsOpen(true);
+      return;
+    }
+    if (!Number.isInteger(parsedCpu) || parsedCpu < 10 || parsedCpu > 100) {
+      setSaveFeedback({
+        type: "error",
+        message: "CPU % threshold must be an integer between 10 and 100.",
+      });
+      setThresholdsOpen(true);
+      return;
+    }
+    if (!Number.isInteger(parsedRam) || parsedRam < 10 || parsedRam > 100) {
+      setSaveFeedback({
+        type: "error",
+        message: "RAM % threshold must be an integer between 10 and 100.",
+      });
+      setThresholdsOpen(true);
+      return;
+    }
+    if (!Number.isInteger(parsedSustained) || parsedSustained < 1 || parsedSustained > 120) {
+      setSaveFeedback({
+        type: "error",
+        message: "Sustained Minutes must be between 1 and 120.",
+      });
+      setThresholdsOpen(true);
+      return;
+    }
+    if (!Number.isInteger(parsedInterval) || parsedInterval < 15 || parsedInterval > 3600) {
+      setSaveFeedback({
+        type: "error",
+        message: "Check Interval must be between 15 and 3600 seconds.",
+      });
+      setThresholdsOpen(true);
+      return;
+    }
+
+    setSavingAlerts(true);
+    try {
+      const updated = await alertsApi.updateSettings({
+        isEnabled,
+        telegramBotToken: clearTelegramBotToken
+          ? undefined
+          : telegramBotToken.trim() || undefined,
+        clearTelegramBotToken,
+        telegramChatId: telegramChatId.trim() || null,
+        deadManSwitchUrl: deadManSwitchUrl.trim() || null,
+        checkIntervalSeconds: parsedInterval,
+        diskThresholdPercent: parsedDisk,
+        cpuThresholdPercent: parsedCpu,
+        ramThresholdPercent: parsedRam,
+        sustainedMinutes: parsedSustained,
+      });
+      applySettingsToForm(updated);
+      setSaveFeedback({
+        type: "success",
+        message: updated.isEnabled
+          ? "Alert & monitoring settings saved. Background polling is active for opted-in VMs."
+          : "Alert & monitoring settings saved (background monitoring is disabled).",
+      });
+    } catch (err) {
+      setSaveFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to save alert settings.",
+      });
+    } finally {
+      setSavingAlerts(false);
+    }
+  };
+
   const currentSection =
     SETTINGS_SECTIONS.find((s) => s.id === activeSection) ?? SETTINGS_SECTIONS[0];
+
+  const activeIncidentsCount = incidents.filter((i) => i.isActive).length;
 
   return (
     <div
@@ -197,8 +440,8 @@ export function SettingsModal({
 
         {/* Body with extensible sidebar sections */}
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav className="shrink-0 border-b border-subtle bg-sidebar/60 p-3 sm:w-48 sm:border-b-0 sm:border-r">
-            <div className="flex gap-1 sm:flex-col">
+          <nav className="shrink-0 border-b border-subtle bg-sidebar/60 p-3 sm:w-52 sm:border-b-0 sm:border-r">
+            <div className="flex gap-1 overflow-x-auto sm:flex-col">
               {SETTINGS_SECTIONS.map((section) => {
                 const Icon = section.icon;
                 const isActive = section.id === activeSection;
@@ -207,7 +450,7 @@ export function SettingsModal({
                     key={section.id}
                     type="button"
                     onClick={() => setActiveSection(section.id)}
-                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                    className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
                       isActive
                         ? "bg-elevated text-primary ring-1 ring-accent/40"
                         : "text-secondary hover:bg-card-hover/60 hover:text-primary"
@@ -218,7 +461,7 @@ export function SettingsModal({
                         isActive ? "text-accent-text" : "text-muted"
                       }`}
                     />
-                    <span>{section.label}</span>
+                    <span className="whitespace-nowrap">{section.label}</span>
                   </button>
                 );
               })}
@@ -352,6 +595,485 @@ export function SettingsModal({
                     )}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {activeSection === "alerts" && (
+              <div>
+                {loadingAlerts ? (
+                  <div className="flex items-center justify-center py-12 text-xs text-secondary">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-accent-text" />
+                    Loading alert settings...
+                  </div>
+                ) : alertsLoadError ? (
+                  <div className="space-y-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-300">
+                    <div className="flex items-center gap-2 font-medium">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                      <span>{alertsLoadError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadAlertSettings()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary hover:bg-card-hover cursor-pointer"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Retry
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveAlerts} className="space-y-4">
+                    {/* Top Master Switch */}
+                    <div
+                      className={`flex items-start justify-between gap-4 rounded-xl border p-3.5 transition ${
+                        isEnabled
+                          ? "border-accent/40 bg-accent/10"
+                          : "border-subtle bg-app/50"
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-primary">
+                            Enable Background Monitoring &amp; Alerts
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                              isEnabled
+                                ? "bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"
+                                : "bg-elevated text-muted ring-1 ring-subtle"
+                            }`}
+                          >
+                            {isEnabled ? "Active" : "Disabled"}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-secondary">
+                          Disabled by default. Polls opted-in VMs via SSH and sends state-change alerts to Telegram.
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {totalServersCount === 0
+                            ? "No VMs registered yet."
+                            : `${monitoredServersCount} of ${totalServersCount} registered ${
+                                totalServersCount === 1 ? "VM" : "VMs"
+                              } opted in via "Monitor this VM".`}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isEnabled}
+                        aria-label="Enable Background Monitoring & Alerts"
+                        onClick={() => {
+                          setIsEnabled((prev) => !prev);
+                          setSaveFeedback(null);
+                        }}
+                        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer ${
+                          isEnabled
+                            ? "border-accent bg-accent"
+                            : "border-strong bg-elevated"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 rounded-full shadow-xs transition-transform ${
+                            isEnabled
+                              ? "translate-x-[23px] bg-white"
+                              : "translate-x-[3px] bg-secondary"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* Telegram Configuration */}
+                    <div className="space-y-3 rounded-xl border border-subtle bg-app/40 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                          Telegram Notifications
+                        </h4>
+                        {hasSavedToken && !clearTelegramBotToken && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Token Saved
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-secondary">
+                            Telegram Bot Token
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showBotToken ? "text" : "password"}
+                              name="telegram_bot_token"
+                              autoComplete="new-password"
+                              data-1p-ignore="true"
+                              data-lpignore="true"
+                              disabled={clearTelegramBotToken}
+                              value={telegramBotToken}
+                              onChange={(e) => {
+                                setTelegramBotToken(e.target.value);
+                                setSaveFeedback(null);
+                                setTestFeedback(null);
+                              }}
+                              placeholder={
+                                hasSavedToken && !clearTelegramBotToken
+                                  ? `${maskedToken ?? "••••••••"} (keep saved)`
+                                  : "123456789:ABCdefGHIjklMNO..."
+                              }
+                              className="w-full rounded-lg border border-strong bg-input py-2 pl-3 pr-9 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowBotToken((v) => !v)}
+                              disabled={clearTelegramBotToken}
+                              title={showBotToken ? "Hide token" : "Show token"}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted transition hover:text-primary disabled:opacity-40 cursor-pointer"
+                            >
+                              {showBotToken ? (
+                                <EyeOff className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          {hasSavedToken && (
+                            <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-secondary cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={clearTelegramBotToken}
+                                onChange={(e) => {
+                                  setClearTelegramBotToken(e.target.checked);
+                                  setSaveFeedback(null);
+                                }}
+                                className="rounded border-strong bg-input"
+                              />
+                              Remove saved bot token
+                            </label>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-secondary">
+                            Telegram Chat ID
+                          </label>
+                          <input
+                            type="text"
+                            name="telegram_chat_id"
+                            autoComplete="off"
+                            data-1p-ignore="true"
+                            data-lpignore="true"
+                            value={telegramChatId}
+                            onChange={(e) => {
+                              setTelegramChatId(e.target.value);
+                              setSaveFeedback(null);
+                              setTestFeedback(null);
+                            }}
+                            placeholder="-1001234567890 or 123456789"
+                            className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <p className="text-[11px] text-muted">
+                          Alerts only fire on state changes (🚨 FIRING and ✅ RESOLVED).
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleSendTestAlert()}
+                          disabled={sendingTest}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+                        >
+                          {sendingTest ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5 text-accent-text" />
+                          )}
+                          <span>{sendingTest ? "Sending..." : "Send Test Alert"}</span>
+                        </button>
+                      </div>
+
+                      {testFeedback && (
+                        <div
+                          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                            testFeedback.type === "success"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                              : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                          }`}
+                        >
+                          {testFeedback.type === "success" ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : (
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                          )}
+                          <span className="break-words">{testFeedback.message}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Dead Man's Switch */}
+                    <div className="rounded-xl border border-subtle bg-app/40 p-4">
+                      <label className="mb-1 block text-xs font-medium text-secondary">
+                        Dead Man&apos;s Switch URL (optional)
+                      </label>
+                      <input
+                        type="url"
+                        name="dead_man_switch_url"
+                        autoComplete="off"
+                        value={deadManSwitchUrl}
+                        onChange={(e) => {
+                          setDeadManSwitchUrl(e.target.value);
+                          setSaveFeedback(null);
+                        }}
+                        placeholder="https://hc-ping.com/your-uuid"
+                        className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
+                      />
+                      <p className="mt-1.5 text-[11px] text-muted">
+                        Sends an HTTP GET heartbeat at the end of every completed monitoring cycle (Healthchecks.io, Uptime Kuma, Cronitor).
+                      </p>
+                    </div>
+
+                    {/* Collapsible Thresholds & Interval */}
+                    <div className="overflow-hidden rounded-xl border border-subtle bg-app/40">
+                      <button
+                        type="button"
+                        onClick={() => setThresholdsOpen((open) => !open)}
+                        aria-expanded={thresholdsOpen}
+                        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-card-hover/50 cursor-pointer"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+                          <span className="text-xs font-medium text-primary">
+                            Thresholds &amp; Polling Interval
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="hidden font-mono text-[11px] text-muted sm:inline">
+                            Disk {diskThresholdPercent}% · CPU {cpuThresholdPercent}% · RAM {ramThresholdPercent}% · {sustainedMinutes}m
+                          </span>
+                          {thresholdsOpen ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-muted" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-muted" />
+                          )}
+                        </div>
+                      </button>
+
+                      {thresholdsOpen && (
+                        <div className="border-t border-subtle px-4 pb-4 pt-3">
+                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-secondary">
+                                Disk %
+                              </label>
+                              <input
+                                type="number"
+                                min={10}
+                                max={99}
+                                value={diskThresholdPercent}
+                                onChange={(e) => {
+                                  setDiskThresholdPercent(e.target.value);
+                                  setSaveFeedback(null);
+                                }}
+                                className="w-full rounded-lg border border-strong bg-input px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-secondary">
+                                CPU %
+                              </label>
+                              <input
+                                type="number"
+                                min={10}
+                                max={100}
+                                value={cpuThresholdPercent}
+                                onChange={(e) => {
+                                  setCpuThresholdPercent(e.target.value);
+                                  setSaveFeedback(null);
+                                }}
+                                className="w-full rounded-lg border border-strong bg-input px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-secondary">
+                                RAM %
+                              </label>
+                              <input
+                                type="number"
+                                min={10}
+                                max={100}
+                                value={ramThresholdPercent}
+                                onChange={(e) => {
+                                  setRamThresholdPercent(e.target.value);
+                                  setSaveFeedback(null);
+                                }}
+                                className="w-full rounded-lg border border-strong bg-input px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-secondary">
+                                Sustained Minutes
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={120}
+                                value={sustainedMinutes}
+                                onChange={(e) => {
+                                  setSustainedMinutes(e.target.value);
+                                  setSaveFeedback(null);
+                                }}
+                                className="w-full rounded-lg border border-strong bg-input px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                              />
+                            </div>
+
+                            <div className="col-span-2 sm:col-span-1">
+                              <label className="mb-1 block text-[11px] font-medium text-secondary">
+                                Interval (sec)
+                              </label>
+                              <input
+                                type="number"
+                                min={15}
+                                max={3600}
+                                value={checkIntervalSeconds}
+                                onChange={(e) => {
+                                  setCheckIntervalSeconds(e.target.value);
+                                  setSaveFeedback(null);
+                                }}
+                                className="w-full rounded-lg border border-strong bg-input px-2.5 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+                            CPU &amp; RAM fire only after breaching continuously for Sustained Minutes. Resource alerts clear once usage drops 5% below threshold; VM offline fires after 2 consecutive failed SSH checks.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {saveFeedback && (
+                      <div
+                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          saveFeedback.type === "success"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                        }`}
+                      >
+                        {saveFeedback.type === "success" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        ) : (
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                        )}
+                        <span>{saveFeedback.message}</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="submit"
+                        disabled={savingAlerts}
+                        className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingAlerts && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>{savingAlerts ? "Saving..." : "Save Alert Settings"}</span>
+                      </button>
+                    </div>
+
+                    {/* Recent / Active Incidents */}
+                    <div className="overflow-hidden rounded-xl border border-subtle bg-app/40">
+                      <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setIncidentsOpen((open) => !open)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-primary">
+                            Recent &amp; Active Incidents
+                          </span>
+                          {activeIncidentsCount > 0 ? (
+                            <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-400 ring-1 ring-rose-500/30">
+                              {activeIncidentsCount} active
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] text-muted">
+                              {incidents.length}
+                            </span>
+                          )}
+                          {incidentsOpen ? (
+                            <ChevronUp className="ml-auto h-3.5 w-3.5 text-muted" />
+                          ) : (
+                            <ChevronDown className="ml-auto h-3.5 w-3.5 text-muted" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void loadIncidents()}
+                          disabled={loadingIncidents}
+                          title="Refresh incidents"
+                          className="rounded-md p-1 text-muted transition hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${loadingIncidents ? "animate-spin" : ""}`}
+                          />
+                        </button>
+                      </div>
+
+                      {incidentsOpen && (
+                        <div className="border-t border-subtle px-4 py-3">
+                          {incidents.length === 0 ? (
+                            <p className="text-xs text-muted">
+                              No incidents recorded yet.
+                            </p>
+                          ) : (
+                            <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                              {incidents.map((inc) => (
+                                <div
+                                  key={inc.id}
+                                  className="rounded-lg border border-subtle bg-card/70 px-3 py-2 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <span
+                                        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                          inc.isActive
+                                            ? "bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/30"
+                                            : "bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"
+                                        }`}
+                                      >
+                                        {inc.isActive ? "Firing" : "Resolved"}
+                                      </span>
+                                      <span className="font-medium text-primary">
+                                        {inc.serverName}
+                                      </span>
+                                      <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-secondary">
+                                        {inc.incidentKey}
+                                      </code>
+                                    </div>
+                                    <span className="text-[10px] text-muted">
+                                      {inc.isActive
+                                        ? `Fired ${formatIncidentTimestamp(inc.firedAtUtc)}`
+                                        : `Resolved ${formatIncidentTimestamp(
+                                            inc.resolvedAtUtc ?? inc.firedAtUtc
+                                          )}`}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-[11px] text-secondary">
+                                    {inc.summary}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </form>
+                )}
               </div>
             )}
           </div>

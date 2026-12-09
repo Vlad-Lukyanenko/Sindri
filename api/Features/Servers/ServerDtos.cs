@@ -12,6 +12,7 @@ public record ServerDto(
     bool HasPassphrase,
     bool DockerInstalled,
     bool CaddyEnabled,
+    bool IsMonitoringEnabled,
     string? OsInfo,
     string? PanelDomain,
     string? PanelRepoUrl,
@@ -28,6 +29,7 @@ public record ServerDto(
         !string.IsNullOrEmpty(server.EncryptedPassphrase),
         server.DockerInstalled,
         server.CaddyEnabled,
+        server.IsMonitoringEnabled,
         server.OsInfo,
         server.PanelDomain,
         server.PanelRepoUrl,
@@ -45,7 +47,8 @@ public record CreateServerRequest(
     [Range(1, 65535)] int Port,
     [Required, MaxLength(120)] string Username,
     [Required] string PrivateKey,
-    string? Passphrase);
+    string? Passphrase,
+    bool IsMonitoringEnabled = false);
 
 public record UpdateServerRequest(
     [Required, MaxLength(120)] string Name,
@@ -54,7 +57,11 @@ public record UpdateServerRequest(
     [Required, MaxLength(120)] string Username,
     string? PrivateKey,
     string? Passphrase,
-    bool ClearPassphrase = false);
+    bool ClearPassphrase = false,
+    bool? IsMonitoringEnabled = null);
+
+public record ToggleServerMonitoringRequest(
+    bool? IsMonitoringEnabled = null);
 
 public record TestConnectionResponse(
     bool Success,

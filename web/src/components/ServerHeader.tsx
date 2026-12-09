@@ -15,6 +15,8 @@ import {
   Rocket,
   ChevronDown,
   ChevronUp,
+  Bell,
+  BellOff,
 } from "lucide-react";
 import type { Server, TestConnectionResponse } from "../types";
 
@@ -22,11 +24,13 @@ interface ServerHeaderProps {
   server: Server;
   testing: boolean;
   enablingCaddy: boolean;
+  togglingMonitoring?: boolean;
   refreshing: boolean;
   hardeningWarningsCount: number | null;
   testResult: TestConnectionResponse | null;
   mobileSpecsCollapsed: boolean;
   onToggleMobileSpecs: () => void;
+  onToggleMonitoring: () => void;
   onTestConnection: () => void;
   onOpenHardening: () => void;
   onInstallDocker: () => void;
@@ -41,11 +45,13 @@ export function ServerHeader({
   server,
   testing,
   enablingCaddy,
+  togglingMonitoring = false,
   refreshing,
   hardeningWarningsCount,
   testResult,
   mobileSpecsCollapsed,
   onToggleMobileSpecs,
+  onToggleMonitoring,
   onTestConnection,
   onOpenHardening,
   onInstallDocker,
@@ -122,6 +128,33 @@ export function ServerHeader({
                 HTTPS Proxy Active
               </span>
             )}
+            <button
+              type="button"
+              onClick={onToggleMonitoring}
+              disabled={togglingMonitoring}
+              aria-pressed={server.isMonitoringEnabled}
+              title={
+                server.isMonitoringEnabled
+                  ? "Monitor this VM is enabled — click to disable background monitoring for this server"
+                  : "Monitor this VM is off — click to opt in this server to background monitoring"
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium transition disabled:opacity-50 cursor-pointer ${
+                server.isMonitoringEnabled
+                  ? "bg-accent/15 text-accent-text ring-1 ring-accent/35 hover:bg-accent/25"
+                  : "bg-elevated text-muted ring-1 ring-subtle hover:bg-card-hover hover:text-secondary"
+              }`}
+            >
+              {togglingMonitoring ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : server.isMonitoringEnabled ? (
+                <Bell className="h-3 w-3" />
+              ) : (
+                <BellOff className="h-3 w-3" />
+              )}
+              <span>
+                {server.isMonitoringEnabled ? "Monitored" : "Monitor this VM"}
+              </span>
+            </button>
           </div>
 
           <div
@@ -297,6 +330,35 @@ export function ServerHeader({
                 )}
 
                 <div className="my-1 border-t border-subtle" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={togglingMonitoring}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onToggleMonitoring();
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    {server.isMonitoringEnabled ? (
+                      <Bell className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+                    ) : (
+                      <BellOff className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                    )}
+                    <span className="truncate">Monitor this VM</span>
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      server.isMonitoringEnabled
+                        ? "bg-accent/15 text-accent-text"
+                        : "bg-elevated text-muted"
+                    }`}
+                  >
+                    {server.isMonitoringEnabled ? "On" : "Off"}
+                  </span>
+                </button>
 
                 <button
                   type="button"

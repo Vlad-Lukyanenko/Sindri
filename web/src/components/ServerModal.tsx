@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { X, Upload, KeyRound, BookOpen } from "lucide-react";
+import { X, Upload, KeyRound, BookOpen, Bell } from "lucide-react";
 import type { CreateServerRequest, Server, UpdateServerRequest } from "../types";
 
 interface ServerModalProps {
@@ -19,6 +19,9 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [clearPassphrase, setClearPassphrase] = useState(false);
+  const [isMonitoringEnabled, setIsMonitoringEnabled] = useState(
+    server?.isMonitoringEnabled ?? false
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,6 +59,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
           privateKey: privateKey.trim() || undefined,
           passphrase: clearPassphrase ? undefined : passphrase || undefined,
           clearPassphrase,
+          isMonitoringEnabled,
         };
         await onSave(payload, server.id);
       } else {
@@ -66,6 +70,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
           username: username.trim(),
           privateKey: privateKey.trim(),
           passphrase: passphrase || undefined,
+          isMonitoringEnabled,
         };
         await onSave(payload);
       }
@@ -247,6 +252,49 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
                 Remove saved passphrase
               </label>
             )}
+          </div>
+
+          <div
+            className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 transition ${
+              isMonitoringEnabled
+                ? "border-accent/40 bg-accent/10"
+                : "border-subtle bg-app/50"
+            }`}
+          >
+            <div className="flex min-w-0 items-start gap-2.5">
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-subtle bg-elevated text-accent-text">
+                <Bell className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-primary">
+                  Monitor this VM
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-secondary">
+                  Opt in to background SSH health, disk/CPU/RAM, and container checks when global monitoring is enabled in Settings.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isMonitoringEnabled}
+              aria-label="Monitor this VM"
+              onClick={() => setIsMonitoringEnabled((prev) => !prev)}
+              className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer ${
+                isMonitoringEnabled
+                  ? "border-accent bg-accent"
+                  : "border-strong bg-elevated"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full shadow-xs transition-transform ${
+                  isMonitoringEnabled
+                    ? "translate-x-[23px] bg-white"
+                    : "translate-x-[3px] bg-secondary"
+                }`}
+              />
+            </button>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">

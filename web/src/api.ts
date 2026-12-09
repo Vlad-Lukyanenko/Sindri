@@ -1,5 +1,7 @@
 import type {
+  ActiveIncident,
   AdGuardWireGuardLinkResponse,
+  AlertSettings,
   AuthStatus,
   CatalogAppTemplate,
   CatalogService,
@@ -23,6 +25,8 @@ import type {
   OverviewResponse,
   SelfHostPanelRequest,
   SelfHostPanelResponse,
+  SendTestAlertRequest,
+  SendTestAlertResponse,
   Server,
   ServerHardeningAudit,
   ServerMetrics,
@@ -30,6 +34,7 @@ import type {
   ServiceConnectionInfo,
   ServiceLinkPreset,
   TestConnectionResponse,
+  UpdateAlertSettingsRequest,
   UpdateServerRequest,
   UpdateWebAppRequest,
   UserPreferences,
@@ -222,6 +227,41 @@ export const serversApi = {
     request<HardeningActionResult>(`/api/servers/${id}/hardening/fail2ban`, {
       method: "POST",
     }),
+  toggleMonitoring: (id: string, isMonitoringEnabled?: boolean) =>
+    request<Server>(`/api/servers/${id}/monitoring`, {
+      method: "PATCH",
+      body: JSON.stringify(
+        typeof isMonitoringEnabled === "boolean" ? { isMonitoringEnabled } : {}
+      ),
+    }),
+};
+
+export const alertsApi = {
+  getSettings: () => request<AlertSettings>("/api/alerts/settings"),
+  updateSettings: (data: UpdateAlertSettingsRequest) =>
+    request<AlertSettings>("/api/alerts/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  sendTest: (data?: SendTestAlertRequest) =>
+    request<SendTestAlertResponse>("/api/alerts/test", {
+      method: "POST",
+      body: JSON.stringify(data ?? {}),
+    }),
+  getIncidents: (params?: {
+    activeOnly?: boolean;
+    serverId?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.activeOnly) qs.set("activeOnly", "true");
+    if (params?.serverId) qs.set("serverId", params.serverId);
+    if (typeof params?.limit === "number") qs.set("limit", String(params.limit));
+    const suffix = qs.toString();
+    return request<ActiveIncident[]>(
+      suffix ? `/api/alerts/incidents?${suffix}` : "/api/alerts/incidents"
+    );
+  },
 };
 
 export const containersApi = {

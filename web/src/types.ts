@@ -21,6 +21,7 @@ export interface Server {
   hasPassphrase: boolean;
   dockerInstalled: boolean;
   caddyEnabled: boolean;
+  isMonitoringEnabled: boolean;
   osInfo: string | null;
   panelDomain?: string | null;
   panelRepoUrl?: string | null;
@@ -36,6 +37,7 @@ export interface CreateServerRequest {
   username: string;
   privateKey: string;
   passphrase?: string;
+  isMonitoringEnabled?: boolean;
 }
 
 export interface UpdateServerRequest {
@@ -46,6 +48,54 @@ export interface UpdateServerRequest {
   privateKey?: string;
   passphrase?: string;
   clearPassphrase?: boolean;
+  isMonitoringEnabled?: boolean;
+}
+
+export interface AlertSettings {
+  isEnabled: boolean;
+  hasTelegramBotToken: boolean;
+  telegramBotTokenMasked: string | null;
+  telegramChatId: string | null;
+  deadManSwitchUrl: string | null;
+  checkIntervalSeconds: number;
+  diskThresholdPercent: number;
+  cpuThresholdPercent: number;
+  ramThresholdPercent: number;
+  sustainedMinutes: number;
+}
+
+export interface UpdateAlertSettingsRequest {
+  isEnabled: boolean;
+  telegramBotToken?: string | null;
+  clearTelegramBotToken?: boolean;
+  telegramChatId?: string | null;
+  deadManSwitchUrl?: string | null;
+  checkIntervalSeconds: number;
+  diskThresholdPercent: number;
+  cpuThresholdPercent: number;
+  ramThresholdPercent: number;
+  sustainedMinutes: number;
+}
+
+export interface SendTestAlertRequest {
+  telegramBotToken?: string | null;
+  telegramChatId?: string | null;
+}
+
+export interface SendTestAlertResponse {
+  success: boolean;
+  message: string;
+}
+
+export interface ActiveIncident {
+  id: string;
+  serverId: string;
+  serverName: string;
+  incidentKey: string;
+  summary: string;
+  firedAtUtc: string;
+  resolvedAtUtc: string | null;
+  isActive: boolean;
 }
 
 export interface TestConnectionResponse {

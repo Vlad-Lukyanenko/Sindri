@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
@@ -24,6 +25,7 @@ public partial class ServersController(
     SecretProtector secretProtector,
     SshClientService ssh,
     ServerSyncService syncService,
+    MonitoringControlService monitoringControl,
     IOptions<SmtpOptions> smtpOptions,
     IMemoryCache cache) : ControllerBase
 {
@@ -66,6 +68,7 @@ public partial class ServersController(
             EncryptedPrivateKey = secretProtector.Protect(request.PrivateKey.Trim()),
             EncryptedPassphrase = secretProtector.ProtectOptional(request.Passphrase),
             DockerInstalled = false,
+            IsMonitoringEnabled = request.IsMonitoringEnabled,
             SortOrder = nextSortOrder,
             CreatedAt = DateTime.UtcNow
         };
@@ -73,6 +76,11 @@ public partial class ServersController(
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
         cache.Remove(OverviewController.CacheKey);
+
+        if (server.IsMonitoringEnabled)
+        {
+            monitoringControl.WakeUp();
+        }
 
         var dto = ServerDto.FromEntity(server);
         return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
@@ -141,8 +149,65 @@ public partial class ServersController(
             server.EncryptedPassphrase = secretProtector.Protect(request.Passphrase);
         }
 
+        var wakeMonitoring = false;
+        if (request.IsMonitoringEnabled.HasValue && server.IsMonitoringEnabled != request.IsMonitoringEnabled.Value)
+        {
+            wakeMonitoring = await ApplyServerMonitoringStateAsync(server, request.IsMonitoringEnabled.Value, ct);
+        }
+
         await db.SaveChangesAsync(ct);
+
+        if (wakeMonitoring)
+        {
+            monitoringControl.WakeUp();
+        }
+
         return ServerDto.FromEntity(server);
+    }
+
+    [HttpPatch("{id:guid}/monitoring")]
+    public async Task<ActionResult<ServerDto>> ToggleMonitoring(
+        Guid id,
+        [FromBody] ToggleServerMonitoringRequest? request,
+        CancellationToken ct)
+    {
+        var server = await db.Servers.FindAsync([id], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        var targetEnabled = request?.IsMonitoringEnabled ?? !server.IsMonitoringEnabled;
+        var wakeMonitoring = await ApplyServerMonitoringStateAsync(server, targetEnabled, ct);
+        await db.SaveChangesAsync(ct);
+
+        if (wakeMonitoring)
+        {
+            monitoringControl.WakeUp();
+        }
+
+        return Ok(ServerDto.FromEntity(server));
+    }
+
+    private async Task<bool> ApplyServerMonitoringStateAsync(Server server, bool enabled, CancellationToken ct)
+    {
+        server.IsMonitoringEnabled = enabled;
+        monitoringControl.ClearServerState(server.Id);
+
+        if (!enabled)
+        {
+            var openIncidents = await db.ActiveIncidents
+                .Where(i => i.ServerId == server.Id && i.ResolvedAtUtc == null)
+                .ToListAsync(ct);
+            var now = DateTime.UtcNow;
+            foreach (var incident in openIncidents)
+            {
+                incident.ResolvedAtUtc = now;
+            }
+            return false;
+        }
+
+        return true;
     }
 
     [HttpDelete("{id:guid}")]
@@ -156,6 +221,7 @@ public partial class ServersController(
 
         db.Servers.Remove(server);
         await db.SaveChangesAsync(ct);
+        monitoringControl.ClearServerState(id);
         cache.Remove(OverviewController.CacheKey);
         return NoContent();
     }

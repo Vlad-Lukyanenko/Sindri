@@ -29,6 +29,8 @@ public class Server
 
     public bool CaddyEnabled { get; set; } = false;
 
+    public bool IsMonitoringEnabled { get; set; } = false;
+
     [MaxLength(255)]
     public string? OsInfo { get; set; }
 
