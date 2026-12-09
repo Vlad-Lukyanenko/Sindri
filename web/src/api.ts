@@ -4,6 +4,8 @@ import type {
   AppUpdateStatus,
   AdGuardWireGuardLinkResponse,
   AlertSettings,
+  AuditLogPage,
+  AuditLogQuery,
   AuthStatus,
   CatalogAppTemplate,
   CatalogService,
@@ -473,4 +475,22 @@ export const deploymentsApi = {
 export const overviewApi = {
   get: (refresh = false) =>
     request<OverviewResponse>(refresh ? "/api/overview?refresh=true" : "/api/overview"),
+};
+
+export const auditApi = {
+  list: (params: AuditLogQuery = {}, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (params.category) qs.set("category", params.category);
+    if (params.status) qs.set("status", params.status);
+    if (params.search) qs.set("search", params.search);
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    if (typeof params.page === "number" && params.page > 1) qs.set("page", String(params.page));
+    if (typeof params.pageSize === "number" && params.pageSize !== 25) qs.set("pageSize", String(params.pageSize));
+    const suffix = qs.toString();
+    return request<AuditLogPage>(
+      suffix ? `/api/audit?${suffix}` : "/api/audit",
+      { signal, cache: "no-store" }
+    );
+  },
 };

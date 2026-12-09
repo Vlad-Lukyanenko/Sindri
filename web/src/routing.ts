@@ -30,6 +30,7 @@ export type AppRoute =
       docId: string;
       canonicalPath: string;
     }
+  | { kind: "audit"; canonicalPath: "/audit" }
   | { kind: "auth"; pathname: string }
   | { kind: "redirect"; to: "/overview" };
 
@@ -65,6 +66,10 @@ export function parseAppRoute(pathname: string): AppRoute {
 
   if (cleanPath === "/overview") {
     return { kind: "overview", canonicalPath: "/overview" };
+  }
+
+  if (cleanPath === "/audit") {
+    return { kind: "audit", canonicalPath: "/audit" };
   }
 
   if (AUTH_PATHS.has(cleanPath)) {

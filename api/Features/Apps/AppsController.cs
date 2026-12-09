@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Features.Servers;
@@ -24,7 +25,8 @@ public class AppsController(
     SshClientService ssh,
     DockerCommandService docker,
     IMemoryCache cache,
-    AppDeploymentLock deploymentLock) : ControllerBase
+    AppDeploymentLock deploymentLock,
+    IAuditService audit) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<WebAppSummaryDto>>> List(Guid serverId, CancellationToken ct)
@@ -283,6 +285,14 @@ public class AppsController(
 
         db.WebApps.Add(app);
         await db.SaveChangesAsync(ct);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.App,
+            AuditActions.AppCreate,
+            AuditTargetTypes.Application,
+            app.Id.ToString(),
+            app.Name,
+            app.DeploymentMode.ToString()));
 
         var dto = WebAppSummaryDto.FromEntity(app);
         return CreatedAtAction(nameof(GetById), new { serverId, appId = app.Id }, dto);
@@ -1067,6 +1077,14 @@ public class AppsController(
             await db.SaveChangesAsync(ct);
             cache.Remove(OverviewController.CacheKey);
 
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.App,
+                AuditActions.AppInstall,
+                AuditTargetTypes.Application,
+                app.Id.ToString(),
+                app.Name,
+                $"{template.Name} ({template.DockerImage})"));
+
             AdGuardMetadataDto? adGuardMeta = isInstallingAdGuard
                 ? await BuildAdGuardMetadataAsync(server, app, serverWgEasyApps, ct)
                 : null;
@@ -1171,9 +1189,21 @@ public class AppsController(
             });
         }
 
+        var previousEnv = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
         ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort, isCatalog);
 
         await db.SaveChangesAsync(ct);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Config,
+            AuditActions.AppConfigSave,
+            AuditTargetTypes.Application,
+            app.Id.ToString(),
+            app.Name,
+            AuditDetails.Combine(
+                AuditDetails.DescribeEnvChanges(previousEnv, request.EnvVars),
+                request.ComposeContent is not null ? "Compose updated" : null)));
+
         return Ok(WebAppSummaryDto.FromEntity(app));
     }
 
@@ -1266,12 +1296,25 @@ public class AppsController(
             || app.InternalPort != request.InternalPort
             || app.HostPort != hostPort;
         var composeEdited = request.ComposeContent is not null;
+        var previousEnv = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
+        var configDetails = AuditDetails.Combine(
+            AuditDetails.DescribeEnvChanges(previousEnv, request.EnvVars),
+            composeEdited ? "Compose updated" : null);
         ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort, isCatalog);
         if (app.DeploymentMode != AppDeploymentMode.Dockerfile && !composeEdited)
         {
             var deployment = DeploymentsController.QueueDeployment(db, app, "Configuration update queued.");
             await db.SaveChangesAsync(ct);
             cache.Remove(OverviewController.CacheKey);
+
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.Config,
+                AuditActions.AppConfigApply,
+                AuditTargetTypes.Application,
+                app.Id.ToString(),
+                app.Name,
+                AuditDetails.Combine("Configuration update queued", configDetails)));
+
             return AcceptedAtAction(nameof(DeploymentsController.GetById), "Deployments",
                 new { id = deployment.Id }, WebAppSummaryDto.FromEntity(app));
         }
@@ -1466,12 +1509,20 @@ public class AppsController(
                         return StatusCode(StatusCodes.Status502BadGateway, new { error = reloadError });
                 }
 
+                await audit.LogAsync(new AuditEvent(
+                    AuditCategories.Config,
+                    AuditActions.AppConfigApply,
+                    AuditTargetTypes.Application,
+                    app.Id.ToString(),
+                    app.Name,
+                    configDetails));
+
                 return Ok(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta));
             }
 
             if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
             {
-                return await ApplyCustomComposeAsync(app, request.ComposeContent!, routingChanged, ct);
+                return await ApplyCustomComposeAsync(app, request.ComposeContent!, routingChanged, configDetails, ct);
             }
 
             var imageName = $"{AppComposeGenerator.GetAppImageName(app.Name)}:latest";
@@ -1545,6 +1596,14 @@ public class AppsController(
 
             app.LastDeployStatus = "Running";
             await db.SaveChangesAsync(ct);
+
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.Config,
+                AuditActions.AppConfigApply,
+                AuditTargetTypes.Application,
+                app.Id.ToString(),
+                app.Name,
+                configDetails));
 
             return Ok(WebAppSummaryDto.FromEntity(app));
         }
@@ -1973,6 +2032,15 @@ public class AppsController(
 
                 await db.SaveChangesAsync(ct);
                 cache.Remove(OverviewController.CacheKey);
+
+                await audit.LogAsync(new AuditEvent(
+                    AuditCategories.App,
+                    AuditActions.AppUninstall,
+                    AuditTargetTypes.Application,
+                    app.Id.ToString(),
+                    app.Name,
+                    AuditDetails.Combine(templateName, removeVolumes ? "volumes removed" : "volumes preserved")));
+
                 return NoContent();
             }
 
@@ -2007,6 +2075,15 @@ public class AppsController(
                 db.WebApps.Remove(app);
                 await db.SaveChangesAsync(ct);
                 cache.Remove(OverviewController.CacheKey);
+
+                await audit.LogAsync(new AuditEvent(
+                    AuditCategories.App,
+                    AuditActions.AppDelete,
+                    AuditTargetTypes.Application,
+                    app.Id.ToString(),
+                    app.Name,
+                    AuditDetails.Combine(app.DeploymentMode.ToString(), removeVolumes ? "volumes removed" : "volumes preserved")));
+
                 return NoContent();
             }
 
@@ -2030,6 +2107,15 @@ public class AppsController(
             db.WebApps.Remove(app);
             await db.SaveChangesAsync(ct);
             cache.Remove(OverviewController.CacheKey);
+
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.App,
+                AuditActions.AppDelete,
+                AuditTargetTypes.Application,
+                app.Id.ToString(),
+                app.Name,
+                AuditDetails.Combine(app.DeploymentMode.ToString(), removeVolumes ? "volumes removed" : "volumes preserved")));
+
             return NoContent();
         }
         catch (Exception ex)
@@ -3808,6 +3894,7 @@ public class AppsController(
         WebApp app,
         string composeContent,
         bool routingChanged,
+        string? configDetails,
         CancellationToken ct)
     {
         var server = app.Server;
@@ -3893,6 +3980,15 @@ public class AppsController(
 
         app.LastDeployStatus = "Running";
         await db.SaveChangesAsync(ct);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Config,
+            AuditActions.AppConfigApply,
+            AuditTargetTypes.Application,
+            app.Id.ToString(),
+            app.Name,
+            configDetails));
+
         return Ok(WebAppSummaryDto.FromEntity(app));
     }
 
@@ -4056,6 +4152,7 @@ public class AppsController(
             return;
         }
 
+        var applied = new List<string>(ports.Count);
         foreach (var port in ports)
         {
             var proto = string.Equals(port.Protocol, "udp", StringComparison.OrdinalIgnoreCase) ? "udp" : "tcp";
@@ -4063,6 +4160,18 @@ public class AppsController(
                 ? $"{sudo}ufw allow {port.HostPort}/{proto} >/dev/null 2>&1 || true"
                 : $"{sudo}ufw delete allow {port.HostPort}/{proto} >/dev/null 2>&1 || true";
             await ssh.RunCommandAsync(server, ruleCmd, ct);
+            applied.Add($"{port.HostPort}/{proto}");
+        }
+
+        if (applied.Count > 0)
+        {
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.Firewall,
+                allow ? AuditActions.FirewallRuleAdd : AuditActions.FirewallRuleDelete,
+                AuditTargetTypes.FirewallRule,
+                server.Id.ToString(),
+                server.Name,
+                string.Join(", ", applied)));
         }
     }
 

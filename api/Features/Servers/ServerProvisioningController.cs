@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Overview;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
@@ -13,7 +14,7 @@ namespace DevOpsTools.Api.Features.Servers;
 [ApiController]
 [Route("api/servers/{id:guid}/init")]
 public class ServerProvisioningController(
-    AppDbContext db, ServerProvisioningService provisioning, IMemoryCache cache) : ControllerBase
+    AppDbContext db, ServerProvisioningService provisioning, IMemoryCache cache, IAuditService audit) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
     private static readonly ConcurrentDictionary<Guid, byte> ActiveServers = new();
@@ -35,11 +36,29 @@ public class ServerProvisioningController(
             Response.Headers["X-Accel-Buffering"] = "no";
             HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
 
+            var setupCompleted = false;
             await provisioning.RunAsync(server, async entry =>
             {
+                if (string.Equals(entry.Step, "result", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(entry.State, "completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    setupCompleted = true;
+                }
+
                 await Response.WriteAsync(JsonSerializer.Serialize(entry, StreamJson) + "\n", ct);
                 await Response.Body.FlushAsync(ct);
             }, ct);
+
+            if (setupCompleted)
+            {
+                await audit.LogAsync(new AuditEvent(
+                    AuditCategories.Server,
+                    AuditActions.ServerInit,
+                    AuditTargetTypes.Server,
+                    server.Id.ToString(),
+                    server.Name,
+                    "Docker, UFW firewall, and Caddy were set up over SSH."));
+            }
 
             return new EmptyResult();
         }

@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Infrastructure.Email;
@@ -28,7 +29,8 @@ public partial class ServersController(
     ServerSetupService setup,
     MonitoringControlService monitoringControl,
     IOptions<SmtpOptions> smtpOptions,
-    IMemoryCache cache) : ControllerBase
+    IMemoryCache cache,
+    IAuditService audit) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ServerDto>>> GetAll(CancellationToken ct)
@@ -77,6 +79,14 @@ public partial class ServersController(
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
         cache.Remove(OverviewController.CacheKey);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Server,
+            AuditActions.ServerCreate,
+            AuditTargetTypes.Server,
+            server.Id.ToString(),
+            server.Name,
+            $"{server.Username}@{server.Host}:{server.Port}"));
 
         if (server.IsMonitoringEnabled)
         {
@@ -153,6 +163,12 @@ public partial class ServersController(
             return NotFound(new { error = "Server not found." });
         }
 
+        var previousName = server.Name;
+        var previousHost = server.Host;
+        var previousPort = server.Port;
+        var previousUsername = server.Username;
+        var previousMonitoring = server.IsMonitoringEnabled;
+
         if (!string.Equals(server.Host, request.Host.Trim(), StringComparison.OrdinalIgnoreCase) || server.Port != request.Port)
         {
             server.Architecture = null;
@@ -189,6 +205,24 @@ public partial class ServersController(
         {
             monitoringControl.WakeUp();
         }
+
+        var changes = new List<string>();
+        if (!string.Equals(previousName, server.Name, StringComparison.Ordinal)) changes.Add("name");
+        if (!string.Equals(previousHost, server.Host, StringComparison.OrdinalIgnoreCase)) changes.Add("host");
+        if (previousPort != server.Port) changes.Add("port");
+        if (!string.Equals(previousUsername, server.Username, StringComparison.Ordinal)) changes.Add("username");
+        if (!string.IsNullOrWhiteSpace(request.PrivateKey)) changes.Add("private key");
+        if (request.ClearPassphrase) changes.Add("passphrase cleared");
+        else if (!string.IsNullOrEmpty(request.Passphrase)) changes.Add("passphrase");
+        if (request.IsMonitoringEnabled.HasValue && previousMonitoring != server.IsMonitoringEnabled) changes.Add("monitoring");
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Server,
+            AuditActions.ServerUpdate,
+            AuditTargetTypes.Server,
+            server.Id.ToString(),
+            server.Name,
+            changes.Count == 0 ? null : $"Changed: {string.Join(", ", changes)}"));
 
         return ServerDto.FromEntity(server);
     }
@@ -254,11 +288,23 @@ public partial class ServersController(
             return Conflict(new { error = "Wait for the active application deployments to finish before removing this server." });
         }
 
+        var deletedName = server.Name;
+        var deletedHost = $"{server.Username}@{server.Host}:{server.Port}";
+
         db.Servers.Remove(server);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         monitoringControl.ClearServerState(id);
         cache.Remove(OverviewController.CacheKey);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Server,
+            AuditActions.ServerDelete,
+            AuditTargetTypes.Server,
+            id.ToString(),
+            deletedName,
+            deletedHost));
+
         return NoContent();
     }
 

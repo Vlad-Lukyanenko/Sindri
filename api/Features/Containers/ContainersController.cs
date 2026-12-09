@@ -1,6 +1,8 @@
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Containers;
 
@@ -9,7 +11,8 @@ namespace DevOpsTools.Api.Features.Containers;
 [Route("api/servers/{serverId:guid}/containers")]
 public class ContainersController(
     AppDbContext db,
-    DockerCommandService docker) : ControllerBase
+    DockerCommandService docker,
+    IAuditService audit) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ContainerDto>>> List(Guid serverId, CancellationToken ct)
@@ -52,6 +55,7 @@ public class ContainersController(
         try
         {
             await docker.ExecuteActionAsync(server, containerId, actionName, ct);
+            await LogContainerActionAsync(server, containerId, actionName);
             return Ok(new { success = true });
         }
         catch (ProtectedContainerException ex)
@@ -66,5 +70,74 @@ public class ContainersController(
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
+    }
+
+    private async Task LogContainerActionAsync(Server server, string containerId, string actionName)
+    {
+        var verb = actionName.ToLowerInvariant();
+
+        // Container-based app start/stop/restart targets the app by its container name.
+        var app = await db.WebApps.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.ServerId == server.Id
+                && (a.Name == containerId || $"{a.Name}-proxy" == containerId));
+        if (app is not null)
+        {
+            var action = verb switch
+            {
+                "start" => AuditActions.AppStart,
+                "stop" => AuditActions.AppStop,
+                "restart" => AuditActions.AppRestart,
+                "remove" => AuditActions.AppDelete,
+                _ => $"app.{verb}"
+            };
+
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.App,
+                action,
+                AuditTargetTypes.Application,
+                app.Id.ToString(),
+                app.Name,
+                $"Container {containerId}"));
+            return;
+        }
+
+        var service = await db.DeployedServices.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.ServerId == server.Id && s.InstanceName == containerId);
+        if (service is not null)
+        {
+            var action = verb switch
+            {
+                "start" => AuditActions.AppStart,
+                "stop" => AuditActions.AppStop,
+                "restart" => AuditActions.AppRestart,
+                "remove" => AuditActions.ServiceDelete,
+                _ => $"service.{verb}"
+            };
+
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.App,
+                action,
+                AuditTargetTypes.Service,
+                service.Id.ToString(),
+                service.InstanceName,
+                $"Container {containerId}"));
+            return;
+        }
+
+        var containerAction = verb switch
+        {
+            "start" => AuditActions.ContainerStart,
+            "stop" => AuditActions.ContainerStop,
+            "restart" => AuditActions.ContainerRestart,
+            "remove" => AuditActions.ContainerRemove,
+            _ => $"container.{verb}"
+        };
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.App,
+            containerAction,
+            AuditTargetTypes.Container,
+            containerId,
+            containerId));
     }
 }

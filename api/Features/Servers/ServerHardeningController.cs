@@ -1,5 +1,6 @@
 using System.Globalization;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,7 +13,8 @@ namespace DevOpsTools.Api.Features.Servers;
 public class ServerHardeningController(
     AppDbContext db,
     SshClientService ssh,
-    ServerSetupService setup) : ControllerBase
+    ServerSetupService setup,
+    IAuditService auditService) : ControllerBase
 {
     private const long MinRecommendedSwapBytes = 512L * 1024 * 1024;
     private const long BytesPerGb = 1024L * 1024 * 1024;
@@ -62,6 +64,14 @@ public class ServerHardeningController(
             {
                 return BadRequest(new { error = result.Message });
             }
+
+            await auditService.LogAsync(new AuditEvent(
+                AuditCategories.Server,
+                AuditActions.ServerHardeningSwap,
+                AuditTargetTypes.Server,
+                server.Id.ToString(),
+                server.Name,
+                $"{sizeGb} GB swap file created."));
 
             var audit = await RunAuditAsync(server, ct);
             return Ok(new HardeningActionResultDto(
@@ -134,6 +144,14 @@ public class ServerHardeningController(
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = FormatCommandError("Failed to disable SSH password auth", result) });
             }
 
+            await auditService.LogAsync(new AuditEvent(
+                AuditCategories.Server,
+                AuditActions.ServerHardeningSshPassword,
+                AuditTargetTypes.Server,
+                server.Id.ToString(),
+                server.Name,
+                "SSH password authentication disabled."));
+
             var audit = await RunAuditAsync(server, ct);
             return Ok(new HardeningActionResultDto(
                 true,
@@ -164,6 +182,15 @@ public class ServerHardeningController(
         try
         {
             var result = await setup.EnableUfwAsync(server, ct);
+
+            await auditService.LogAsync(new AuditEvent(
+                AuditCategories.Firewall,
+                AuditActions.FirewallEnable,
+                AuditTargetTypes.Firewall,
+                server.Id.ToString(),
+                server.Name,
+                $"UFW enabled; allowed {server.Port}/tcp, 80/tcp, 443/tcp"));
+
             var audit = await RunAuditAsync(server, ct);
             return Ok(new HardeningActionResultDto(
                 true,
@@ -203,6 +230,14 @@ public class ServerHardeningController(
             {
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = FormatCommandError("Failed to install Fail2ban", result) });
             }
+
+            await auditService.LogAsync(new AuditEvent(
+                AuditCategories.Server,
+                AuditActions.ServerHardeningFail2ban,
+                AuditTargetTypes.Server,
+                server.Id.ToString(),
+                server.Name,
+                "Fail2ban installed and enabled."));
 
             var audit = await RunAuditAsync(server, ct);
             return Ok(new HardeningActionResultDto(

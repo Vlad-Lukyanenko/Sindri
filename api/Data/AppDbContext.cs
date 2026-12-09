@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
     public DbSet<AlertSettings> AlertSettings => Set<AlertSettings>();
     public DbSet<ActiveIncident> ActiveIncidents => Set<ActiveIncident>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -174,6 +175,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany()
                 .HasForeignKey(i => i.ServerId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.HasKey(a => a.Id);
+            entity.Property(a => a.Category).IsRequired().HasMaxLength(32);
+            entity.Property(a => a.Action).IsRequired().HasMaxLength(64);
+            entity.Property(a => a.TargetType).IsRequired().HasMaxLength(64);
+            entity.Property(a => a.TargetId).HasMaxLength(128);
+            entity.Property(a => a.TargetName).HasMaxLength(255);
+            entity.Property(a => a.UserEmail).HasMaxLength(255);
+            entity.Property(a => a.Details).HasMaxLength(2000);
+            entity.Property(a => a.IpAddress).HasMaxLength(64);
+            entity.Property(a => a.Status).IsRequired().HasMaxLength(16);
+            entity.Property(a => a.CreatedAt).IsRequired();
+
+            entity.HasIndex(a => a.CreatedAt);
+            entity.HasIndex(a => a.Category);
+            entity.HasIndex(a => a.Status);
         });
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
@@ -19,7 +20,8 @@ public class ServicesController(
     SshClientService ssh,
     DockerCommandService docker,
     AppDeploymentLock deploymentLock,
-    IEnumerable<IServiceLinkProvider> linkProviders) : ControllerBase
+    IEnumerable<IServiceLinkProvider> linkProviders,
+    IAuditService audit) : ControllerBase
 {
     private readonly Dictionary<string, IServiceLinkProvider> _linkProviders =
         linkProviders.ToDictionary(p => p.ServiceType, StringComparer.OrdinalIgnoreCase);
@@ -363,6 +365,16 @@ public class ServicesController(
                     ? $"Failed to recreate the service (exit {up.ExitCode})." : error });
             }
 
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.Config,
+                AuditActions.ServiceConfigApply,
+                AuditTargetTypes.Service,
+                service.Id.ToString(),
+                service.InstanceName,
+                AuditDetails.Combine(
+                    AuditDetails.DescribeEnvChanges(env, request.EnvVars),
+                    request.ComposeContent is not null ? "Compose updated" : null)));
+
             return Ok(DeployedServiceDto.FromEntity(service));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -403,6 +415,8 @@ public class ServicesController(
         var installPath = $"/opt/devopstools/services/{service.InstanceName}";
         var composeFile = $"{installPath}/docker-compose.yml";
         var volumesFlag = removeVolumes ? " -v" : string.Empty;
+        var removedInstanceName = service.InstanceName;
+        var removedServiceType = service.ServiceType;
 
         try
         {
@@ -421,6 +435,14 @@ public class ServicesController(
 
             db.DeployedServices.Remove(service);
             await db.SaveChangesAsync(ct);
+
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.App,
+                AuditActions.ServiceDelete,
+                AuditTargetTypes.Service,
+                service.Id.ToString(),
+                removedInstanceName,
+                AuditDetails.Combine(removedServiceType, removeVolumes ? "volumes removed" : "volumes preserved")));
 
             return NoContent();
         }

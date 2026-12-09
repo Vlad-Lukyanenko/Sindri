@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Overview;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
@@ -13,7 +14,11 @@ namespace DevOpsTools.Api.Features.Apps;
 [ApiController]
 [Route("api/servers/{serverId:guid}/apps")]
 public class AppUpdatesController(
-    AppDbContext db, AppDeploymentLock deploymentLock, AppUpdateService updates, IMemoryCache cache) : ControllerBase
+    AppDbContext db,
+    AppDeploymentLock deploymentLock,
+    AppUpdateService updates,
+    IMemoryCache cache,
+    IAuditService audit) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
 
@@ -65,12 +70,19 @@ public class AppUpdatesController(
         HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
 
         // Finish the bounded remote operation if the browser disconnects during recreation.
+        var updateCompleted = false;
         await updates.UpdateAsync(app.Server, app, status, async entry =>
         {
             if (ct.IsCancellationRequested)
                 return;
             try
             {
+                if (string.Equals(entry.Step, "result", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(entry.State, "completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    updateCompleted = true;
+                }
+
                 await Response.WriteAsync(JsonSerializer.Serialize(entry, StreamJson) + "\n", ct);
                 await Response.Body.FlushAsync(ct);
             }
@@ -80,6 +92,18 @@ public class AppUpdatesController(
             }
         });
         cache.Remove(OverviewController.CacheKey);
+
+        if (updateCompleted)
+        {
+            await audit.LogAsync(new AuditEvent(
+                AuditCategories.App,
+                AuditActions.AppUpdate,
+                AuditTargetTypes.Application,
+                app.Id.ToString(),
+                app.Name,
+                $"Image updated to {status.ImageReference}"));
+        }
+
         return new EmptyResult();
     }
 }

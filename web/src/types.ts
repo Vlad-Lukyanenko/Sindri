@@ -1,5 +1,41 @@
 import type { ThemeId } from "./themes/themes";
 
+export type AuditCategory = "App" | "Config" | "Firewall" | "Server";
+export type AuditStatus = "Success" | "Failed";
+
+export interface AuditLogEntry {
+  id: string;
+  createdAt: string;
+  userId: string | null;
+  userEmail: string | null;
+  category: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  targetName: string | null;
+  details: string | null;
+  ipAddress: string | null;
+  status: string;
+}
+
+export interface AuditLogPage {
+  items: AuditLogEntry[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface AuditLogQuery {
+  category?: string;
+  status?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 export interface AuthStatus {
   isAuthenticated: boolean;
   email: string | null;

@@ -6,6 +6,7 @@ import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
 import { DocsPage } from "./components/DocsPage";
+import { AuditLogPage } from "./components/AuditLogPage";
 import {
   buildDocsPath,
   buildServerPath,
@@ -190,6 +191,7 @@ export default function App() {
     route.kind === "server" ? route.tab : "applications";
   const showDocs = route.kind === "docs";
   const activeDocId = route.kind === "docs" ? route.docId : "";
+  const showAudit = route.kind === "audit";
   const [onlineStatus, setOnlineStatus] = useState<
     Record<string, "online" | "offline" | "unknown">
   >({});
@@ -1099,6 +1101,8 @@ export default function App() {
             ? "server"
             : showDocs
             ? "docs"
+            : showAudit
+            ? "audit"
             : "overview"
         }
         onlineStatus={onlineStatus}
@@ -1110,6 +1114,7 @@ export default function App() {
         onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
         onSelectOverview={() => navigate("/overview")}
         onSelectDocs={() => openDocs()}
+        onSelectAudit={() => navigate("/audit")}
         onSelect={(id) => handleSelectServer(id)}
         onReorderServers={(orderedIds) => void handleReorderServers(orderedIds)}
         onAddServer={() => {
@@ -1214,6 +1219,8 @@ export default function App() {
                   ? "Loading..."
                   : showDocs
                   ? "Docs"
+                  : showAudit
+                  ? "Audit Log"
                   : "Overview"}
               </span>
             )}
@@ -1436,6 +1443,8 @@ export default function App() {
             activeDocId={activeDocId}
             onSelectDoc={(docId) => navigate(buildDocsPath(docId))}
           />
+        ) : showAudit ? (
+          <AuditLogPage />
         ) : (
           <OverviewPage
             refreshTrigger={overviewRefreshTrigger}

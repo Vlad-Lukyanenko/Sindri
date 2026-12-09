@@ -1,0 +1,73 @@
+namespace DevOpsTools.Api.Features.Audit;
+
+/// <summary>Stable category values stored on <see cref="Data.AuditLog.Category"/>.</summary>
+public static class AuditCategories
+{
+    public const string App = "App";
+    public const string Config = "Config";
+    public const string Firewall = "Firewall";
+    public const string Server = "Server";
+}
+
+/// <summary>Stable status values stored on <see cref="Data.AuditLog.Status"/>.</summary>
+public static class AuditStatuses
+{
+    public const string Success = "Success";
+    public const string Failed = "Failed";
+}
+
+/// <summary>Stable target-type values stored on <see cref="Data.AuditLog.TargetType"/>.</summary>
+public static class AuditTargetTypes
+{
+    public const string Application = "Application";
+    public const string Service = "Service";
+    public const string Container = "Container";
+    public const string Firewall = "Firewall";
+    public const string FirewallRule = "FirewallRule";
+    public const string Server = "Server";
+}
+
+/// <summary>
+/// Central catalogue of audit action verbs. Keeping these in one place avoids
+/// spelling drift across the many controllers that emit audit events.
+/// </summary>
+public static class AuditActions
+{
+    // Applications
+    public const string AppCreate = "app.create";
+    public const string AppInstall = "app.install";
+    public const string AppDeploy = "app.deploy";
+    public const string AppUpdate = "app.update";
+    public const string AppConfigSave = "app.config.save";
+    public const string AppConfigApply = "app.config.apply";
+    public const string AppEnvUpdate = "app.env_update";
+    public const string AppStart = "app.start";
+    public const string AppStop = "app.stop";
+    public const string AppRestart = "app.restart";
+    public const string AppDelete = "app.delete";
+    public const string AppUninstall = "app.uninstall";
+
+    // Raw containers
+    public const string ContainerStart = "container.start";
+    public const string ContainerStop = "container.stop";
+    public const string ContainerRestart = "container.restart";
+    public const string ContainerRemove = "container.remove";
+
+    // Deployed services
+    public const string ServiceConfigApply = "service.config.apply";
+    public const string ServiceDelete = "service.delete";
+
+    // Firewall (UFW)
+    public const string FirewallEnable = "firewall.enable";
+    public const string FirewallRuleAdd = "firewall.rule_add";
+    public const string FirewallRuleDelete = "firewall.rule_delete";
+
+    // Servers
+    public const string ServerCreate = "server.create";
+    public const string ServerUpdate = "server.update";
+    public const string ServerDelete = "server.delete";
+    public const string ServerInit = "server.init";
+    public const string ServerHardeningSwap = "server.hardening.swap";
+    public const string ServerHardeningSshPassword = "server.hardening.ssh-disable-password";
+    public const string ServerHardeningFail2ban = "server.hardening.fail2ban";
+}

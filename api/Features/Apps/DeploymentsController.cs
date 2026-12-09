@@ -1,5 +1,6 @@
 using System.Text;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Hubs;
@@ -21,7 +22,8 @@ public class DeploymentsController(
     SshClientService ssh,
     IHubContext<TerminalHub> hubContext,
     AppDeploymentLock deploymentLock,
-    IMemoryCache cache) : ControllerBase
+    IMemoryCache cache,
+    IAuditService audit) : ControllerBase
 {
     [HttpPost("api/servers/{serverId:guid}/apps/{appId:guid}/deployments")]
     public async Task<IActionResult> Start(Guid serverId, Guid appId, CancellationToken ct)
@@ -58,6 +60,14 @@ public class DeploymentsController(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         cache.Remove(OverviewController.CacheKey);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.App,
+            AuditActions.AppDeploy,
+            AuditTargetTypes.Application,
+            app.Id.ToString(),
+            app.Name,
+            "Deployment queued."));
 
         return AcceptedAtAction(nameof(GetById), new { id = deployment.Id }, new { deploymentId = deployment.Id });
     }

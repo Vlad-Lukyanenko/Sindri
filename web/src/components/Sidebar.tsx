@@ -7,6 +7,7 @@ import {
   LogOut,
   LayoutGrid,
   BookOpen,
+  ScrollText,
   Settings,
   X,
 } from "lucide-react";
@@ -24,7 +25,7 @@ interface DragState {
 interface SidebarProps {
   servers: Server[];
   selectedServerId: string | null;
-  activeView: "overview" | "docs" | "server";
+  activeView: "overview" | "docs" | "audit" | "server";
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
   loggingOut?: boolean;
@@ -34,6 +35,7 @@ interface SidebarProps {
   onSelectTheme: (theme: ThemeId) => void;
   onSelectOverview: () => void;
   onSelectDocs: () => void;
+  onSelectAudit: () => void;
   onSelect: (id: string) => void;
   onReorderServers: (orderedIds: string[]) => void;
   onAddServer: () => void;
@@ -54,6 +56,7 @@ export function Sidebar({
   onSelectTheme,
   onSelectOverview,
   onSelectDocs,
+  onSelectAudit,
   onSelect,
   onReorderServers,
   onAddServer,
@@ -62,6 +65,7 @@ export function Sidebar({
 }: SidebarProps) {
   const isOverviewActive = activeView === "overview";
   const isDocsActive = activeView === "docs";
+  const isAuditActive = activeView === "audit";
 
   const [dragState, setDragState] = useState<DragState | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
@@ -503,6 +507,26 @@ export function Sidebar({
             }`}
           />
           <span>Docs</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectAudit();
+            if (isDrawer) onCloseMobile();
+          }}
+          className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+            isAuditActive
+              ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
+              : "text-secondary hover:bg-card-hover/60 hover:text-primary"
+          }`}
+        >
+          <ScrollText
+            className={`h-4 w-4 shrink-0 ${
+              isAuditActive ? "text-accent-text" : "text-muted"
+            }`}
+          />
+          <span>Audit Log</span>
         </button>
 
         {isDrawer && (
