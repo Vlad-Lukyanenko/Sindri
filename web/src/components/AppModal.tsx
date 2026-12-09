@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Database, Zap, BookOpen, Layers3, FileCode } from "lucide-react";
+import { X, GitBranch, Package, Globe, Lock, Loader2, Rocket, Save, Link2, Check, Copy, Database, Zap, BookOpen, Eye, EyeOff, Layers3, FileCode, Plus, Trash2 } from "lucide-react";
 import { appsApi, servicesApi } from "../api";
 import { DomainDnsCheck, normalizeCustomDomain, useDomainDnsCheck } from "./DomainDnsCheck";
 import type {
@@ -69,6 +69,66 @@ function mergeEnvLines(existing: string, incoming: string): string {
   return lines.join("\n").replace(/^\n+/, "");
 }
 
+const ENV_VALUE_MASK = "••••••••";
+
+interface EnvRow {
+  id: string;
+  isVar: boolean;
+  key: string;
+  value: string;
+  line: string; // full original line for comment/blank rows
+  revealed: boolean;
+}
+
+let envRowIdSeq = 0;
+const nextEnvRowId = () => `env-row-${envRowIdSeq++}`;
+
+function splitEnvLine(line: string): { isVar: boolean; eqIdx: number; key: string; value: string } {
+  const eqIdx = line.indexOf("=");
+  if (eqIdx <= 0) {
+    return { isVar: false, eqIdx, key: "", value: "" };
+  }
+  const key = line.slice(0, eqIdx).trim();
+  const isVar = key !== "" && !/\s/.test(key) && !key.startsWith("#");
+  return { isVar, eqIdx, key, value: isVar ? line.slice(eqIdx + 1) : "" };
+}
+
+function parseEnvRows(raw: string): EnvRow[] {
+  const lines = raw ? raw.split(/\r?\n/) : [];
+  return lines.map((line) => {
+    const parsed = splitEnvLine(line);
+    return {
+      id: nextEnvRowId(),
+      isVar: parsed.isVar,
+      key: parsed.key,
+      value: parsed.value,
+      line: parsed.isVar ? "" : line,
+      revealed: false,
+    };
+  });
+}
+
+function serializeEnvRows(rows: EnvRow[]): string {
+  return rows
+    .map((row) => {
+      if (!row.isVar) return row.line;
+      if (row.key === "" && row.value === "") return null; // skip empty placeholder rows
+      return `${row.key}=${row.value}`;
+    })
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
+function maskEnvText(raw: string): string {
+  const lines = raw ? raw.split(/\r?\n/) : [];
+  return lines
+    .map((line) => {
+      const parsed = splitEnvLine(line);
+      return parsed.isVar ? `${line.slice(0, parsed.eqIdx + 1)}${ENV_VALUE_MASK}` : line;
+    })
+    .join("\n");
+}
+
 export function AppModal({
   server,
   editingApp,
@@ -109,6 +169,10 @@ export function AppModal({
     editingApp?.hostPort ? String(editingApp.hostPort) : ""
   );
   const [envVars, setEnvVars] = useState("");
+  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const [envMode, setEnvMode] = useState<"kv" | "raw">("kv");
+  const [rawRevealed, setRawRevealed] = useState(false);
+  const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +268,18 @@ export function AppModal({
         createDatabase: selectedLinkService.autoCreatesDatabase ? linkCreateDb : false,
       });
 
-      setEnvVars((prev) => mergeEnvLines(prev, res.envLines));
+      const revealedEnvKeys = new Set(
+        envRows.filter((row) => row.isVar && row.revealed).map((row) => row.key)
+      );
+      const mergedEnv = mergeEnvLines(envVars, res.envLines);
+      setEnvVars(mergedEnv);
+      if (envMode === "kv") {
+        setEnvRows(
+          parseEnvRows(mergedEnv).map((row) =>
+            row.isVar && revealedEnvKeys.has(row.key) ? { ...row, revealed: true } : row
+          )
+        );
+      }
       setLinkSuccess(
         res.message ?? `Linked ${selectedLinkService.instanceName} to .env`
       );
@@ -239,6 +314,10 @@ export function AppModal({
         setSavedDomain(detail.domain ?? "");
         setHostPort(detail.hostPort ? String(detail.hostPort) : "");
         setEnvVars(detail.envVars);
+        setEnvRows(parseEnvRows(detail.envVars));
+        setEnvMode("kv");
+        setRawRevealed(false);
+        setCopiedRowId(null);
       })
       .catch((err) => {
         if (active) {
@@ -381,6 +460,59 @@ export function AppModal({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void submitForm(isEdit ? "apply" : "deploy");
+  };
+
+  // + .env editor: rows are the editing source of truth in Key-Value mode;
+  // envVars always mirrors the real (unmasked) serialized content.
+  const envVarRows = envRows.filter((row) => row.isVar);
+  const allEnvRevealed = envVarRows.length > 0 && envVarRows.every((row) => row.revealed);
+
+  const syncEnvVarsFromRows = (rows: EnvRow[]) => {
+    setEnvRows(rows);
+    setEnvVars(serializeEnvRows(rows));
+  };
+
+  const updateEnvRow = (id: string, patch: Partial<EnvRow>) => {
+    syncEnvVarsFromRows(envRows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  };
+
+  const addEnvRow = () => {
+    syncEnvVarsFromRows([
+      ...envRows,
+      { id: nextEnvRowId(), isVar: true, key: "", value: "", line: "", revealed: true },
+    ]);
+  };
+
+  const removeEnvRow = (id: string) => {
+    syncEnvVarsFromRows(envRows.filter((row) => row.id !== id));
+  };
+
+  const setAllEnvRevealed = (revealed: boolean) => {
+    syncEnvVarsFromRows(envRows.map((row) => (row.isVar ? { ...row, revealed } : row)));
+  };
+
+  const switchEnvMode = (mode: "kv" | "raw") => {
+    if (mode === envMode) return;
+    setCopiedRowId(null);
+    setRawRevealed(false);
+    if (mode === "raw") {
+      setEnvVars(serializeEnvRows(envRows));
+      setEnvMode("raw");
+    } else {
+      // Re-parse from envVars and re-mask every row.
+      setEnvRows(parseEnvRows(envVars));
+      setEnvMode("kv");
+    }
+  };
+
+  const handleCopyEnvValue = async (row: EnvRow) => {
+    try {
+      await navigator.clipboard.writeText(row.value);
+      setCopiedRowId(row.id);
+      window.setTimeout(() => setCopiedRowId((prev) => (prev === row.id ? null : prev)), 1500);
+    } catch {
+      // Clipboard unavailable (e.g. insecure context) — keep the mask and skip feedback.
+    }
   };
 
   return (
@@ -784,18 +916,55 @@ export function AppModal({
               </div>
 
               <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-secondary">
                     Environment Variables (`.env`)
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleLinkPopover()}
-                    className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-accent-hover/20 cursor-pointer"
-                  >
-                    <Link2 className="h-3 w-3" />
-                    + Link Service
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center overflow-hidden rounded-md border border-strong bg-card text-[11px] font-medium">
+                      <button
+                        type="button"
+                        onClick={() => switchEnvMode("kv")}
+                        className={`px-2.5 py-1 transition cursor-pointer ${
+                          envMode === "kv" ? "bg-accent/20 text-accent-text" : "text-secondary hover:text-primary"
+                        }`}
+                      >
+                        Key-Value
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchEnvMode("raw")}
+                        className={`border-l border-strong px-2.5 py-1 transition cursor-pointer ${
+                          envMode === "raw" ? "bg-accent/20 text-accent-text" : "text-secondary hover:text-primary"
+                        }`}
+                      >
+                        Raw .env
+                      </button>
+                    </div>
+                    {envMode === "kv" && envVarRows.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAllEnvRevealed(!allEnvRevealed)}
+                        title={allEnvRevealed ? "Mask all values" : "Reveal all values"}
+                        className="inline-flex items-center gap-1 rounded-md border border-strong bg-card px-2 py-1 text-[11px] font-medium text-secondary transition hover:text-primary cursor-pointer"
+                      >
+                        {allEnvRevealed ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                        {allEnvRevealed ? "Hide All" : "Show All"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleLinkPopover()}
+                      className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-accent-hover/20 cursor-pointer"
+                    >
+                      <Link2 className="h-3 w-3" />
+                      + Link Service
+                    </button>
+                  </div>
                 </div>
 
                 {linkSuccess && (
@@ -967,20 +1136,164 @@ export function AppModal({
                   </div>
                 )}
 
-                <textarea
-                  rows={6}
-                  name="app_env_vars"
-                  autoComplete="off"
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  value={envVars}
-                  onChange={(e) => setEnvVars(e.target.value)}
-                  placeholder={"ASPNETCORE_ENVIRONMENT=Production\nConnectionStrings__Default=Host=pg-main;Port=5432;..."}
-                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
-                />
+                {envMode === "kv" ? (
+                  <div className="space-y-1.5">
+                    {envRows.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-strong px-3 py-3 text-center text-[11px] text-muted">
+                        No environment variables yet — add one or link a managed service.
+                      </p>
+                    ) : (
+                      envRows.map((row) =>
+                        row.isVar ? (
+                          <div key={row.id} className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              data-1p-ignore="true"
+                              data-lpignore="true"
+                              value={row.key}
+                              onChange={(e) => updateEnvRow(row.id, { key: e.target.value })}
+                              placeholder="KEY"
+                              aria-label="Variable name"
+                              className="w-full rounded-md border border-strong bg-input px-2 py-1.5 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none sm:w-44 sm:shrink-0"
+                            />
+                            <input
+                              type={row.revealed ? "text" : "password"}
+                              autoComplete="off"
+                              data-1p-ignore="true"
+                              data-lpignore="true"
+                              value={row.value}
+                              onChange={(e) => updateEnvRow(row.id, { value: e.target.value })}
+                              placeholder="value"
+                              aria-label="Variable value"
+                              className="min-w-0 flex-1 rounded-md border border-strong bg-input px-2 py-1.5 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
+                            />
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => updateEnvRow(row.id, { revealed: !row.revealed })}
+                                title={row.revealed ? "Hide value" : "Show value"}
+                                aria-label={row.revealed ? "Hide value" : "Show value"}
+                                className="rounded p-1 text-secondary transition hover:bg-elevated hover:text-primary cursor-pointer"
+                              >
+                                {row.revealed ? (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyEnvValue(row)}
+                                title={copiedRowId === row.id ? "Copied" : "Copy value"}
+                                aria-label="Copy value"
+                                className={`rounded p-1 transition hover:bg-elevated cursor-pointer ${
+                                  copiedRowId === row.id
+                                    ? "text-success"
+                                    : "text-secondary hover:text-primary"
+                                }`}
+                              >
+                                {copiedRowId === row.id ? (
+                                  <Check className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeEnvRow(row.id)}
+                                title="Remove variable"
+                                aria-label="Remove variable"
+                                className="rounded p-1 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div key={row.id} className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              value={row.line}
+                              onChange={(e) => updateEnvRow(row.id, { line: e.target.value })}
+                              placeholder="# comment or blank line"
+                              aria-label="Comment line"
+                              className="w-full min-w-0 flex-1 rounded-md border border-strong bg-input px-2 py-1.5 font-mono text-xs italic text-muted placeholder-muted focus:border-accent focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeEnvRow(row.id)}
+                              title="Remove line"
+                              aria-label="Remove line"
+                              className="rounded p-1 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )
+                      )
+                    )}
+                    <button
+                      type="button"
+                      onClick={addEnvRow}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-strong px-2.5 py-1.5 text-[11px] font-medium text-secondary transition hover:border-accent hover:text-accent-text cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Variable
+                    </button>
+                  </div>
+                ) : rawRevealed ? (
+                  <div className="space-y-1">
+                    <textarea
+                      rows={6}
+                      name="app_env_vars"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      value={envVars}
+                      onChange={(e) => setEnvVars(e.target.value)}
+                      placeholder={"ASPNETCORE_ENVIRONMENT=Production\nConnectionStrings__Default=Host=pg-main;Port=5432;..."}
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
+                    />
+                    <p className="flex items-center gap-1 text-[11px] text-muted">
+                      <EyeOff className="h-3 w-3 shrink-0" />
+                      Values are visible while editing raw .env. Switching back to Key-Value re-masks them.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <textarea
+                      rows={6}
+                      readOnly
+                      autoComplete="off"
+                      value={maskEnvText(envVars)}
+                      placeholder="Values are masked while raw mode is read-only."
+                      className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:outline-none"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-muted">
+                        Raw mode is read-only while values are masked.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setRawRevealed(true)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent-text transition hover:bg-accent-hover/20 cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Reveal &amp; Edit Raw
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <p className="mt-1 text-[11px] text-muted">
                   Encrypted at rest in SQLite and written to the VM as <span className="font-mono">.env</span> (chmod 600).
                 </p>
+                {envMode === "kv" && (
+                  <p className="mt-1 text-[11px] text-muted">
+                    Values are masked by default — Copy and Save &amp; Apply always use the real values.
+                  </p>
+                )}
                 {isCompose && (
                   <p className="mt-1 text-[11px] text-muted">
                     Use <code>{"${VAR}"}</code> to interpolate values in your YAML or add <code>env_file: .env</code> to a service to pass them to its container.

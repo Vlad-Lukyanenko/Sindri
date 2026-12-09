@@ -1458,6 +1458,7 @@ export default function App() {
 
       {appModalOpen && selectedServer && (
         <AppModal
+          key={editingApp?.id ?? "new"}
           server={selectedServer}
           editingApp={editingApp}
           onClose={() => setAppModalOpen(false)}
