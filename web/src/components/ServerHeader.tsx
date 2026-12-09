@@ -13,7 +13,6 @@ import {
   ShieldAlert,
   Loader2,
   ListChecks,
-  RotateCcw,
   ChevronDown,
   ChevronUp,
   Bell,
@@ -185,22 +184,16 @@ export function ServerHeader({
 
         {/* Mobile Compact Actions Row (< lg) */}
         <div className="flex flex-wrap items-center gap-1.5 lg:hidden">
-          <button
-            type="button"
-            onClick={onOpenInit}
-            className={
-              isServerInitialized
-                ? "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
-                : "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
-            }
-          >
-            {isServerInitialized ? (
-              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-            ) : (
+          {!isServerInitialized && (
+            <button
+              type="button"
+              onClick={onOpenInit}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            >
               <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
-            )}
-            {isServerInitialized ? "Re-run Setup" : "Init Server"}
-          </button>
+              Init Server
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefresh}
@@ -295,7 +288,7 @@ export function ServerHeader({
                     ) : (
                       <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-secondary" />
                     )}
-                    <span className="truncate">Firewall &amp; Hardening</span>
+                    <span className="truncate">Server Setup &amp; Health</span>
                   </span>
                   {hasHardeningWarnings && (
                     <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
@@ -402,22 +395,16 @@ export function ServerHeader({
 
         {/* Desktop Actions Row (lg+) */}
         <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:gap-2">
-          <button
-            type="button"
-            onClick={onOpenInit}
-            className={
-              isServerInitialized
-                ? "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer"
-                : "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
-            }
-          >
-            {isServerInitialized ? (
-              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-            ) : (
+          {!isServerInitialized && (
+            <button
+              type="button"
+              onClick={onOpenInit}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+            >
               <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
-            )}
-            {isServerInitialized ? "Re-run Setup" : "Init Server"}
-          </button>
+              Init Server
+            </button>
+          )}
           <button
             onClick={onTestConnection}
             disabled={testing}
@@ -429,8 +416,8 @@ export function ServerHeader({
 
           <button
             onClick={onOpenHardening}
-            title="Server Hardening & Swap"
-            aria-label="Server Hardening & Swap"
+            title="Server Setup & Health"
+            aria-label="Server Setup & Health"
             className="relative inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
           >
             {hardeningWarningsCount !== null && hardeningWarningsCount > 0 ? (

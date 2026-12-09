@@ -722,8 +722,8 @@ export function OverviewPage({
                             e.stopPropagation();
                             onOpenHardening(server.id);
                           }}
-                          title="Server Hardening & Health"
-                          aria-label={`Open Server Hardening & Health for ${server.name}`}
+                          title="Server Setup & Health"
+                          aria-label={`Open Server Setup & Health for ${server.name}`}
                           className="rounded-lg border border-subtle bg-elevated/60 p-1.5 text-secondary transition hover:border-strong hover:bg-elevated hover:text-emerald-300 cursor-pointer"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />

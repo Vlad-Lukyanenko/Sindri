@@ -26,8 +26,7 @@ import { AppModal } from "./components/AppModal";
 import { InstallAppModal } from "./components/InstallAppModal";
 import { MatrixUsersModal } from "./components/MatrixUsersModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
-import { ServerInitModal } from "./components/ServerInitModal";
-import { ServerHardeningModal } from "./components/ServerHardeningModal";
+import { ServerSetupModal } from "./components/ServerSetupModal";
 import { SelfHostModal } from "./components/SelfHostModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
 import { WebTerminal } from "./components/WebTerminal";
@@ -311,8 +310,10 @@ export default function App() {
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
   const [containerShellTarget, setContainerShellTarget] = useState<ContainerShellTarget | null>(null);
-  const [initServerId, setInitServerId] = useState<string | null>(null);
-  const [hardeningOpen, setHardeningOpen] = useState(false);
+  const [setupModal, setSetupModal] = useState<{
+    serverId: string;
+    expandBaseSetup: boolean;
+  } | null>(null);
   const [selfHostOpen, setSelfHostOpen] = useState(false);
   const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
@@ -499,11 +500,6 @@ export default function App() {
     setDeployedServices([]);
     setApps([]);
     setHardeningAudit(null);
-    const shouldOpenHardening =
-      selectedServer !== null &&
-      pendingHardeningServerIdRef.current === selectedServer.id;
-    pendingHardeningServerIdRef.current = null;
-    setHardeningOpen(shouldOpenHardening);
     setSelfHostOpen(false);
     setUninstallDockerOpen(false);
     setAppModalOpen(false);
@@ -648,7 +644,15 @@ export default function App() {
   };
 
   useEffect(() => {
-    setInitServerId(null);
+    setSetupModal(null);
+  }, [selectedServerId]);
+
+  useEffect(() => {
+    const pending = pendingHardeningServerIdRef.current;
+    pendingHardeningServerIdRef.current = null;
+    if (pending && pending === selectedServerId) {
+      setSetupModal({ serverId: pending, expandBaseSetup: false });
+    }
   }, [selectedServerId]);
 
   const handleRefreshServer = async () => {
@@ -768,7 +772,7 @@ export default function App() {
       setApps([]);
       setDeployedServices([]);
       setTestResult(null);
-      setHardeningOpen(false);
+      setSetupModal(null);
       setHardeningAudit(null);
       setMetricsRefreshTrigger((n) => n + 1);
       await loadServers();
@@ -1278,8 +1282,12 @@ export default function App() {
               onToggleMobileSpecs={handleToggleMobileSpecs}
               onToggleMonitoring={() => void handleToggleServerMonitoring()}
               onTestConnection={handleTestConnection}
-              onOpenHardening={() => setHardeningOpen(true)}
-              onOpenInit={() => setInitServerId(selectedServer.id)}
+              onOpenHardening={() =>
+                setSetupModal({ serverId: selectedServer.id, expandBaseSetup: false })
+              }
+              onOpenInit={() =>
+                setSetupModal({ serverId: selectedServer.id, expandBaseSetup: true })
+              }
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
               onRefresh={() => void handleRefreshServer()}
@@ -1610,29 +1618,22 @@ export default function App() {
         />
       )}
 
-      {selectedServer && initServerId === selectedServer.id && (
-        <ServerInitModal
+      {selectedServer && setupModal?.serverId === selectedServer.id && (
+        <ServerSetupModal
           key={selectedServer.id}
           server={selectedServer}
-          onClose={() => setInitServerId(null)}
-          onSettled={(signal) => {
+          initialAudit={hardeningAudit}
+          initialExpandSetup={setupModal.expandBaseSetup}
+          onClose={() => setSetupModal(null)}
+          onAuditUpdated={(audit) => setHardeningAudit(audit)}
+          onMetricsRefresh={() => setMetricsRefreshTrigger((n) => n + 1)}
+          onSetupSettled={() => {
             void loadServers();
             setMetricsRefreshTrigger((n) => n + 1);
             if (selectedServer.dockerInstalled) void loadContainers(selectedServer);
-            void serversApi.getHardeningAudit(selectedServer.id, signal).then(setHardeningAudit).catch(() => {});
           }}
-        />
-      )}
-
-      {hardeningOpen && selectedServer && (
-        <ServerHardeningModal
-          server={selectedServer}
-          initialAudit={hardeningAudit}
-          onClose={() => setHardeningOpen(false)}
-          onAuditUpdated={(audit) => setHardeningAudit(audit)}
-          onMetricsRefresh={() => setMetricsRefreshTrigger((n) => n + 1)}
           onRequestUninstallDocker={() => {
-            setHardeningOpen(false);
+            setSetupModal(null);
             setUninstallDockerOpen(true);
           }}
         />
