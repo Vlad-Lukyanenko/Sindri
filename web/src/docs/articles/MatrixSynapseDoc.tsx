@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Smartphone,
+  UserPlus,
   Video,
   WifiOff,
 } from "lucide-react";
@@ -174,7 +175,69 @@ export function MatrixSynapseDoc() {
         </div>
       </section>
 
-      {/* 2. Onboarding Family / Team Members in Element X */}
+      {/* 2. Adding Family or Team Members */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <UserPlus className="h-4 w-4 text-accent-text" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Adding Family or Team Members
+          </h3>
+        </div>
+
+        <div className="rounded-xl border border-subtle bg-card p-4 space-y-4 sm:p-5">
+          <p className="text-xs leading-relaxed text-secondary sm:text-sm">
+            Because the server runs in{" "}
+            <span className="font-semibold text-primary">Invite-Only</span> mode
+            (<InlineCode>enable_registration: false</InlineCode>), public
+            sign-ups are disabled and new accounts are created from the host
+            server via SSH (or via{" "}
+            <span className="font-medium text-primary">
+              Applications &rarr; Matrix &rarr; Settings
+            </span>
+            ):
+          </p>
+
+          <CodeBlock
+            title="Register a new Matrix user via SSH"
+            subtitle="Run on the host server"
+            code={`docker exec -it matrix-synapse register_new_matrix_user -c /data/homeserver.yaml http://localhost:8008`}
+          />
+
+          <div className="space-y-2 text-xs leading-relaxed text-secondary sm:text-sm">
+            <p className="font-medium text-primary">Interactive prompts:</p>
+            <ul className="space-y-2">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                <span>
+                  <InlineCode>New user localpart</InlineCode> &mdash; the
+                  username without <InlineCode>@</InlineCode> or the domain (for
+                  example, <InlineCode>alice</InlineCode> creates{" "}
+                  <InlineCode>@alice:matrix.&lt;your-domain&gt;</InlineCode>).
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                <span>
+                  <InlineCode>Password</InlineCode> &mdash; the account password
+                  (prompted twice to confirm).
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                <span>
+                  <InlineCode>Make admin [no]</InlineCode> &mdash; press{" "}
+                  <span className="font-medium text-primary">Enter</span> (or
+                  type <InlineCode>no</InlineCode>) for regular family or team
+                  members, or <InlineCode>yes</InlineCode> to grant homeserver
+                  admin privileges.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Onboarding Family / Team Members in Element X */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Smartphone className="h-4 w-4 text-accent-text" />
@@ -250,7 +313,7 @@ export function MatrixSynapseDoc() {
         </div>
       </section>
 
-      {/* 3. Discovery & Federation Privacy Controls */}
+      {/* 4. Discovery & Federation Privacy Controls */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-accent-text" />
@@ -315,7 +378,7 @@ export function MatrixSynapseDoc() {
         </div>
       </section>
 
-      {/* 4. Voice & Video Calls (Element X / MatrixRTC + LiveKit) */}
+      {/* 5. Voice & Video Calls (Element X / MatrixRTC + LiveKit) */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Video className="h-4 w-4 text-accent-text" />
@@ -412,7 +475,7 @@ export function MatrixSynapseDoc() {
         </div>
       </section>
 
-      {/* 5. Web Terminal Troubleshooting Note */}
+      {/* 6. Web Terminal Troubleshooting Note */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-accent-text" />

@@ -269,9 +269,6 @@ export function AppsSection({
                   containers: [],
                 }
               : null;
-            const matrixAddUserCmd = isMatrix
-              ? `docker exec -it ${app.name} register_new_matrix_user -c /data/homeserver.yaml http://localhost:8008`
-              : null;
             const isDeleting = deletingId === app.id;
             const isRestarting = restartingId === app.id;
             const isStopping = stoppingId === app.id;
@@ -593,7 +590,7 @@ export function AppsSection({
                     </div>
                   )}
 
-                  {matrixMeta && matrixAddUserCmd && (
+                  {matrixMeta && (
                     <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -623,35 +620,6 @@ export function AppsSection({
                             </>
                           )}
                         </button>
-                      </div>
-
-                      <div className="space-y-1.5 border-t border-subtle pt-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-medium text-secondary">
-                            Add family or team members via SSH:
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyUrl(matrixAddUserCmd)}
-                            title="Copy SSH command"
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-strong bg-card px-1.5 py-0.5 text-[11px] text-secondary transition hover:text-primary cursor-pointer"
-                          >
-                            {copiedUrl === matrixAddUserCmd ? (
-                              <>
-                                <Check className="h-3 w-3 text-accent-text" />
-                                Copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" />
-                                Copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <code className="block overflow-x-auto rounded border border-subtle bg-card px-2 py-1.5 font-mono text-[11px] text-primary">
-                          {matrixAddUserCmd}
-                        </code>
                       </div>
 
                       {matrixMeta.containers.length > 0 && (
