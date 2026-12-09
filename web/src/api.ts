@@ -31,6 +31,7 @@ import type {
   SendTestAlertResponse,
   Server,
   ServerHardeningAudit,
+  ServerInitEvent,
   ServerMetrics,
   ServerSyncResult,
   ServiceConnectionInfo,
@@ -113,6 +114,36 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function streamOperation<T extends { step: string }>(
+  url: string,
+  onStep: (event: T) => void,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch(url, { method: "POST", credentials: "include", signal });
+  await ensureSuccess(response, url);
+  if (!response.body) throw new Error("The server did not return progress.");
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("The progress stream ended before the server reported the result.");
+      const lines = (pending + value).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line) as T;
+        if (event.step === "result") return event;
+        onStep(event);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 export const authApi = {
   status: async (): Promise<AuthStatus> => {
     const raw = await request<Partial<AuthStatus>>("/api/auth/status", {
@@ -193,6 +224,8 @@ export const serversApi = {
     request<TestConnectionResponse>(`/api/servers/${id}/test`, {
       method: "POST",
     }),
+  init: (id: string, onStep: (event: ServerInitEvent) => void, signal: AbortSignal) =>
+    streamOperation(`/api/servers/${id}/init`, onStep, signal),
   enableCaddy: (id: string) =>
     request<Server>(`/api/servers/${id}/caddy/enable`, {
       method: "POST",
@@ -212,8 +245,8 @@ export const serversApi = {
     request<ServerSyncResult>(`/api/servers/${id}/sync`, {
       method: "POST",
     }),
-  getHardeningAudit: (id: string) =>
-    request<ServerHardeningAudit>(`/api/servers/${id}/hardening/audit`),
+  getHardeningAudit: (id: string, signal?: AbortSignal) =>
+    request<ServerHardeningAudit>(`/api/servers/${id}/hardening/audit`, { signal }),
   createSwap: (id: string, sizeGb = 2) =>
     request<HardeningActionResult>(`/api/servers/${id}/hardening/swap`, {
       method: "POST",
@@ -318,32 +351,8 @@ export const appsApi = {
     request<AppUpdateStatus[]>(`/api/servers/${serverId}/apps/updates`, { cache: "no-store", signal }),
   checkUpdates: (serverId: string) =>
     request<AppUpdateStatus[]>(`/api/servers/${serverId}/apps/check-updates`, { method: "POST" }),
-  updateImage: async (serverId: string, appName: string, onStep: (event: AppImageUpdateEvent) => void) => {
-    const url = `/api/servers/${serverId}/apps/${encodeURIComponent(appName)}/update`;
-    const response = await fetch(url, { method: "POST", credentials: "include" });
-    await ensureSuccess(response, url);
-    if (!response.body) throw new Error("The server did not return update progress.");
-
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let pending = "";
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) throw new Error("The update progress connection ended before the server reported the result.");
-        const lines = (pending + value).split("\n");
-        pending = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const event = JSON.parse(line) as AppImageUpdateEvent;
-          if (event.step === "result") return event;
-          onStep(event);
-        }
-      }
-    } finally {
-      await reader.cancel().catch(() => undefined);
-      reader.releaseLock();
-    }
-  },
+  updateImage: (serverId: string, appName: string, onStep: (event: AppImageUpdateEvent) => void) =>
+    streamOperation(`/api/servers/${serverId}/apps/${encodeURIComponent(appName)}/update`, onStep),
   getById: (serverId: string, appId: string) =>
     request<WebAppDetail>(`/api/servers/${serverId}/apps/${appId}`),
   getOpenClawToken: (serverId: string, appId: string) =>

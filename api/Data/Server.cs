@@ -34,6 +34,8 @@ public class Server
     [MaxLength(255)]
     public string? OsInfo { get; set; }
 
+    public string? Architecture { get; set; }
+
     [MaxLength(255)]
     public string? PanelDomain { get; set; }
 

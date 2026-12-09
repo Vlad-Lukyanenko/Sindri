@@ -3,6 +3,7 @@ import {
   X,
   ArrowLeft,
   Activity,
+  AlertTriangle,
   Bot,
   Shield,
   ShieldCheck,
@@ -111,6 +112,29 @@ function AppTemplateIcon({ icon }: { icon: string }) {
   }
 }
 
+function architectureCompatibility(template: CatalogAppTemplate, server: Server) {
+  if (!template.architectures?.length) return null;
+
+  const supported = template.architectures.map((value) => {
+    const architecture = value.trim().toLowerCase();
+    if (architecture === "amd64") return "x86_64";
+    if (architecture === "aarch64") return "arm64";
+    return architecture;
+  });
+
+  if (!server.architecture) {
+    return { blocked: false, message: `Supports ${supported.join(", ")}. Server architecture will be verified at install.` };
+  }
+
+  const blocked = !supported.includes(server.architecture);
+  return {
+    blocked,
+    message: blocked
+      ? `Supports ${supported.join(", ")}. This server uses ${server.architecture}.`
+      : `Supports ${supported.join(", ")}`,
+  };
+}
+
 export function InstallAppModal({
   server,
   metrics,
@@ -130,6 +154,7 @@ export function InstallAppModal({
   const [revealedFields, setRevealedFields] = useState<Record<string, boolean>>({});
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const compatibility = selectedTemplate ? architectureCompatibility(selectedTemplate, server) : null;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -234,7 +259,7 @@ export function InstallAppModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedTemplate || installing) return;
+    if (!selectedTemplate || installing || compatibility?.blocked) return;
     setError(null);
 
     const trimmedName = appName.trim().toLowerCase();
@@ -399,6 +424,7 @@ export function InstallAppModal({
 
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       {items.map((tpl) => {
+                        const architecture = architectureCompatibility(tpl, server);
                         const portBadges = [
                           ...tpl.extraPorts.map(
                             (p) => `${p.protocol.toUpperCase()} :${p.defaultHostPort}`
@@ -443,6 +469,11 @@ export function InstallAppModal({
 
                               <div className="mt-3 w-full">
                                 <CatalogResourceBadges template={tpl} metrics={metrics} />
+                                {architecture && (
+                                  <p className={`mt-2 text-[11px] ${architecture.blocked ? "text-warning" : "text-secondary"}`}>
+                                    {architecture.message}
+                                  </p>
+                                )}
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-3 text-[11px]">
                                   <span className="truncate font-mono text-muted">
                                     {tpl.dockerImage}
@@ -935,6 +966,12 @@ export function InstallAppModal({
 
         {selectedTemplate && (
           <div className="space-y-3 border-t border-subtle px-5 py-3.5">
+            {compatibility && (
+              <p className={`flex items-center gap-1.5 text-xs ${compatibility.blocked ? "text-warning" : "text-secondary"}`}>
+                {compatibility.blocked && <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+                {compatibility.message}
+              </p>
+            )}
             <CatalogMemoryWarning template={selectedTemplate} serverName={server.name} metrics={metrics} />
             <div className="flex items-center justify-end gap-2">
               <button
@@ -948,7 +985,7 @@ export function InstallAppModal({
               <button
                 type="submit"
                 form="install-catalog-form"
-                disabled={installing}
+                disabled={installing || compatibility?.blocked}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
               >
                 {installing ? (

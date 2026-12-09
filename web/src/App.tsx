@@ -25,6 +25,7 @@ import { AppModal } from "./components/AppModal";
 import { InstallAppModal } from "./components/InstallAppModal";
 import { MatrixUsersModal } from "./components/MatrixUsersModal";
 import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
+import { ServerInitModal } from "./components/ServerInitModal";
 import { ServerHardeningModal } from "./components/ServerHardeningModal";
 import { SelfHostModal } from "./components/SelfHostModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
@@ -300,6 +301,7 @@ export default function App() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [connectionService, setConnectionService] = useState<DeployedService | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
+  const [initServerId, setInitServerId] = useState<string | null>(null);
   const [hardeningOpen, setHardeningOpen] = useState(false);
   const [selfHostOpen, setSelfHostOpen] = useState(false);
   const [selfHostSessions, setSelfHostSessions] = useState<string[]>([]);
@@ -630,6 +632,10 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    setInitServerId(null);
+  }, [selectedServerId]);
+
   const handleRefreshServer = async () => {
     if (!selectedServer) return;
     setRefreshingServer(true);
@@ -644,6 +650,7 @@ export default function App() {
         loadApps(selectedServer.id),
         loadServices(selectedServer.id),
         loadContainers(selectedServer),
+        loadServers(),
       ]);
     } finally {
       setRefreshingServer(false);
@@ -1234,6 +1241,7 @@ export default function App() {
               onToggleMonitoring={() => void handleToggleServerMonitoring()}
               onTestConnection={handleTestConnection}
               onOpenHardening={() => setHardeningOpen(true)}
+              onOpenInit={() => setInitServerId(selectedServer.id)}
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
               onOpenSelfHost={() => {
@@ -1532,6 +1540,20 @@ export default function App() {
           app={matrixUsersApp}
           onClose={() => setMatrixUsersApp(null)}
           onUserCreated={() => setOverviewRefreshTrigger((n) => n + 1)}
+        />
+      )}
+
+      {selectedServer && initServerId === selectedServer.id && (
+        <ServerInitModal
+          key={selectedServer.id}
+          server={selectedServer}
+          onClose={() => setInitServerId(null)}
+          onSettled={(signal) => {
+            void loadServers();
+            setMetricsRefreshTrigger((n) => n + 1);
+            if (selectedServer.dockerInstalled) void loadContainers(selectedServer);
+            void serversApi.getHardeningAudit(selectedServer.id, signal).then(setHardeningAudit).catch(() => {});
+          }}
         />
       )}
 

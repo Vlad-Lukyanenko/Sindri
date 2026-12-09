@@ -331,6 +331,9 @@ namespace DevOpsTools.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Architecture")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("CaddyEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

@@ -11,7 +11,8 @@ namespace DevOpsTools.Api.Features.Servers;
 [Route("api/servers/{id:guid}/hardening")]
 public class ServerHardeningController(
     AppDbContext db,
-    SshClientService ssh) : ControllerBase
+    SshClientService ssh,
+    ServerSetupService setup) : ControllerBase
 {
     private const long MinRecommendedSwapBytes = 512L * 1024 * 1024;
     private const long BytesPerGb = 1024L * 1024 * 1024;
@@ -54,70 +55,19 @@ public class ServerHardeningController(
             return BadRequest(new { error = "Swap size must be between 1 and 16 GB." });
         }
 
-        var sudo = SudoPrefix(server);
-        var requiredBytes = (sizeGb + 1L) * BytesPerGb;
-
         try
         {
-            const string precheckCmd = """
-                export LC_ALL=C
-                echo "===SWAP_BYTES==="
-                free -b | awk '/^Swap:/ {print $2}'
-                echo "===SWAPFILE_EXISTS==="
-                if [ -e /swapfile ]; then echo 1; else echo 0; fi
-                echo "===DISK_AVAIL==="
-                df -P -B1 / | awk 'NR==2 {print $(NF-2)}'
-                """;
-
-            var precheck = await ssh.RunCommandAsync(server, precheckCmd, ct);
-            var existingSwap = ParseSectionLong(precheck.StdOut, "===SWAP_BYTES===");
-            var swapfileExists = ParseSectionFirstLine(precheck.StdOut, "===SWAPFILE_EXISTS===") == "1";
-            var diskAvail = ParseSectionLong(precheck.StdOut, "===DISK_AVAIL===");
-
-            if (existingSwap > 0)
+            var result = await setup.ConfigureSwapAsync(server, sizeGb, automatic: false, ct);
+            if (result.Skipped)
             {
-                return BadRequest(new { error = $"Swap is already active ({FormatBytes(existingSwap)})." });
-            }
-
-            if (swapfileExists)
-            {
-                return BadRequest(new { error = "/swapfile already exists on this server." });
-            }
-
-            if (diskAvail < requiredBytes)
-            {
-                return BadRequest(new
-                {
-                    error = $"Not enough free disk space on / ({FormatBytes(diskAvail)} available, need at least {sizeGb + 1} GB)."
-                });
-            }
-
-            var sizeMb = sizeGb * 1024;
-            var createCmd = $"""
-                export LC_ALL=C
-                set -e
-                {sudo}fallocate -l {sizeGb}G /swapfile || {sudo}dd if=/dev/zero of=/swapfile bs=1M count={sizeMb} status=none
-                {sudo}chmod 600 /swapfile
-                {sudo}mkswap /swapfile
-                {sudo}swapon /swapfile
-                if ! grep -qE '^[[:space:]]*/swapfile[[:space:]]' /etc/fstab; then
-                  echo '/swapfile none swap sw 0 0' | {sudo}tee -a /etc/fstab >/dev/null
-                fi
-                printf 'vm.swappiness=10\n' | {sudo}tee /etc/sysctl.d/99-sindri-swap.conf >/dev/null
-                {sudo}sysctl -p /etc/sysctl.d/99-sindri-swap.conf
-                """;
-
-            var result = await ssh.RunCommandAsync(server, createCmd, ct);
-            if (result.ExitCode != 0)
-            {
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = FormatCommandError("Failed to create swap file", result) });
+                return BadRequest(new { error = result.Message });
             }
 
             var audit = await RunAuditAsync(server, ct);
             return Ok(new HardeningActionResultDto(
                 true,
                 $"Created and enabled {sizeGb} GB swap file with vm.swappiness=10.",
-                CombineOutput(result),
+                result.Output,
                 audit));
         }
         catch (Exception ex)
@@ -211,31 +161,9 @@ public class ServerHardeningController(
             return BadRequest(new { error = $"Invalid SSH port ({server.Port})." });
         }
 
-        var sudo = SudoPrefix(server);
-
         try
         {
-            var ufwCmd = $"""
-                export LC_ALL=C
-                set -e
-                if ! command -v ufw >/dev/null 2>&1; then
-                  {sudo}apt-get update
-                  {sudo}DEBIAN_FRONTEND=noninteractive apt-get install -y ufw
-                fi
-                {sudo}ufw allow {server.Port}/tcp
-                {sudo}ufw allow 80/tcp
-                {sudo}ufw allow 443/tcp
-                {sudo}ufw default deny incoming
-                {sudo}ufw default allow outgoing
-                {sudo}ufw --force enable
-                """;
-
-            var result = await ssh.RunCommandAsync(server, ufwCmd, ct);
-            if (result.ExitCode != 0)
-            {
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = FormatCommandError("Failed to enable UFW", result) });
-            }
-
+            var result = await setup.EnableUfwAsync(server, ct);
             var audit = await RunAuditAsync(server, ct);
             return Ok(new HardeningActionResultDto(
                 true,

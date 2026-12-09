@@ -14,6 +14,7 @@ public record ServerDto(
     bool CaddyEnabled,
     bool IsMonitoringEnabled,
     string? OsInfo,
+    string? Architecture,
     string? PanelDomain,
     string? PanelRepoUrl,
     string? PanelBranch,
@@ -31,6 +32,7 @@ public record ServerDto(
         server.CaddyEnabled,
         server.IsMonitoringEnabled,
         server.OsInfo,
+        server.Architecture,
         server.PanelDomain,
         server.PanelRepoUrl,
         server.PanelBranch,
@@ -70,7 +72,8 @@ public record TestConnectionResponse(
     bool DockerInstalled,
     bool CaddyEnabled,
     int ImportedServicesCount = 0,
-    int ImportedAppsCount = 0);
+    int ImportedAppsCount = 0,
+    string? Architecture = null);
 
 public record ServerMetricsDto(
     double CpuPercent,

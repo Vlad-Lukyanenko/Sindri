@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   Loader2,
   Rocket,
+  ListChecks,
   ChevronDown,
   ChevronUp,
   Bell,
@@ -33,6 +34,7 @@ interface ServerHeaderProps {
   onToggleMonitoring: () => void;
   onTestConnection: () => void;
   onOpenHardening: () => void;
+  onOpenInit: () => void;
   onInstallDocker: () => void;
   onEnableCaddy: () => void;
   onOpenSelfHost: () => void;
@@ -54,6 +56,7 @@ export function ServerHeader({
   onToggleMonitoring,
   onTestConnection,
   onOpenHardening,
+  onOpenInit,
   onInstallDocker,
   onEnableCaddy,
   onOpenSelfHost,
@@ -112,6 +115,12 @@ export function ServerHeader({
             <h2 className="break-words text-base font-semibold text-primary sm:text-xl">
               {server.name}
             </h2>
+            {server.architecture && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-elevated px-2.5 py-0.5 font-mono text-xs font-medium text-secondary ring-1 ring-subtle">
+                <Cpu aria-hidden="true" className="h-3.5 w-3.5" />
+                {server.architecture}
+              </span>
+            )}
             {server.dockerInstalled ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
                 <Container className="h-3.5 w-3.5" />
@@ -175,7 +184,15 @@ export function ServerHeader({
         </div>
 
         {/* Mobile Compact Actions Row (< lg) */}
-        <div className="flex items-center gap-1.5 lg:hidden">
+        <div className="flex flex-wrap items-center gap-1.5 lg:hidden">
+          <button
+            type="button"
+            onClick={onOpenInit}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+          >
+            <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+            Init Server
+          </button>
           <button
             type="button"
             onClick={onRefresh}
@@ -392,6 +409,14 @@ export function ServerHeader({
 
         {/* Desktop Actions Row (lg+) */}
         <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:gap-2">
+          <button
+            type="button"
+            onClick={onOpenInit}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 cursor-pointer"
+          >
+            <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+            Init Server
+          </button>
           <button
             onClick={onTestConnection}
             disabled={testing}

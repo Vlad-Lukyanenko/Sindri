@@ -68,6 +68,8 @@ builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<SshClientService>();
 builder.Services.AddSingleton<DockerCommandService>();
 builder.Services.AddScoped<ServerSyncService>();
+builder.Services.AddScoped<ServerSetupService>();
+builder.Services.AddScoped<ServerProvisioningService>();
 builder.Services.AddSingleton<IServiceLinkProvider, PostgresServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, MySqlServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, MsSqlServiceLinkProvider>();

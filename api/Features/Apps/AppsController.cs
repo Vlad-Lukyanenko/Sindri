@@ -5,6 +5,7 @@ using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
+using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
@@ -250,6 +251,29 @@ public class AppsController(
         if (template is null)
         {
             return BadRequest(new { error = $"Unknown catalog application template '{request.TemplateId}'." });
+        }
+
+        if (template.Architectures is { Length: > 0 })
+        {
+            if (server.Architecture is null)
+            {
+                try
+                {
+                    server.Architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
+                    await db.SaveChangesAsync(ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    return StatusCode(StatusCodes.Status502BadGateway, new { error = $"Could not verify CPU architecture: {ex.Message}" });
+                }
+            }
+
+            if (server.Architecture is null || !template.Architectures.Any(value => ServerArchitecture.Normalize(value) == server.Architecture))
+            {
+                var supported = string.Join(", ", template.Architectures.Select(value => ServerArchitecture.Normalize(value) ?? value));
+                var detected = server.Architecture ?? "unrecognized";
+                return BadRequest(new { error = $"{template.Name} supports {supported}. Server architecture is {detected}." });
+            }
         }
 
         var name = request.Name.Trim().ToLowerInvariant();

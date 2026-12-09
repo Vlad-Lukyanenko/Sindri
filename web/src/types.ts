@@ -23,6 +23,7 @@ export interface Server {
   caddyEnabled: boolean;
   isMonitoringEnabled: boolean;
   osInfo: string | null;
+  architecture?: string | null;
   panelDomain?: string | null;
   panelRepoUrl?: string | null;
   panelBranch?: string | null;
@@ -102,10 +103,19 @@ export interface TestConnectionResponse {
   success: boolean;
   message: string;
   osInfo: string | null;
+  architecture?: string | null;
   dockerInstalled: boolean;
   caddyEnabled: boolean;
   importedServicesCount?: number;
   importedAppsCount?: number;
+}
+
+export type ServerInitStep = "docker" | "swap" | "ufw" | "caddy";
+
+export interface ServerInitEvent {
+  step: ServerInitStep | "result";
+  state: "pending" | "running" | "completed" | "skipped" | "failed";
+  message: string;
 }
 
 export interface ServerSyncResult {

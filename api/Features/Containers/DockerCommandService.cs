@@ -56,8 +56,36 @@ public class DockerCommandService(SshClientService ssh)
 
     public static string BuildInstallDockerCommand(Server server) =>
         string.Equals(server.Username, "root", StringComparison.Ordinal)
-            ? "curl -fsSL https://get.docker.com | sh"
-            : "curl -fsSL https://get.docker.com | sudo -n sh";
+            ? "bash -o pipefail -c 'curl -fsSL https://get.docker.com | sh'"
+            : "bash -o pipefail -c 'curl -fsSL https://get.docker.com | sudo -n sh'";
+
+    public async Task<bool> EnsureRunningAsync(Server server, CancellationToken ct)
+    {
+        var sudo = DockerPrefix(server);
+        var dockerInfo = $"{sudo}docker --host unix:///var/run/docker.sock info";
+        var check = await ssh.RunCommandAsync(server, $"{dockerInfo} >/dev/null 2>&1", ct);
+        if (check.ExitCode == 0)
+            return true;
+
+        var command = $"""
+            set -e
+            if ! command -v docker >/dev/null 2>&1 || ! systemctl cat docker.service >/dev/null 2>&1; then
+              {BuildInstallDockerCommand(server)}
+            fi
+            {sudo}systemctl enable --now docker
+            {dockerInfo} >/dev/null
+            """;
+        var result = await ssh.RunCommandAsync(server, command, ct);
+        if (result.ExitCode != 0)
+        {
+            var detail = result.StdErr.Trim();
+            throw new InvalidOperationException(string.IsNullOrEmpty(detail)
+                ? $"Docker failed to start (exit {result.ExitCode})."
+                : detail);
+        }
+
+        return false;
+    }
 
     public static string BuildUninstallDockerCommand(Server server, bool wipeData)
     {

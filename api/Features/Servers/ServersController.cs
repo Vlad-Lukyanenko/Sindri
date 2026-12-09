@@ -25,6 +25,7 @@ public partial class ServersController(
     SecretProtector secretProtector,
     SshClientService ssh,
     ServerSyncService syncService,
+    ServerSetupService setup,
     MonitoringControlService monitoringControl,
     IOptions<SmtpOptions> smtpOptions,
     IMemoryCache cache) : ControllerBase
@@ -128,6 +129,11 @@ public partial class ServersController(
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
+        }
+
+        if (!string.Equals(server.Host, request.Host.Trim(), StringComparison.OrdinalIgnoreCase) || server.Port != request.Port)
+        {
+            server.Architecture = null;
         }
 
         server.Name = request.Name.Trim();
@@ -249,6 +255,8 @@ public partial class ServersController(
             var osResult = await ssh.RunCommandAsync(server, osCmd, ct);
             var osInfo = osResult.StdOut.Trim();
 
+            var architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
+
             var dockerCheckCmd = server.Username == "root"
                 ? "docker --version"
                 : "docker --version || sudo -n docker --version";
@@ -266,6 +274,7 @@ public partial class ServersController(
                 caddyEnabled = string.Equals(caddyCheck.StdOut.Trim(), "true", StringComparison.OrdinalIgnoreCase);
             }
 
+            server.Architecture = architecture;
             server.OsInfo = string.IsNullOrWhiteSpace(osInfo) ? null : osInfo;
             server.DockerInstalled = dockerInstalled;
             server.CaddyEnabled = caddyEnabled;
@@ -292,25 +301,28 @@ public partial class ServersController(
                 server.DockerInstalled,
                 server.CaddyEnabled,
                 syncResult.ImportedServicesCount,
-                syncResult.ImportedAppsCount));
+                syncResult.ImportedAppsCount,
+                server.Architecture));
         }
         catch (Exception ex)
         {
-            return Ok(new TestConnectionResponse(false, ex.Message, server.OsInfo, server.DockerInstalled, server.CaddyEnabled));
+            return Ok(new TestConnectionResponse(false, ex.Message, server.OsInfo, server.DockerInstalled, server.CaddyEnabled, Architecture: server.Architecture));
         }
     }
 
     [HttpPost("{id:guid}/sync")]
     public async Task<ActionResult<ServerSyncResult>> SyncResources(Guid id, CancellationToken ct)
     {
-        var serverExists = await db.Servers.AnyAsync(s => s.Id == id, ct);
-        if (!serverExists)
+        var server = await db.Servers.FindAsync([id], ct);
+        if (server is null)
         {
             return NotFound(new { error = "Server not found." });
         }
 
         try
         {
+            server.Architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
+            await db.SaveChangesAsync(ct);
             var result = await syncService.SyncServerResourcesAsync(id, ct);
             return Ok(result);
         }
@@ -336,59 +348,7 @@ public partial class ServersController(
 
         try
         {
-            var prefix = DockerCommandService.DockerPrefix(server);
-            var netResult = await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(prefix), ct);
-            if (netResult.ExitCode != 0)
-            {
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = $"Failed to ensure Docker network: {netResult.StdErr.Trim()}" });
-            }
-
-            var installPath = AppComposeGenerator.CaddyInstallPath;
-            var composePath = $"{installPath}/docker-compose.yml";
-            var isRoot = string.Equals(server.Username, "root", StringComparison.Ordinal);
-            var safeUser = server.Username.Replace("'", "'\\''");
-            var mkdirCmd = isRoot
-                ? $"mkdir -p '{installPath}'"
-                : $"sudo -n mkdir -p '{installPath}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{installPath}'";
-
-            var mkdirResult = await ssh.RunCommandAsync(server, mkdirCmd, ct);
-            if (mkdirResult.ExitCode != 0)
-            {
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = $"Failed to create {installPath}: {mkdirResult.StdErr.Trim()}" });
-            }
-
-            await ssh.WriteFileAsync(server, composePath, AppComposeGenerator.GenerateCaddyCompose(), ct);
-
-            var upCmd = $"{prefix}docker compose --progress plain -f '{composePath}' up -d";
-            var upResult = await ssh.RunCommandAsync(server, upCmd, ct);
-            if (upResult.ExitCode != 0)
-            {
-                var err = string.IsNullOrWhiteSpace(upResult.StdErr)
-                    ? $"Caddy startup failed (exit {upResult.ExitCode})"
-                    : upResult.StdErr.Trim();
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = err });
-            }
-
-            // If sindri-vpn-net already exists, attach Caddy so optional custom domains for VPN-private apps (e.g. AdGuard Home) can route cleanly
-            await ssh.RunCommandAsync(
-                server,
-                $"if {prefix}docker network inspect {AppComposeGenerator.VpnNetworkName} >/dev/null 2>&1; then {AppComposeGenerator.BuildConnectCaddyToVpnNetworkCommand(prefix)}; fi",
-                ct);
-
-            var openClawApps = await db.WebApps.AsNoTracking()
-                .Where(a => a.ServerId == id && a.SourceType == "Catalog" && a.TemplateId == OpenClawCatalog.Id && a.Domain != null)
-                .Select(a => a.Name)
-                .ToListAsync(ct);
-            foreach (var name in openClawApps.Where(WebAppValidators.IsValidName))
-            {
-                var attach = await ssh.RunCommandAsync(server, OpenClawCatalog.ConnectCaddyCommand(prefix, name), ct);
-                if (attach.ExitCode != 0)
-                    return StatusCode(StatusCodes.Status502BadGateway, new { error = $"Could not reconnect Caddy to the isolated network for {name}." });
-            }
-
-            server.CaddyEnabled = true;
-            await db.SaveChangesAsync(ct);
-
+            await setup.EnableCaddyAsync(server, ct);
             return Ok(ServerDto.FromEntity(server));
         }
         catch (Exception ex)
