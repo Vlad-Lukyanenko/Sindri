@@ -182,6 +182,8 @@ export default function App() {
   const isAuthenticated = authStatus?.isAuthenticated === true;
 
   const selectedServerId = route.kind === "server" ? route.serverId : null;
+  const selectedServerIdRef = useRef(selectedServerId);
+  selectedServerIdRef.current = selectedServerId;
   const activeTab: ServerTab =
     route.kind === "server" ? route.tab : "applications";
   const showDocs = route.kind === "docs";
@@ -299,6 +301,7 @@ export default function App() {
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(null);
   const [hardeningOpen, setHardeningOpen] = useState(false);
   const [selfHostOpen, setSelfHostOpen] = useState(false);
+  const [selfHostSessions, setSelfHostSessions] = useState<string[]>([]);
   const [uninstallDockerOpen, setUninstallDockerOpen] = useState(false);
   const [hardeningAudit, setHardeningAudit] = useState<ServerHardeningAudit | null>(null);
   const [metricsRefreshTrigger, setMetricsRefreshTrigger] = useState(0);
@@ -457,6 +460,8 @@ export default function App() {
       setDeployedServices([]);
       setContainers([]);
       setTerminalSession(null);
+      setSelfHostSessions([]);
+      setSelfHostOpen(false);
       setLoggingOut(false);
       await refreshAuthStatus();
       navigate("/login");
@@ -1224,7 +1229,12 @@ export default function App() {
               onOpenHardening={() => setHardeningOpen(true)}
               onInstallDocker={handleInstallDocker}
               onEnableCaddy={() => void handleEnableCaddy()}
-              onOpenSelfHost={() => setSelfHostOpen(true)}
+              onOpenSelfHost={() => {
+                setSelfHostSessions((sessions) =>
+                  sessions.includes(selectedServer.id) ? sessions : [...sessions, selectedServer.id]
+                );
+                setSelfHostOpen(true);
+              }}
               onRefresh={() => void handleRefreshServer()}
               onEdit={() => {
                 setEditingServer(selectedServer);
@@ -1528,15 +1538,18 @@ export default function App() {
         />
       )}
 
-      {selfHostOpen && selectedServer && (
+      {/* Keep panel deployment requests and restart polling alive while the dialog is hidden. */}
+      {servers.filter((server) => selfHostSessions.includes(server.id)).map((server) => (
         <SelfHostModal
-          key={selectedServer.id}
-          server={selectedServer}
+          key={server.id}
+          server={server}
+          open={selfHostOpen && selectedServerId === server.id}
           onClose={() => setSelfHostOpen(false)}
+          onDeploymentError={(message) => showToast(message, "error")}
           onDeployed={(res) => {
             setServers((prev) =>
               prev.map((s) =>
-                s.id === selectedServer.id
+                s.id === server.id
                   ? {
                       ...s,
                       caddyEnabled: res.caddyEnabled || s.caddyEnabled,
@@ -1548,7 +1561,7 @@ export default function App() {
               )
             );
             void serversApi
-              .getById(selectedServer.id)
+              .getById(server.id)
               .then((fresh) => {
                 setServers((prev) =>
                   prev.map((s) => (s.id === fresh.id ? fresh : s))
@@ -1558,13 +1571,13 @@ export default function App() {
                 // Ignore transient errors (e.g. while panel container is self-restarting)
               });
             setOverviewRefreshTrigger((n) => n + 1);
-            if (selectedServer.dockerInstalled) {
-              void loadContainers(selectedServer);
+            if (selectedServerIdRef.current === server.id && server.dockerInstalled) {
+              void loadContainers(server);
             }
             showToast(res.message, "success");
           }}
         />
-      )}
+      ))}
 
       {uninstallDockerOpen && selectedServer && (
         <UninstallDockerModal

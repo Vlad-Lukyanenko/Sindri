@@ -78,14 +78,18 @@ export function resolveInitialSelfHostForm(
 
 interface SelfHostModalProps {
   server: Server;
+  open: boolean;
   onClose: () => void;
   onDeployed: (result: SelfHostPanelResponse) => void;
+  onDeploymentError: (message: string) => void;
 }
 
 export function SelfHostModal({
   server,
+  open,
   onClose,
   onDeployed,
+  onDeploymentError,
 }: SelfHostModalProps) {
   const [initialForm] = useState(() =>
     resolveInitialSelfHostForm(
@@ -103,14 +107,26 @@ export function SelfHostModal({
   const [result, setResult] = useState<SelfHostPanelResponse | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (pollTimerRef.current !== null) {
         window.clearTimeout(pollTimerRef.current);
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
 
   const waitForRestartAndReload = (previousBootId: string | null) => {
     setRestarting(true);
@@ -140,7 +156,7 @@ export function SelfHostModal({
               ? currentBootId !== previousBootId
               : sawRestarting || attempts >= 4;
 
-          if (isNewInstance) {
+          if (mountedRef.current && isNewInstance) {
             window.location.reload();
             return;
           }
@@ -152,11 +168,12 @@ export function SelfHostModal({
         sawRestarting = true;
       }
 
+      if (!mountedRef.current) return;
       if (attempts >= maxAttempts) {
+        const message = "The panel is taking longer than expected to come back online. Please refresh the page manually.";
         setRestarting(false);
-        setError(
-          "The panel is taking longer than expected to come back online. Please refresh the page manually."
-        );
+        setError(message);
+        onDeploymentError(message);
         return;
       }
 
@@ -173,6 +190,7 @@ export function SelfHostModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (deploying || restarting) return;
     const cleanedDomain = domain
       .trim()
       .replace(/^https?:\/\//i, "")
@@ -210,12 +228,14 @@ export function SelfHostModal({
       // Ignore pre-flight health check errors
     }
 
+    if (!mountedRef.current) return;
     try {
       const response = await serversApi.selfHost(server.id, {
         domain: cleanedDomain,
         gitRepoUrl: gitRepoUrl.trim(),
         branch: branch.trim() || DEFAULT_BRANCH,
       });
+      if (!mountedRef.current) return;
       setDomain(response.domain);
       setGitRepoUrl(response.gitRepoUrl);
       setBranch(response.branch);
@@ -225,6 +245,7 @@ export function SelfHostModal({
         waitForRestartAndReload(previousBootId);
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       const isProxyRestartDrop =
         isSelfTarget &&
         ((err instanceof ApiError &&
@@ -236,41 +257,43 @@ export function SelfHostModal({
         waitForRestartAndReload(previousBootId);
       } else if (err instanceof ApiError) {
         setError(err.message);
+        onDeploymentError(err.message);
         if (err.logs) {
           setErrorLogs(err.logs);
           setShowLogs(true);
         }
       } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to deploy SindriLab panel."
-        );
+        const message = err instanceof Error ? err.message : "Failed to deploy SindriLab panel.";
+        setError(message);
+        onDeploymentError(message);
       }
     } finally {
-      setDeploying(false);
+      if (mountedRef.current) setDeploying(false);
     }
   };
 
+  if (!open) return null;
+
   const activeLogs = result?.logs ?? errorLogs;
+  const busy = deploying || restarting;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !deploying && !restarting) {
+        if (e.target === e.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl border border-subtle bg-card shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="self-host-title" className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl border border-subtle bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent-text ring-1 ring-accent/30">
               <Rocket className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-primary">
+              <h2 id="self-host-title" className="text-sm font-semibold text-primary">
                 Deploy / Update SindriLab Panel
               </h2>
               <p className="text-xs text-secondary">
@@ -282,8 +305,8 @@ export function SelfHostModal({
           <button
             type="button"
             onClick={onClose}
-            disabled={deploying || restarting}
-            className="rounded-lg p-1 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-40 cursor-pointer"
+            aria-label={busy ? "Hide panel deployment" : "Close panel deployment"}
+            className="rounded-lg p-1 text-secondary transition hover:bg-elevated hover:text-primary cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -317,7 +340,7 @@ export function SelfHostModal({
               id="self-host-domain"
               type="text"
               required
-              disabled={deploying}
+              disabled={busy}
               value={domain}
               onChange={(e) => setDomain(e.target.value)}
               placeholder="panel.sindrilab.com"
@@ -342,7 +365,7 @@ export function SelfHostModal({
               id="self-host-repo"
               type="text"
               required
-              disabled={deploying}
+              disabled={busy}
               value={gitRepoUrl}
               onChange={(e) => setGitRepoUrl(e.target.value)}
               placeholder={DEFAULT_GIT_REPO_URL}
@@ -361,7 +384,7 @@ export function SelfHostModal({
             <input
               id="self-host-branch"
               type="text"
-              disabled={deploying}
+              disabled={busy}
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
               placeholder="main"
@@ -378,8 +401,8 @@ export function SelfHostModal({
                 </div>
                 <p className="mt-0.5 text-[11px] text-secondary">
                   Building the multi-stage Docker image (.NET 10 + React) and
-                  configuring Caddy HTTPS. This may take a few minutes on the
-                  first build.
+                  configuring Caddy HTTPS. You can hide this window and reopen
+                  it from Self-Host Panel to check progress.
                 </p>
               </div>
             </div>
@@ -478,14 +501,13 @@ export function SelfHostModal({
             <button
               type="button"
               onClick={onClose}
-              disabled={deploying || restarting}
-              className="rounded-lg border border-strong bg-elevated px-4 py-2 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+              className="rounded-lg border border-strong bg-elevated px-4 py-2 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
             >
-              {result ? "Close" : "Cancel"}
+              {busy ? "Hide" : result ? "Close" : "Cancel"}
             </button>
             <button
               type="submit"
-              disabled={deploying || restarting}
+              disabled={busy}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
             >
               {deploying ? (
