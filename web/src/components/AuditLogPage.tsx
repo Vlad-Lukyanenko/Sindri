@@ -235,7 +235,7 @@ export function AuditLogPage() {
       {/* Filter Bar */}
       <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-64 lg:w-72">
+          <div className="relative min-w-[260px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               type="text"
@@ -288,7 +288,7 @@ export function AuditLogPage() {
             onChange={(e) => updateFilter({ from: e.target.value })}
             title="From (local time)"
             aria-label="From date and time"
-            className={`w-full sm:w-auto ${controlClass}`}
+            className={`w-full px-3 sm:w-auto [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-70 hover:[&::-webkit-calendar-picker-indicator]:opacity-100 ${controlClass}`}
           />
           <input
             type="datetime-local"
@@ -296,7 +296,7 @@ export function AuditLogPage() {
             onChange={(e) => updateFilter({ to: e.target.value })}
             title="To (local time)"
             aria-label="To date and time"
-            className={`w-full sm:w-auto ${controlClass}`}
+            className={`w-full px-3 sm:w-auto [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-70 hover:[&::-webkit-calendar-picker-indicator]:opacity-100 ${controlClass}`}
           />
 
           {hasActiveFilters && (
