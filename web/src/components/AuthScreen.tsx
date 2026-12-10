@@ -21,7 +21,8 @@ interface GoogleButtonConfiguration {
   text?: "signin_with" | "signup_with" | "continue_with" | "signin";
   shape?: "rectangular" | "pill" | "circle" | "square";
   logo_alignment?: "left" | "center";
-  width?: number;
+  width?: string;
+  locale?: string;
 }
 
 interface GoogleAccountsId {
@@ -47,7 +48,9 @@ declare global {
   }
 }
 
-const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
+const GIS_SCRIPT_URL = "https://accounts.google.com/gsi/client";
+const GIS_LOCALE = "en";
+const GIS_SCRIPT_SRC = `${GIS_SCRIPT_URL}?hl=${GIS_LOCALE}`;
 let gisScriptPromise: Promise<void> | null = null;
 
 function loadGoogleIdentityScript(): Promise<void> {
@@ -61,7 +64,7 @@ function loadGoogleIdentityScript(): Promise<void> {
 
   gisScriptPromise = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${GIS_SCRIPT_SRC}"]`
+      `script[src="${GIS_SCRIPT_URL}"], script[src^="${GIS_SCRIPT_URL}?"]`
     );
     if (existing) {
       if (window.google?.accounts?.id) {
@@ -200,7 +203,7 @@ function GoogleSignInSection({
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkError, setSdkError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [buttonWidth, setButtonWidth] = useState<number>(360);
+  const [buttonWidth, setButtonWidth] = useState(0);
 
   const handlersRef = useRef({ onSuccess, onError, onBusyChange });
   handlersRef.current = { onSuccess, onError, onBusyChange };
@@ -212,7 +215,7 @@ function GoogleSignInSection({
     const updateWidth = () => {
       const measured = Math.floor(el.getBoundingClientRect().width);
       if (measured > 0) {
-        setButtonWidth(Math.max(200, Math.min(400, measured)));
+        setButtonWidth(Math.min(400, measured));
       }
     };
 
@@ -245,7 +248,7 @@ function GoogleSignInSection({
   }, [clientId]);
 
   useEffect(() => {
-    if (!sdkReady || !buttonHostRef.current) return;
+    if (!sdkReady || !buttonWidth || !buttonHostRef.current) return;
     const googleId = window.google?.accounts?.id;
     if (!googleId) return;
 
@@ -290,11 +293,13 @@ function GoogleSignInSection({
       text: "continue_with",
       shape: "rectangular",
       logo_alignment: "left",
-      width: buttonWidth,
+      width: String(buttonWidth),
+      locale: GIS_LOCALE,
     });
   }, [sdkReady, clientId, buttonWidth]);
 
   const isBusy = submitting || disabled;
+  const buttonReady = sdkReady && buttonWidth > 0;
 
   return (
     <div className="mb-4">
@@ -305,8 +310,8 @@ function GoogleSignInSection({
             email below.
           </div>
         ) : (
-          <div className="relative flex min-h-[42px] w-full items-center justify-center">
-            {!sdkReady && (
+          <div className="relative h-[40px] w-full">
+            {!buttonReady && (
               <div className="flex h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-strong bg-elevated px-4 text-xs font-medium text-secondary">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
                 <span>Continue with Google</span>
@@ -314,8 +319,8 @@ function GoogleSignInSection({
             )}
             <div
               ref={buttonHostRef}
-              className={`flex w-full justify-center overflow-hidden rounded-lg ${
-                !sdkReady ? "hidden" : ""
+              className={`h-full w-full overflow-hidden rounded-lg scheme-light ${
+                !buttonReady ? "hidden" : ""
               } ${isBusy ? "pointer-events-none opacity-50" : ""}`}
             />
             {submitting && (
@@ -518,7 +523,7 @@ function LoginView({
   const busy = submitting || googleBusy;
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[400px]">
       <h2 className="mb-1 text-center text-base font-semibold text-primary">
         Sign in to your account
       </h2>
@@ -603,7 +608,7 @@ function LoginView({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            className="h-[40px] w-full rounded-lg border border-strong bg-input px-3 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
@@ -627,14 +632,14 @@ function LoginView({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            className="h-[40px] w-full rounded-lg border border-strong bg-input px-3 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={busy}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
+          className="flex h-[40px] w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Sign In
@@ -646,7 +651,7 @@ function LoginView({
           type="button"
           onClick={() => onNavigate("/register")}
           disabled={busy}
-          className="mt-3 flex w-full items-center justify-center rounded-lg border border-strong bg-elevated/80 px-4 py-2.5 text-sm font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
+          className="mt-3 flex h-[40px] w-full items-center justify-center rounded-lg border border-strong bg-elevated/80 px-4 text-sm font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
         >
           Create account
         </button>
@@ -742,7 +747,7 @@ function RegisterView({
   const busy = submitting || googleBusy;
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[400px]">
       <h2 className="mb-1 text-center text-base font-semibold text-primary">
         Create an account
       </h2>
@@ -782,7 +787,7 @@ function RegisterView({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            className="h-[40px] w-full rounded-lg border border-strong bg-input px-3 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
@@ -798,7 +803,7 @@ function RegisterView({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 8 characters"
-            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            className="h-[40px] w-full rounded-lg border border-strong bg-input px-3 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
@@ -814,14 +819,14 @@ function RegisterView({
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Repeat your password"
-            className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            className="h-[40px] w-full rounded-lg border border-strong bg-input px-3 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           />
         </div>
 
         <button
           type="submit"
           disabled={busy}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
+          className="flex h-[40px] w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Create account
