@@ -499,8 +499,8 @@ export const deploymentsApi = {
 };
 
 export const overviewApi = {
-  get: (refresh = false) =>
-    request<OverviewResponse>(refresh ? "/api/overview?refresh=true" : "/api/overview"),
+  get: (refresh: "none" | "auto" | "all" = "none") =>
+    request<OverviewResponse>(`/api/overview?refresh=${refresh}`),
 };
 
 export const auditApi = {

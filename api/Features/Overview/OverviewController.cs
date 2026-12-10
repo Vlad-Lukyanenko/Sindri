@@ -25,16 +25,24 @@ public class OverviewController(
 
     [HttpGet]
     public async Task<ActionResult<OverviewResponseDto>> GetOverview(
-        [FromQuery] bool refresh = false,
+        [FromQuery] string? refresh = null,
         CancellationToken ct = default)
     {
-        if (!refresh && cache.TryGetValue<OverviewResponseDto>(CacheKey, out var cached) && cached is not null)
+        // none (default): SQLite cache only, no SSH. auto: SSH only for servers with AutoMetricsEnabled.
+        // all: SSH for every server. "true" is accepted as a legacy alias of "all".
+        var mode = refresh?.ToLowerInvariant() switch
+        {
+            "all" or "true" => RefreshMode.All,
+            "auto" => RefreshMode.Auto,
+            _ => RefreshMode.None,
+        };
+
+        if (mode == RefreshMode.Auto && cache.TryGetValue<OverviewResponseDto>(CacheKey, out var cached) && cached is not null)
         {
             return Ok(cached);
         }
 
         var servers = await db.Servers
-            .AsNoTracking()
             .OrderBy(s => s.SortOrder)
             .ThenBy(s => s.Id)
             .ToListAsync(ct);
@@ -105,13 +113,23 @@ public class OverviewController(
             server,
             appCounts.GetValueOrDefault(server.Id, 0),
             serviceCounts.GetValueOrDefault(server.Id, 0),
+            mode,
             ct));
 
         var serverDtos = (await Task.WhenAll(pollTasks)).ToList();
+        if (db.ChangeTracker.HasChanges())
+        {
+            await db.SaveChangesAsync(ct);
+        }
 
         var alerts = new List<OverviewAlertDto>();
         foreach (var srv in serverDtos)
         {
+            if (!srv.StatusKnown && !srv.HasMetrics)
+            {
+                continue;
+            }
+
             if (!srv.IsOnline)
             {
                 alerts.Add(new OverviewAlertDto(
@@ -153,11 +171,13 @@ public class OverviewController(
         }
 
         var onlineServers = serverDtos.Where(s => s.IsOnline).ToList();
-        var avgCpu = onlineServers.Count > 0
-            ? Math.Round(onlineServers.Average(s => s.CpuPercent), 1)
+        // Servers never measured have no metrics and must not drag the average down.
+        var measured = serverDtos.Where(s => s.IsOnline && s.HasMetrics).ToList();
+        var avgCpu = measured.Count > 0
+            ? Math.Round(measured.Average(s => s.CpuPercent), 1)
             : 0;
-        var totalRamUsedGb = Math.Round(onlineServers.Sum(s => s.RamUsedGb), 2);
-        var totalRamTotalGb = Math.Round(onlineServers.Sum(s => s.RamTotalGb), 2);
+        var totalRamUsedGb = Math.Round(measured.Sum(s => s.RamUsedGb), 2);
+        var totalRamTotalGb = Math.Round(measured.Sum(s => s.RamTotalGb), 2);
 
         var summary = new OverviewSummaryDto(
             TotalServers: serverDtos.Count,
@@ -175,7 +195,10 @@ public class OverviewController(
             recentActivity,
             DateTimeOffset.UtcNow);
 
-        cache.Set(CacheKey, response, CacheDuration);
+        if (mode == RefreshMode.Auto)
+        {
+            cache.Set(CacheKey, response, CacheDuration);
+        }
 
         return Ok(response);
     }
@@ -184,8 +207,15 @@ public class OverviewController(
         Server server,
         int appsCount,
         int servicesCount,
+        RefreshMode mode,
         CancellationToken requestCt)
     {
+        var shouldPoll = mode == RefreshMode.All || (mode == RefreshMode.Auto && server.AutoMetricsEnabled);
+        if (!shouldPoll)
+        {
+            return BuildCachedDto(server, appsCount, servicesCount);
+        }
+
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(requestCt);
         serverCts.CancelAfter(PerServerTimeout);
 
@@ -198,6 +228,8 @@ public class OverviewController(
                 PerServerConnectTimeout);
 
             var m = collected.Metrics;
+            server.MetricsSnapshotJson = System.Text.Json.JsonSerializer.Serialize(m);
+            server.MetricsUpdatedAt = DateTime.UtcNow;
             return new OverviewServerDto(
                 Id: server.Id,
                 Name: server.Name,
@@ -216,7 +248,11 @@ public class OverviewController(
                 DiskTotalGb: Math.Round(m.DiskTotalBytes / BytesPerGb, 2),
                 AppsCount: appsCount,
                 ServicesCount: servicesCount,
-                ErrorMessage: null);
+                ErrorMessage: null,
+                StatusKnown: true,
+                HasMetrics: true,
+                AutoMetricsEnabled: server.AutoMetricsEnabled,
+                MetricsUpdatedAt: ToOffset(server.MetricsUpdatedAt));
         }
         catch (OperationCanceledException) when (!requestCt.IsCancellationRequested)
         {
@@ -250,5 +286,55 @@ public class OverviewController(
             DiskTotalGb: 0,
             AppsCount: appsCount,
             ServicesCount: servicesCount,
-            ErrorMessage: errorMessage);
+            ErrorMessage: errorMessage,
+            StatusKnown: true,
+            HasMetrics: false,
+            AutoMetricsEnabled: server.AutoMetricsEnabled,
+            MetricsUpdatedAt: ToOffset(server.MetricsUpdatedAt));
+
+    /// <summary>Builds a DTO from the SQLite snapshot without opening SSH.</summary>
+    private static OverviewServerDto BuildCachedDto(Server server, int appsCount, int servicesCount)
+    {
+        ServerMetricsDto? m = null;
+        if (!string.IsNullOrEmpty(server.MetricsSnapshotJson))
+        {
+            try
+            {
+                m = System.Text.Json.JsonSerializer.Deserialize<ServerMetricsDto>(server.MetricsSnapshotJson);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Corrupt snapshot: treat as not measured yet.
+            }
+        }
+
+        return new OverviewServerDto(
+            Id: server.Id,
+            Name: server.Name,
+            Host: server.Host,
+            Port: server.Port,
+            Username: server.Username,
+            IsOnline: m is not null,
+            IsDockerInstalled: server.DockerInstalled,
+            Uptime: m is null ? null : ServerMetricsCollector.FormatUptime(m.UptimeSeconds),
+            CpuPercent: m?.CpuPercent ?? 0,
+            RamPercent: m?.RamPercent ?? 0,
+            RamUsedGb: m is null ? 0 : Math.Round(m.RamUsedBytes / BytesPerGb, 2),
+            RamTotalGb: m is null ? 0 : Math.Round(m.RamTotalBytes / BytesPerGb, 2),
+            DiskPercent: m?.DiskPercent ?? 0,
+            DiskUsedGb: m is null ? 0 : Math.Round(m.DiskUsedBytes / BytesPerGb, 2),
+            DiskTotalGb: m is null ? 0 : Math.Round(m.DiskTotalBytes / BytesPerGb, 2),
+            AppsCount: appsCount,
+            ServicesCount: servicesCount,
+            ErrorMessage: null,
+            StatusKnown: false,
+            HasMetrics: m is not null,
+            AutoMetricsEnabled: server.AutoMetricsEnabled,
+            MetricsUpdatedAt: ToOffset(server.MetricsUpdatedAt));
+    }
+
+    private static DateTimeOffset? ToOffset(DateTime? utc) =>
+        utc is null ? null : new DateTimeOffset(DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc));
+
+    private enum RefreshMode { None, Auto, All }
 }

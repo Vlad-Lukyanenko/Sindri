@@ -38,6 +38,17 @@ interface OverviewPageProps {
 }
 
 const POLL_INTERVAL_MS = 15_000;
+const AUTO_REFRESH_STORAGE_KEY = "sindri.fleet.autoRefresh";
+
+type RefreshMode = "none" | "auto" | "all";
+
+function readAutoRefresh(): boolean {
+  try {
+    return localStorage.getItem(AUTO_REFRESH_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 function getBarColor(percent: number): string {
   if (percent > 85) return "bg-rose-500";
@@ -162,17 +173,21 @@ export function OverviewPage({
   const onSyncRef = useRef(onSyncOnlineStatus);
   onSyncRef.current = onSyncOnlineStatus;
 
-  const fetchOverview = useCallback(async (forceRefresh = false) => {
-    if (inFlightRef.current && !forceRefresh) return;
+  const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
+  const firstRunRef = useRef(true);
+
+  const fetchOverview = useCallback(async (mode: RefreshMode) => {
+    if (inFlightRef.current && mode !== "all") return;
     inFlightRef.current = true;
-    if (forceRefresh) setRefreshing(true);
+    if (mode === "all") setRefreshing(true);
 
     try {
-      const res = await overviewApi.get(forceRefresh);
+      const res = await overviewApi.get(mode);
       if (!mountedRef.current) return;
       setData(res);
       setError(null);
-      onSyncRef.current(res.servers);
+      // Cached entries have no live SSH status; don't overwrite the sidebar with them.
+      onSyncRef.current(res.servers.filter((s) => s.statusKnown));
     } catch (err) {
       if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load fleet overview.");
@@ -187,17 +202,28 @@ export function OverviewPage({
 
   useEffect(() => {
     mountedRef.current = true;
-    void fetchOverview(false);
+    const isFirstRun = firstRunRef.current;
+    firstRunRef.current = false;
+
+    if (!autoRefresh) {
+      // Cache-first render on open; turning the toggle off only stops the timer.
+      if (isFirstRun) void fetchOverview("none");
+      return () => {
+        mountedRef.current = false;
+      };
+    }
+
+    void fetchOverview("auto");
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        void fetchOverview(false);
+        void fetchOverview("auto");
       }
     }, POLL_INTERVAL_MS);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        void fetchOverview(false);
+        void fetchOverview("auto");
       }
     };
 
@@ -207,11 +233,21 @@ export function OverviewPage({
       window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [fetchOverview]);
+  }, [autoRefresh, fetchOverview]);
+
+  const handleToggleAutoRefresh = () => {
+    const next = !autoRefresh;
+    try {
+      localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, String(next));
+    } catch {
+      // Storage unavailable: keep the in-memory value only.
+    }
+    setAutoRefresh(next);
+  };
 
   useEffect(() => {
     if (refreshTrigger > 0) {
-      void fetchOverview(true);
+      void fetchOverview("all");
     }
   }, [refreshTrigger, fetchOverview]);
 
@@ -254,12 +290,16 @@ export function OverviewPage({
   const recentActivity = data?.recentActivity ?? [];
   const alerts: OverviewAlert[] = summary?.alerts ?? [];
   const hasCriticalAlert = alerts.some((a) => a.severity === "critical");
+  const unreachableCount = (data?.servers ?? []).filter(
+    (s) => s.statusKnown && !s.isOnline
+  ).length;
+  const uncheckedCount = (data?.servers ?? []).filter((s) => !s.statusKnown).length;
   const allOnline =
     summary !== undefined &&
     summary.totalServers > 0 &&
-    summary.onlineServers === summary.totalServers;
-  const someOffline =
-    summary !== undefined && summary.onlineServers < summary.totalServers;
+    unreachableCount === 0 &&
+    uncheckedCount === 0;
+  const someOffline = unreachableCount > 0;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -271,7 +311,9 @@ export function OverviewPage({
           </h2>
           <p className="mt-0.5 text-xs text-secondary">
             {data
-              ? `Updated ${new Date(data.collectedAt).toLocaleTimeString()}`
+              ? `Updated ${new Date(data.collectedAt).toLocaleTimeString()}${
+                  uncheckedCount > 0 ? " · some servers show cached metrics" : ""
+                }`
               : "Live status, resources, and recent deployments across your servers"}
           </p>
         </div>
@@ -279,7 +321,29 @@ export function OverviewPage({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void fetchOverview(true)}
+            role="switch"
+            aria-checked={autoRefresh}
+            onClick={handleToggleAutoRefresh}
+            title="Poll servers over SSH every 15 seconds. When off, cached metrics are shown."
+            className="inline-flex min-h-[36px] items-center gap-1.5 px-1 text-[11px] font-medium text-secondary transition hover:text-primary cursor-pointer"
+          >
+            <span
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition ${
+                autoRefresh ? "bg-accent" : "bg-elevated ring-1 ring-strong"
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${
+                  autoRefresh ? "translate-x-3.5" : "translate-x-0.5"
+                }`}
+              />
+            </span>
+            Auto-refresh
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void fetchOverview("all")}
             disabled={refreshing}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated/80 px-3 py-1.5 text-xs font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
           >
@@ -308,7 +372,7 @@ export function OverviewPage({
               </div>
               <button
                 type="button"
-                onClick={() => void fetchOverview(true)}
+                onClick={() => void fetchOverview("all")}
                 className="rounded-md bg-rose-500/20 px-2.5 py-1 font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer"
               >
                 Retry
@@ -368,7 +432,9 @@ export function OverviewPage({
                     ? "No servers registered"
                     : allOnline
                     ? "All nodes reachable via SSH"
-                    : `${(summary?.totalServers ?? 0) - (summary?.onlineServers ?? 0)} node(s) unreachable`}
+                    : unreachableCount === 0
+                    ? `Last known state · ${uncheckedCount} not checked`
+                    : `${unreachableCount} node(s) unreachable`}
                 </p>
               </div>
 
@@ -606,9 +672,17 @@ export function OverviewPage({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span
-                            title={server.isOnline ? "SSH Online" : "SSH Unreachable"}
+                            title={
+                              !server.statusKnown
+                                ? "Not checked over SSH (cached)"
+                                : server.isOnline
+                                ? "SSH Online"
+                                : "SSH Unreachable"
+                            }
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                              server.isOnline
+                              !server.statusKnown
+                                ? "bg-elevated ring-1 ring-strong"
+                                : server.isOnline
                                 ? "bg-emerald-400 shadow-[0_0_7px] shadow-emerald-400/75"
                                 : "bg-rose-500 shadow-[0_0_7px] shadow-rose-500/60"
                             }`}
@@ -622,7 +696,7 @@ export function OverviewPage({
                             {server.host}
                             {server.port !== 22 ? `:${server.port}` : ""}
                           </span>
-                          {server.isOnline && server.uptime && (
+                          {server.isOnline && server.statusKnown && server.uptime && (
                             <span className="inline-flex items-center gap-1 text-muted">
                               <Clock className="h-3 w-3" />
                               up {server.uptime}
@@ -645,8 +719,23 @@ export function OverviewPage({
 
                     {/* Resource Bars or Offline State */}
                     <div className="my-4">
-                      {server.isOnline ? (
+                      {server.hasMetrics && server.isOnline ? (
                         <div className="space-y-2.5">
+                          {!server.statusKnown && (
+                            <p
+                              title={
+                                server.metricsUpdatedAt
+                                  ? `Last measured ${new Date(server.metricsUpdatedAt).toLocaleString()}`
+                                  : undefined
+                              }
+                              className="text-[10px] text-muted"
+                            >
+                              cached
+                              {server.metricsUpdatedAt
+                                ? ` · ${formatRelativeTime(server.metricsUpdatedAt)}`
+                                : ""}
+                            </p>
+                          )}
                           <ResourceRow
                             icon={<Cpu className="h-3 w-3 text-accent-text" />}
                             label="CPU"
@@ -664,6 +753,16 @@ export function OverviewPage({
                             percent={server.diskPercent}
                             detail={`${formatGb(server.diskUsedGb)} / ${formatGb(server.diskTotalGb)} GB`}
                           />
+                        </div>
+                      ) : !server.statusKnown ? (
+                        <div className="flex flex-col items-center justify-center rounded-lg border border-subtle bg-elevated/30 px-4 py-6 text-center">
+                          <Clock className="h-5 w-5 text-muted" />
+                          <p className="mt-1.5 text-xs font-medium text-secondary">
+                            No metrics yet
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted">
+                            Press Refresh to measure over SSH
+                          </p>
                         </div>
                       ) : (
                         <div className="flex flex-col items-center justify-center rounded-lg border border-rose-500/20 bg-rose-500/5 px-4 py-6 text-center">

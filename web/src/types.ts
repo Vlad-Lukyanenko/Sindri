@@ -712,6 +712,11 @@ export interface OverviewServer {
   appsCount: number;
   servicesCount: number;
   errorMessage?: string | null;
+  /** false when served from the SQLite cache without an SSH check. */
+  statusKnown: boolean;
+  hasMetrics: boolean;
+  autoMetricsEnabled: boolean;
+  metricsUpdatedAt: string | null;
 }
 
 export interface OverviewActivity {

@@ -34,7 +34,11 @@ public record OverviewServerDto(
     double DiskTotalGb,
     int AppsCount,
     int ServicesCount,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    bool StatusKnown = true,
+    bool HasMetrics = true,
+    bool AutoMetricsEnabled = true,
+    DateTimeOffset? MetricsUpdatedAt = null);
 
 public record OverviewActivityDto(
     Guid Id,
