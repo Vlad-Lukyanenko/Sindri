@@ -123,3 +123,30 @@ public record SelfHostPanelResponse(
     string Logs,
     bool CaddyEnabled,
     bool SelfRestarting = false);
+
+public record GenerateSshKeyRequest([MaxLength(120)] string? Name);
+
+public record GenerateSshKeyResponse(string KeyType, string Fingerprint, string PublicKey, string PrivateKey);
+
+public record BootstrapSshKeyRequest(
+    [Required, MaxLength(120)] string Name,
+    [Required, MaxLength(255)] string Host,
+    [Range(1, 65535)] int Port,
+    [MaxLength(120)] string? Username,
+    [Required] string TemporaryPassword,
+    string? PrivateKey = null,
+    string? Passphrase = null,
+    bool IsMonitoringEnabled = false);
+
+public record BootstrapSshKeyResponse(
+    ServerDto Server,
+    string KeyType,
+    string Fingerprint,
+    string PublicKey,
+    string PrivateKey);
+
+public record ServerSshKeyDto(
+    string KeyType,
+    string Fingerprint,
+    string PublicKey,
+    string? PrivateKey);

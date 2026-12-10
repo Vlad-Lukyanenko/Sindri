@@ -89,6 +89,37 @@ export interface CreateServerRequest {
   isMonitoringEnabled?: boolean;
 }
 
+export interface BootstrapSshKeyRequest {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  temporaryPassword: string;
+  isMonitoringEnabled?: boolean;
+}
+
+export interface BootstrapSshKeyResponse {
+  server: Server;
+  keyType: string;
+  fingerprint: string;
+  publicKey: string;
+  privateKey: string;
+}
+
+export interface GeneratedSshKey {
+  keyType: string;
+  fingerprint: string;
+  publicKey: string;
+  privateKey: string;
+}
+
+export interface ServerSshKey {
+  keyType: string;
+  fingerprint: string;
+  publicKey: string;
+  privateKey: string | null;
+}
+
 export interface UpdateServerRequest {
   name: string;
   host: string;

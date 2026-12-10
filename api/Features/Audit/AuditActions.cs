@@ -71,4 +71,9 @@ public static class AuditActions
     public const string ServerHardeningSwap = "server.hardening.swap";
     public const string ServerHardeningSshPassword = "server.hardening.ssh-disable-password";
     public const string ServerHardeningFail2ban = "server.hardening.fail2ban";
+
+    // SSH keys (never log key material or passwords)
+    public const string SshKeyBootstrapped = "SshKeyBootstrapped";
+    public const string SshKeyGenerated = "SshKeyGenerated";
+    public const string SshPrivateKeyViewed = "SshPrivateKeyViewed";
 }

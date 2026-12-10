@@ -530,6 +530,22 @@ export default function App() {
     };
   }, [selectedServer?.id, selectedServer?.dockerInstalled, loadApps, loadServices, loadContainers]);
 
+  const handleServerCreated = async (created: Server) => {
+    setServers((prev) =>
+      prev.some((s) => s.id === created.id) ? prev : [...prev, created]
+    );
+    setServersLoaded(true);
+    // Best-effort OS check so the compatibility badge is shown right after adding the VM.
+    try {
+      await serversApi.testConnection(created.id);
+    } catch {
+      // The user can run Test Connection manually.
+    }
+    await loadServers();
+    navigate(buildServerPath(created.id, "applications"));
+    setOverviewRefreshTrigger((n) => n + 1);
+  };
+
   const handleSaveServer = async (
     payload: CreateServerRequest | UpdateServerRequest,
     existingId?: string
@@ -542,18 +558,7 @@ export default function App() {
       }
     } else {
       const created = await serversApi.create(payload as CreateServerRequest);
-      setServers((prev) =>
-        prev.some((s) => s.id === created.id) ? prev : [...prev, created]
-      );
-      setServersLoaded(true);
-      // Best-effort OS check so the compatibility badge is shown right after adding the VM.
-      try {
-        await serversApi.testConnection(created.id);
-      } catch {
-        // The user can run Test Connection manually.
-      }
-      await loadServers();
-      navigate(buildServerPath(created.id, "applications"));
+      await handleServerCreated(created);
     }
     setOverviewRefreshTrigger((n) => n + 1);
   };
@@ -1520,6 +1525,7 @@ export default function App() {
             setModalOpen(false);
             openDocs(docId);
           }}
+          onBootstrapped={handleServerCreated}
           onSave={handleSaveServer}
         />
       )}

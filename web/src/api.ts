@@ -14,6 +14,10 @@ import type {
   CreateMatrixUserRequest,
   CreateMatrixUserResponse,
   CreateServerRequest,
+  BootstrapSshKeyRequest,
+  BootstrapSshKeyResponse,
+  GeneratedSshKey,
+  ServerSshKey,
   CreateWebAppRequest,
   DeployedService,
   DeploymentDetail,
@@ -203,6 +207,14 @@ export const authApi = {
     }),
 };
 
+export const sshKeysApi = {
+  generate: (name?: string) =>
+    request<GeneratedSshKey>("/api/ssh-keys/generate", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+};
+
 export const serversApi = {
   list: () => request<Server[]>("/api/servers"),
   getById: (id: string) => request<Server>(`/api/servers/${id}`),
@@ -216,6 +228,15 @@ export const serversApi = {
     request<Server>("/api/servers", {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+  bootstrapSshKey: (data: BootstrapSshKeyRequest) =>
+    request<BootstrapSshKeyResponse>("/api/servers/bootstrap-ssh-key", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  getSshKey: (id: string, includePrivate = false) =>
+    request<ServerSshKey>(`/api/servers/${id}/ssh-key?includePrivate=${includePrivate}`, {
+      cache: "no-store",
     }),
   update: (id: string, data: UpdateServerRequest) =>
     request<Server>(`/api/servers/${id}`, {

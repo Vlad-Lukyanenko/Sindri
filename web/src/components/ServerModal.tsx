@@ -1,8 +1,11 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { X, Upload, KeyRound, BookOpen, Bell, Info, PlugZap, Loader2 } from "lucide-react";
-import { serversApi } from "../api";
+import { X, Upload, KeyRound, BookOpen, Bell, Info, PlugZap, Loader2, Sparkles, ShieldAlert } from "lucide-react";
+import { serversApi, sshKeysApi } from "../api";
+import { PrivateKeyField, PublicKeyField, sshKeyFileName } from "./SshKeyParts";
+import { SshAccessSection } from "./SshAccessSection";
 import { OsCompatibilityNotice } from "./OsCompatibilityBadge";
 import type {
+  BootstrapSshKeyResponse,
   CreateServerRequest,
   Server,
   TestConnectionResponse,
@@ -13,10 +16,11 @@ interface ServerModalProps {
   server?: Server | null;
   onClose: () => void;
   onOpenDocs?: (docId?: string) => void;
+  onBootstrapped?: (server: Server) => Promise<void>;
   onSave: (data: CreateServerRequest | UpdateServerRequest, existingId?: string) => Promise<void>;
 }
 
-export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModalProps) {
+export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSave }: ServerModalProps) {
   const isEdit = Boolean(server);
 
   const [name, setName] = useState(server?.name ?? "");
@@ -29,6 +33,11 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
   const [isMonitoringEnabled, setIsMonitoringEnabled] = useState(
     server?.isMonitoringEnabled ?? false
   );
+  const [authMode, setAuthMode] = useState<"key" | "password">("key");
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generatedPublicKey, setGeneratedPublicKey] = useState<string | null>(null);
+  const [bootstrapResult, setBootstrapResult] = useState<BootstrapSshKeyResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -45,6 +54,28 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
     } finally {
       setTesting(false);
     }
+  };
+
+  const handleGenerate = async () => {
+    setGenerating(true);
+    setError(null);
+    try {
+      const key = await sshKeysApi.generate(name.trim() || undefined);
+      setPrivateKey(key.privateKey);
+      setGeneratedPublicKey(key.publicKey);
+      setPassphrase("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate key.");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const finishBootstrap = async () => {
+    if (bootstrapResult) {
+      await onBootstrapped?.(bootstrapResult.server);
+    }
+    onClose();
   };
 
   const handleKeyFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -65,13 +96,32 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
       return;
     }
 
-    if (!isEdit && !privateKey.trim()) {
+    const passwordMode = !isEdit && authMode === "password";
+    if (passwordMode && !temporaryPassword) {
+      setError("Temporary password is required.");
+      return;
+    }
+
+    if (!isEdit && !passwordMode && !privateKey.trim()) {
       setError("SSH Private Key is required.");
       return;
     }
 
     setSaving(true);
     try {
+      if (passwordMode) {
+        const result = await serversApi.bootstrapSshKey({
+          name: name.trim(),
+          host: host.trim(),
+          port: parsedPort,
+          username: username.trim() || "root",
+          temporaryPassword,
+          isMonitoringEnabled,
+        });
+        setTemporaryPassword("");
+        setBootstrapResult(result);
+        return;
+      }
       if (isEdit && server) {
         const payload: UpdateServerRequest = {
           name: name.trim(),
@@ -104,6 +154,54 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
     }
   };
 
+  if (bootstrapResult) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs">
+        <div className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl">
+          <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-success" />
+              <h2 className="text-base font-semibold text-primary">SSH Key Configured — Save Backup</h2>
+            </div>
+          </div>
+          <div className="space-y-4 p-5">
+            <p className="text-xs text-secondary">
+              Server <span className="font-medium text-primary">{bootstrapResult.server.name}</span> was added. The
+              temporary password was used once and has not been stored.
+            </p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="text-secondary">Key type</dt>
+              <dd className="font-mono text-primary">{bootstrapResult.keyType}</dd>
+              <dt className="text-secondary">Fingerprint</dt>
+              <dd className="break-all font-mono text-primary">{bootstrapResult.fingerprint}</dd>
+            </dl>
+            <PublicKeyField value={bootstrapResult.publicKey} />
+            <PrivateKeyField
+              fileName={sshKeyFileName(bootstrapResult.server.name)}
+              loadKey={async () => bootstrapResult.privateKey}
+            />
+            <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Store the private key in a safe place (password manager or encrypted storage). You will need it to
+                access this server if SindriLab is reinstalled.
+              </span>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void finishBootstrap()}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover cursor-pointer"
+              >
+                I saved the key — Done
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs">
       <div className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl">
@@ -125,7 +223,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 p-5">
           {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
               {error}
             </div>
           )}
@@ -167,6 +265,28 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
                   value={testResult.osCompatibility}
                 />
               )}
+            </div>
+          )}
+
+          {!isEdit && (
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-subtle bg-app/50 p-1 text-xs font-medium">
+              {([
+                ["key", "SSH Private Key"],
+                ["password", "Temporary Password (Auto-setup)"],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setAuthMode(mode)}
+                  className={`rounded-md px-2 py-1.5 transition cursor-pointer ${
+                    authMode === mode
+                      ? "bg-elevated text-primary shadow-sm"
+                      : "text-secondary hover:text-primary"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           )}
 
@@ -242,6 +362,32 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
             />
           </div>
 
+          {!isEdit && authMode === "password" && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-secondary">Temporary Password</label>
+              <input
+                type="password"
+                name="vm_temp_password"
+                autoComplete="new-password"
+                data-1p-ignore="true"
+                data-lpignore="true"
+                required
+                value={temporaryPassword}
+                onChange={(e) => setTemporaryPassword(e.target.value)}
+                className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
+              />
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-secondary">
+                <Info aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-accent-text" />
+                <span>
+                  SindriLab will generate an <code className="font-mono text-primary">ed25519</code> key, install it
+                  on the server and verify key login. The password is used once and is never stored.
+                </span>
+              </p>
+            </div>
+          )}
+
+          {(isEdit || authMode === "key") && (
+            <>
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-secondary">
@@ -258,6 +404,15 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
                     SSH key guide
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => void handleGenerate()}
+                  disabled={generating}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-accent-text hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  Generate New Key
+                </button>
                 <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-accent-text hover:underline">
                   <Upload className="h-3.5 w-3.5" />
                   Load file
@@ -269,6 +424,15 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
                 </label>
               </div>
             </div>
+            {generatedPublicKey && (
+              <div className="mb-2 space-y-1">
+                <PublicKeyField value={generatedPublicKey} />
+                <p className="text-[11px] text-secondary">
+                  Add this public key to <code className="font-mono text-primary">authorized_keys</code> on the
+                  server (or in your hosting panel) before connecting.
+                </p>
+              </div>
+            )}
             <textarea
               rows={5}
               name="vm_ssh_private_key"
@@ -315,6 +479,10 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
               </label>
             )}
           </div>
+            </>
+          )}
+
+          {isEdit && server && <SshAccessSection server={server} />}
 
           <div
             className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 transition ${
@@ -372,7 +540,15 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
               disabled={saving}
               className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
             >
-              {saving ? "Saving..." : isEdit ? "Save Changes" : "Add Server"}
+              {saving
+                ? authMode === "password" && !isEdit
+                  ? "Configuring SSH key..."
+                  : "Saving..."
+                : isEdit
+                  ? "Save Changes"
+                  : authMode === "password"
+                    ? "Connect & Set Up Key"
+                    : "Add Server"}
             </button>
           </div>
         </form>
