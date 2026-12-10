@@ -31,7 +31,7 @@ import { ServerSetupModal } from "./components/ServerSetupModal";
 import { SelfHostModal } from "./components/SelfHostModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
 import { WebTerminal } from "./components/WebTerminal";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsModal, type SettingsSectionId } from "./components/SettingsModal";
 import { useConfirm } from "./components/ConfirmDialog";
 import {
   applyTheme,
@@ -75,6 +75,7 @@ export default function App() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeId>(() => getStoredTheme());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId>("appearance");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileSpecsCollapsed, setMobileSpecsCollapsed] = useState<boolean>(() => {
     try {
@@ -127,6 +128,18 @@ export default function App() {
         ? prev
         : { pathname: url.pathname, search: url.search }
     );
+  }, []);
+
+  // Handle the Google Drive backup OAuth return: ?settings=backups&backupGoogle=connected|error
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const section = params.get("settings");
+    if (section === "backups" && !settingsOpen) {
+      setSettingsInitialSection("backups");
+      setSettingsOpen(true);
+      navigate(window.location.pathname, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const refreshAuthStatus = useCallback(async () => {
@@ -1757,6 +1770,7 @@ export default function App() {
           currentTheme={theme}
           userEmail={authStatus.email ?? ""}
           userRole={authStatus.role ?? null}
+          initialSection={settingsInitialSection}
           monitoredServersCount={servers.filter((s) => s.isMonitoringEnabled).length}
           totalServersCount={servers.length}
           savingTheme={savingTheme}

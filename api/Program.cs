@@ -5,6 +5,7 @@ using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
+using DevOpsTools.Api.Features.Backups;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Features.Services;
@@ -112,6 +113,22 @@ builder.Services.AddScoped<AppStatusService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<SystemSettingsService>();
+
+// Backup / restore system
+builder.Services.AddSingleton<AppStackInspector>();
+builder.Services.AddScoped<BackupStorageService>();
+builder.Services.AddScoped<GoogleDriveOAuthService>();
+builder.Services.AddScoped<BlueprintService>();
+builder.Services.AddScoped<BackupAlertService>();
+builder.Services.AddScoped<AppBackupService>();
+builder.Services.AddScoped<AppBackupRestoreService>();
+builder.Services.AddHostedService<BackupBackgroundService>();
+builder.Services.AddHttpClient(HttpClientNames.GoogleOAuth, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("SindriLab/1.0");
+});
+
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 

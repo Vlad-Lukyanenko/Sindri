@@ -27,6 +27,9 @@ public static class AuditTargetTypes
     public const string Firewall = "Firewall";
     public const string FirewallRule = "FirewallRule";
     public const string Server = "Server";
+    public const string BackupDestination = "BackupDestination";
+    public const string BackupSnapshot = "BackupSnapshot";
+    public const string Blueprint = "Blueprint";
 }
 
 /// <summary>
@@ -87,4 +90,21 @@ public static class AuditActions
     public const string SshKeyBootstrapped = "SshKeyBootstrapped";
     public const string SshKeyGenerated = "SshKeyGenerated";
     public const string SshPrivateKeyViewed = "SshPrivateKeyViewed";
+
+    // Backup destinations
+    public const string BackupDestinationCreated = "backup.destination.created";
+    public const string BackupDestinationUpdated = "backup.destination.updated";
+    public const string BackupDestinationDeleted = "backup.destination.deleted";
+    public const string BackupDestinationTested = "backup.destination.tested";
+    public const string BackupDestinationGoogleLinked = "backup.destination.google_linked";
+
+    // Blueprint (infrastructure snapshot)
+    public const string BlueprintExported = "backup.blueprint.exported";
+    public const string BlueprintImported = "backup.blueprint.imported";
+
+    // App backups
+    public const string BackupPolicySaved = "backup.policy.saved";
+    public const string BackupRun = "backup.run";
+    public const string BackupDeleted = "backup.deleted";
+    public const string BackupRestored = "backup.restored";
 }

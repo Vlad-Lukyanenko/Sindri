@@ -69,12 +69,16 @@ export interface SystemSettings {
   adminEmails: string | null;
   googleClientIdFromEnv: boolean;
   adminEmailsFromEnv: boolean;
+  hasGoogleClientSecret: boolean;
+  googleClientSecretFromEnv: boolean;
 }
 
 export interface UpdateSystemSettingsRequest {
   googleAuthEnabled: boolean;
   googleClientId: string | null;
   adminEmails: string | null;
+  googleClientSecret?: string | null;
+  clearGoogleClientSecret?: boolean;
 }
 
 export interface DnsVerificationResult {
@@ -793,6 +797,167 @@ export interface TerminalChunk {
   dockerInstalled?: boolean | null;
   serviceDeployed?: boolean | null;
   appDeployed?: boolean | null;
+}
+
+// ---------------------------------------------------------------------------
+// Backups
+// ---------------------------------------------------------------------------
+
+export type BackupProviderType = "GoogleDrive" | "S3" | "Sftp" | "WebDav";
+
+export interface BackupDestinationPublicConfig {
+  bucket: string | null;
+  region: string | null;
+  endpoint: string | null;
+  host: string | null;
+  port: number | null;
+  username: string | null;
+  url: string | null;
+  vendor: string | null;
+  accountEmail: string | null;
+}
+
+export interface BackupDestination {
+  id: string;
+  name: string;
+  providerType: BackupProviderType;
+  basePath: string;
+  createdAt: string;
+  lastTestedAt: string | null;
+  lastTestStatus: "NotTested" | "Success" | "Failed" | string;
+  publicConfig: BackupDestinationPublicConfig;
+}
+
+export interface UpsertBackupDestinationRequest {
+  name: string;
+  providerType: BackupProviderType;
+  basePath?: string | null;
+  bucket?: string | null;
+  region?: string | null;
+  accessKeyId?: string | null;
+  secretAccessKey?: string | null;
+  endpoint?: string | null;
+  host?: string | null;
+  port?: number | null;
+  username?: string | null;
+  password?: string | null;
+  privateKey?: string | null;
+  passphrase?: string | null;
+  knownHosts?: string | null;
+  url?: string | null;
+  vendor?: string | null;
+  bearerToken?: string | null;
+  clearSecrets?: boolean;
+}
+
+export interface BackupDestinationTestResult {
+  success: boolean;
+  message: string;
+  testedAt: string | null;
+  lastTestStatus: string;
+}
+
+export interface GoogleAuthUrl {
+  authUrl: string;
+  redirectUri: string;
+}
+
+export interface AppBackupPolicy {
+  id: string | null;
+  appId: string;
+  enabled: boolean;
+  cronExpression: string;
+  destinationIds: string[];
+  retentionCount: number;
+  includeDatabaseDump: boolean;
+  includeVolumes: boolean;
+}
+
+export interface UpdateAppBackupPolicyRequest {
+  enabled: boolean;
+  cronExpression: string;
+  destinationIds: string[] | null;
+  retentionCount: number;
+  includeDatabaseDump: boolean;
+  includeVolumes: boolean;
+}
+
+export interface BackupSnapshot {
+  id: string;
+  appId: string;
+  destinationId: string;
+  destinationName: string;
+  providerType: BackupProviderType | string;
+  triggerType: "Manual" | "Scheduled" | string;
+  status: "Running" | "Success" | "Failed" | string;
+  artifactPath: string;
+  sizeBytes: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  durationSeconds: number | null;
+  errorMessage: string | null;
+}
+
+export interface BackupOperationEvent {
+  step: string;
+  state: string;
+  message: string | null;
+  destinationId?: string | null;
+  destinationName?: string | null;
+  snapshotId?: string | null;
+  status?: string | null;
+  sizeBytes?: number | null;
+}
+
+export interface StartBackupRequest {
+  destinationIds?: string[] | null;
+}
+
+export interface BlueprintAppPreviewDto {
+  key: string;
+  serverName: string;
+  name: string;
+  status: "New" | "Exists" | string;
+  existingAppId: string | null;
+  conflict: string | null;
+}
+
+export interface BlueprintServerPreviewDto {
+  key: string;
+  name: string;
+  host: string;
+  status: "New" | "Exists" | string;
+  existingId: string | null;
+  conflict: string | null;
+  apps: BlueprintAppPreviewDto[];
+}
+
+export interface BlueprintPreviewDto {
+  schemaVersion: number;
+  servers: BlueprintServerPreviewDto[];
+}
+
+export interface BlueprintExportResult {
+  uploadedToDestination: boolean;
+  destinationName: string | null;
+  artifactPath: string | null;
+  serverCount: number;
+  appCount: number;
+  warnings: string[];
+}
+
+export interface BlueprintImportResult {
+  createdServers: number;
+  existingServers: number;
+  createdApps: number;
+  skippedApps: number;
+  deployedApps: number;
+  warnings: string[];
+}
+
+export interface ExportBlueprintRequest {
+  passphrase?: string | null;
+  destinationId?: string | null;
 }
 
 export type TerminalSession =

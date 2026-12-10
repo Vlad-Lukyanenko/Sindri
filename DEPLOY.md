@@ -10,6 +10,13 @@ This guide covers deploying **SindriLab** to `/opt/sindrilab` on an Ubuntu VPS (
 - DNS `A` record pointing `panel.sindrilab.com` to `77.216.223.7`.
 - Caddy running on the shared external Docker network `devopstools-net`.
 
+### Backup/restore prerequisites
+
+- The SindriLab container image installs `rclone`; the **managed VMs** stream backups through a one-shot `rclone/rclone` container, so they need Docker and network egress to the chosen destination.
+- Managed VMs need GNU `tar` with `--zstd` (Ubuntu/Debian) and `zstd`. For `.env`/`.sqlite` dumps `sqlite3` is optional (best-effort); `rsync` is used for volume restore when available.
+- Google Drive backups need a Google OAuth Client ID/Secret (Settings → Authentication & Access) and the **redirect URI** registered in Google Cloud:
+  `https://panel.sindrilab.com/api/backups/destinations/google/callback`
+
 If `devopstools-net` does not exist yet on the VPS, create it once:
 
 ```bash

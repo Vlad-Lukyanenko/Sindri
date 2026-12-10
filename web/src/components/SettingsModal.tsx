@@ -24,8 +24,10 @@ import { alertsApi } from "../api";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
 import type { ActiveIncident, AlertSettings, UserRole } from "../types";
 import { AuthenticationSettingsSection } from "./AuthenticationSettingsSection";
+import { BackupDestinationsSection } from "./backups/BackupDestinationsSection";
+import { DatabaseBackup } from "lucide-react";
 
-export type SettingsSectionId = "appearance" | "alerts" | "self-host" | "authentication";
+export type SettingsSectionId = "appearance" | "alerts" | "backups" | "self-host" | "authentication";
 
 interface SettingsSection {
   id: SettingsSectionId;
@@ -48,6 +50,13 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     description:
       "Configure opt-in background VM & container health checks, Telegram notifications, and Dead Man's Switch pings.",
     icon: Bell,
+  },
+  {
+    id: "backups",
+    label: "Backup Destinations",
+    description:
+      "Connect Google Drive, S3, SFTP or WebDAV storage, and export/import the infrastructure blueprint.",
+    icon: DatabaseBackup,
   },
   {
     id: "authentication",
@@ -1046,6 +1055,8 @@ export function SettingsModal({
                 )}
               </div>
             )}
+
+            {activeSection === "backups" && <BackupDestinationsSection />}
 
             {activeSection === "self-host" && (
               <div className="space-y-4">

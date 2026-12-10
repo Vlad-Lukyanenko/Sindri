@@ -16,6 +16,12 @@ public class SystemSettings
     /// <summary>Google OAuth Client ID, or null to inherit from GOOGLE_CLIENT_ID.</summary>
     public string? GoogleClientId { get; set; }
 
+    /// <summary>
+    /// Google OAuth Client Secret, or null to inherit from GOOGLE_CLIENT_SECRET.
+    /// Stored encrypted via ASP.NET Core Data Protection (never plaintext in SQLite).
+    /// </summary>
+    public string? GoogleClientSecret { get; set; }
+
     /// <summary>Comma-separated admin emails, or null to inherit from ADMIN_EMAILS.</summary>
     public string? AdminEmails { get; set; }
 }

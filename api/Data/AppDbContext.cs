@@ -15,6 +15,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ActiveIncident> ActiveIncidents => Set<ActiveIncident>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
+    public DbSet<BackupDestination> BackupDestinations => Set<BackupDestination>();
+    public DbSet<AppBackupPolicy> AppBackupPolicies => Set<AppBackupPolicy>();
+    public DbSet<BackupSnapshot> BackupSnapshots => Set<BackupSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -209,7 +212,72 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasKey(s => s.Id);
             entity.Property(s => s.GoogleAuthEnabled).HasDefaultValue(false);
             entity.Property(s => s.GoogleClientId).HasMaxLength(500);
+            entity.Property(s => s.GoogleClientSecret);
             entity.Property(s => s.AdminEmails).HasMaxLength(2000);
+        });
+
+        modelBuilder.Entity<BackupDestination>(entity =>
+        {
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.Name).IsRequired().HasMaxLength(120);
+            entity.Property(d => d.ProviderType).IsRequired().HasMaxLength(32);
+            entity.Property(d => d.EncryptedCredentialsJson).IsRequired();
+            entity.Property(d => d.BasePath).HasMaxLength(1000);
+            entity.Property(d => d.LastTestStatus).IsRequired().HasMaxLength(32).HasDefaultValue("NotTested");
+            entity.Property(d => d.CreatedAt).IsRequired();
+            entity.Property(d => d.LastTestedAt).HasConversion(v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : null);
+
+            entity.HasIndex(d => d.OwnerUserId);
+            entity.HasIndex(d => new { d.OwnerUserId, d.Name }).IsUnique();
+
+            entity.HasOne(d => d.OwnerUser)
+                .WithMany()
+                .HasForeignKey(d => d.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AppBackupPolicy>(entity =>
+        {
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.CronExpression).IsRequired().HasMaxLength(100).HasDefaultValue("0 2 * * *");
+            entity.Property(p => p.DestinationIdsJson).IsRequired().HasDefaultValue("[]");
+            entity.Property(p => p.RetentionCount).HasDefaultValue(7);
+            entity.Property(p => p.Enabled).HasDefaultValue(false);
+            entity.Property(p => p.IncludeDatabaseDump).HasDefaultValue(true);
+            entity.Property(p => p.IncludeVolumes).HasDefaultValue(true);
+
+            entity.HasIndex(p => p.AppId).IsUnique();
+
+            entity.HasOne(p => p.App)
+                .WithMany()
+                .HasForeignKey(p => p.AppId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BackupSnapshot>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.TriggerType).IsRequired().HasMaxLength(16);
+            entity.Property(s => s.Status).IsRequired().HasMaxLength(16);
+            entity.Property(s => s.ArtifactPath).IsRequired().HasMaxLength(4000);
+            entity.Property(s => s.ErrorMessage).HasMaxLength(4000);
+            entity.Property(s => s.SizeBytes);
+            entity.Property(s => s.StartedAt).IsRequired();
+            entity.Property(s => s.FinishedAt).HasConversion(v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : null);
+
+            entity.HasIndex(s => new { s.AppId, s.StartedAt });
+            entity.HasIndex(s => new { s.DestinationId, s.StartedAt });
+            entity.HasIndex(s => new { s.Status, s.StartedAt });
+
+            entity.HasOne(s => s.App)
+                .WithMany()
+                .HasForeignKey(s => s.AppId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(s => s.Destination)
+                .WithMany()
+                .HasForeignKey(s => s.DestinationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AuditLog>(entity =>

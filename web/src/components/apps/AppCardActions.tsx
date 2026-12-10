@@ -1,6 +1,7 @@
 import {
   ArrowUpCircle,
   BookOpen,
+  DatabaseBackup,
   History,
   Loader2,
   RefreshCw,
@@ -50,6 +51,7 @@ interface AppCardActionsProps {
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onEdit: (app: WebApp) => void;
+  onOpenBackups?: (app: WebApp) => void;
 }
 
 export function AppCardActions({
@@ -75,6 +77,7 @@ export function AppCardActions({
   onOpenMatrixUsers,
   onOpenDocs,
   onEdit,
+  onOpenBackups,
 }: AppCardActionsProps) {
   const confirm = useConfirm();
   const { adGuardMeta } = model;
@@ -244,6 +247,17 @@ export function AppCardActions({
             >
               <History className="h-3.5 w-3.5" />
               History
+            </button>
+          )}
+
+          {onOpenBackups && (
+            <button
+              onClick={() => onOpenBackups(app)}
+              title="Backups"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+            >
+              <DatabaseBackup className="h-3.5 w-3.5" />
+              Backups
             </button>
           )}
 

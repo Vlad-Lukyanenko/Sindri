@@ -1,5 +1,6 @@
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Auth;
+using DevOpsTools.Api.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Admin;
@@ -7,28 +8,37 @@ namespace DevOpsTools.Api.Features.Admin;
 /// <summary>
 /// Effective panel settings with an explicit per-field flag describing whether the
 /// value was inherited from the environment (`.env`) because SQLite held no value.
+/// The Google client secret itself is never exposed through this snapshot — only a
+/// boolean describing whether one is configured.
 /// </summary>
 public sealed record SystemSettingsSnapshot(
     bool GoogleAuthEnabled,
     string? GoogleClientId,
     string? AdminEmails,
     bool GoogleClientIdFromEnv,
-    bool AdminEmailsFromEnv);
+    bool AdminEmailsFromEnv,
+    bool HasGoogleClientSecret,
+    bool GoogleClientSecretFromEnv);
 
 /// <summary>
 /// Reads and persists the global SystemSettings row, resolving SQLite → environment
 /// fallback for the Google client id and admin email list.
 /// </summary>
-public sealed class SystemSettingsService(AppDbContext db, IConfiguration configuration)
+public sealed class SystemSettingsService(
+    AppDbContext db,
+    IConfiguration configuration,
+    SecretProtector secretProtector)
 {
     public async Task<SystemSettingsSnapshot> GetSnapshotAsync(CancellationToken ct)
     {
         var row = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(ct);
 
         var envClientId = ReadEnv("GOOGLE_CLIENT_ID", "Auth:GoogleClientId");
+        var envClientSecret = ReadEnv("GOOGLE_CLIENT_SECRET", "Auth:GoogleClientSecret");
         var envAdminEmails = ReadEnv("ADMIN_EMAILS", "Auth:AdminEmails");
 
         var dbClientId = Clean(row?.GoogleClientId);
+        var dbClientSecret = Clean(row?.GoogleClientSecret);
         var dbAdminEmails = Clean(row?.AdminEmails);
 
         return new SystemSettingsSnapshot(
@@ -36,7 +46,33 @@ public sealed class SystemSettingsService(AppDbContext db, IConfiguration config
             GoogleClientId: dbClientId ?? envClientId,
             AdminEmails: dbAdminEmails ?? envAdminEmails,
             GoogleClientIdFromEnv: dbClientId is null && envClientId is not null,
-            AdminEmailsFromEnv: dbAdminEmails is null && envAdminEmails is not null);
+            AdminEmailsFromEnv: dbAdminEmails is null && envAdminEmails is not null,
+            HasGoogleClientSecret: dbClientSecret is not null || envClientSecret is not null,
+            GoogleClientSecretFromEnv: dbClientSecret is null && envClientSecret is not null);
+    }
+
+    /// <summary>
+    /// Returns the effective Google OAuth Client ID and the decrypted Client Secret,
+    /// resolving SQLite (with Data Protection decryption) first and then the environment.
+    /// </summary>
+    public async Task<(string? ClientId, string? ClientSecret)> GetGoogleOAuthCredentialsAsync(CancellationToken ct)
+    {
+        var row = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(ct);
+
+        var envClientId = ReadEnv("GOOGLE_CLIENT_ID", "Auth:GoogleClientId");
+        var envClientSecret = ReadEnv("GOOGLE_CLIENT_SECRET", "Auth:GoogleClientSecret");
+
+        var clientId = Clean(row?.GoogleClientId) ?? envClientId;
+
+        string? clientSecret = null;
+        if (!string.IsNullOrWhiteSpace(row?.GoogleClientSecret))
+        {
+            clientSecret = secretProtector.Unprotect(row.GoogleClientSecret);
+        }
+
+        clientSecret ??= envClientSecret;
+
+        return (clientId, clientSecret);
     }
 
     /// <summary>Loads the singleton row for writing, creating it on first use.</summary>

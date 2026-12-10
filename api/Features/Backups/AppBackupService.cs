@@ -1,0 +1,482 @@
+using System.Text;
+using System.Text.Json;
+using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Apps;
+using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
+using DevOpsTools.Api.Features.Containers;
+using DevOpsTools.Api.Infrastructure.Security;
+using DevOpsTools.Api.Infrastructure.Ssh;
+using Microsoft.EntityFrameworkCore;
+
+namespace DevOpsTools.Api.Features.Backups;
+
+public sealed record BackupRunSummary(
+    int Total,
+    int Succeeded,
+    int Failed);
+
+/// <summary>
+/// Executes the Layer 2 snapshot pipeline: inspect the Compose stack, dump databases,
+/// stream <c>tar --zstd</c> through a one-shot <c>rclone/rclone</c> container into each
+/// destination, upload the manifest, and rotate old copies per destination.
+/// </summary>
+public sealed class AppBackupService(
+    AppDbContext db,
+    SshClientService ssh,
+    DockerCommandService docker,
+    AppStackInspector inspector,
+    BackupStorageService storage,
+    AppDeploymentLock deploymentLock,
+    BackupAlertService alerts,
+    HostGuardService hostGuard,
+    IAuditService audit,
+    ILogger<AppBackupService> logger)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public async Task<BackupRunSummary> RunAsync(
+        Guid appId,
+        string triggerType,
+        IReadOnlyList<Guid>? destinationIds,
+        Guid? actorUserId,
+        string? actorEmail,
+        Func<BackupOperationEvent, Task>? progress,
+        CancellationToken ct)
+    {
+        var app = await db.WebApps
+            .Include(a => a.Server)
+            .ThenInclude(s => s.OwnerUser)
+            .FirstOrDefaultAsync(a => a.Id == appId, ct);
+        if (app is null)
+        {
+            throw new InvalidOperationException("Application not found.");
+        }
+
+        var server = app.Server;
+        var isAdmin = string.Equals(server.OwnerUser.Role, UserRoles.Admin, StringComparison.Ordinal);
+        if (!WebAppValidators.IsValidName(app.Name))
+        {
+            throw new InvalidOperationException("Invalid application name.");
+        }
+
+        if (!server.DockerInstalled)
+        {
+            throw new InvalidOperationException("Docker is not installed on the target server.");
+        }
+
+        var destinations = await ResolveDestinationsAsync(appId, destinationIds, ct);
+        if (destinations.Count == 0)
+        {
+            throw new InvalidOperationException("No backup destinations selected.");
+        }
+
+        var policy = await db.AppBackupPolicies.AsNoTracking().FirstOrDefaultAsync(p => p.AppId == appId, ct);
+        var retention = Math.Clamp(policy?.RetentionCount ?? 7, 1, 500);
+
+        using var operation = deploymentLock.TryAcquire(appId);
+        if (operation is null)
+        {
+            throw new InvalidOperationException("Another operation is in progress for this application.");
+        }
+
+        if (await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
+        {
+            throw new InvalidOperationException("A deployment is in progress; wait for it to finish before backing up.");
+        }
+
+        if (!isAdmin)
+        {
+            await EnsureAllowedHostAsync(server, ct);
+        }
+
+        if (progress is not null)
+        {
+            await progress(new BackupOperationEvent("inspect", "running", $"Inspecting '{app.Name}' on {server.Name}..."));
+        }
+
+        AppStackInspection inspection;
+        try
+        {
+            inspection = await inspector.InspectAsync(server, app, ct);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Failed to inspect the application stack: {ex.Message}");
+        }
+
+        var volumeSources = CollectVolumeSources(inspection);
+        var includeDump = policy?.IncludeDatabaseDump ?? true;
+        var includeVolumes = policy?.IncludeVolumes ?? true;
+
+        var dumps = includeDump ? BuildDumpScripts(server, inspection) : [];
+        var mounts = includeVolumes ? volumeSources : [];
+        var manifestMounts = includeVolumes
+            ? inspection.Containers
+                .SelectMany(c => c.Mounts)
+                .GroupBy(m => m.Source)
+                .Select((g, i) => new BackupManifestMount(i, g.First().Type, g.First().Name, g.Key, g.First().Destination, g.First().ReadOnly))
+                .ToList()
+            : [];
+
+        if (dumps.Count == 0 && mounts.Count == 0)
+        {
+            throw new InvalidOperationException("Nothing to back up: the stack has no database dumps and no volumes.");
+        }
+
+        var timestampDir = DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss");
+        var slug = ServerSlug(server);
+
+        var result = new BackupRunSummary(destinations.Count, 0, 0);
+        var failed = 0;
+        var succeeded = 0;
+
+        foreach (var destination in destinations)
+        {
+            var rel = $"{slug}/{app.Name}/{timestampDir}";
+            var dataPath = BackupStorageService.CombineRel(destination.BasePath, $"{rel}/data.tar.zst");
+            var manifestPath = BackupStorageService.CombineRel(destination.BasePath, $"{rel}/manifest.json");
+
+            var snapshot = new BackupSnapshot
+            {
+                AppId = appId,
+                DestinationId = destination.Id,
+                TriggerType = triggerType,
+                Status = BackupSnapshotStatuses.Running,
+                ArtifactPath = dataPath,
+                StartedAt = DateTime.UtcNow
+            };
+            db.BackupSnapshots.Add(snapshot);
+            await db.SaveChangesAsync(ct);
+
+            if (progress is not null)
+            {
+                await progress(new BackupOperationEvent("backup", "running",
+                    $"Backing up to {destination.Name}...", destination.Id, destination.Name, snapshot.Id));
+            }
+
+            try
+            {
+                await RunSingleAsync(server, app, destination, snapshot, dataPath, manifestPath, dumps, mounts, manifestMounts, inspection, ct);
+
+                snapshot.SizeBytes = await storage.SizeAsync(destination, dataPath, ct);
+                snapshot.Status = BackupSnapshotStatuses.Success;
+                snapshot.FinishedAt = DateTime.UtcNow;
+                snapshot.ErrorMessage = null;
+                await db.SaveChangesAsync(ct);
+
+                succeeded++;
+
+                if (progress is not null)
+                {
+                    await progress(new BackupOperationEvent("backup", "completed",
+                        $"Backup to {destination.Name} succeeded.", destination.Id, destination.Name, snapshot.Id,
+                        BackupSnapshotStatuses.Success, snapshot.SizeBytes));
+                }
+
+                await RotateAsync(appId, destination.Id, retention, ct);
+            }
+            catch (Exception ex)
+            {
+                snapshot.Status = BackupSnapshotStatuses.Failed;
+                snapshot.FinishedAt = DateTime.UtcNow;
+                snapshot.ErrorMessage = ex.Message;
+                await db.SaveChangesAsync(ct);
+
+                failed++;
+
+                if (progress is not null)
+                {
+                    await progress(new BackupOperationEvent("backup", "failed",
+                        $"Backup to {destination.Name} failed: {ex.Message}", destination.Id, destination.Name,
+                        snapshot.Id, BackupSnapshotStatuses.Failed, null));
+                }
+
+                await alerts.NotifyBackupFailedAsync(app, destination, snapshot, triggerType, ct);
+                await audit.LogAsync(new AuditEvent(
+                    AuditCategories.App,
+                    AuditActions.BackupRun,
+                    AuditTargetTypes.BackupSnapshot,
+                    snapshot.Id.ToString(),
+                    $"{app.Name} → {destination.Name}",
+                    Details: $"Backup failed ({triggerType}).",
+                    Status: AuditStatuses.Failed,
+                    UserId: actorUserId,
+                    UserEmail: actorEmail));
+            }
+        }
+
+        return result with { Succeeded = succeeded, Failed = failed };
+    }
+
+    private async Task RunSingleAsync(
+        Server server,
+        WebApp app,
+        BackupDestination destination,
+        BackupSnapshot snapshot,
+        string dataPath,
+        string manifestPath,
+        IReadOnlyList<DbDumpScript> dumps,
+        IReadOnlyList<(string Source, int Index)> mounts,
+        IReadOnlyList<BackupManifestMount> manifestMounts,
+        AppStackInspection inspection,
+        CancellationToken ct)
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        var configDir = $"/opt/devopstools/.sindri-config-{runId}";
+        var dumpDir = $"/opt/devopstools/.sindri-dump-{runId}";
+        var rcloneName = $"sindri-rclone-{runId[..12]}";
+
+        var config = await storage.BuildConfigAsync(destination, "/sindri-config", ct);
+
+        var sudoPrefix = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
+        await ssh.RunCommandAsync(server,
+            $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(configDir)} && {sudoPrefix}chmod 700 {CustomAppCompose.Quote(configDir)}", ct);
+        await ssh.WritePrivateFileAsync(server, $"{configDir}/rclone.conf", config.IniContent, ct);
+        foreach (var (name, content) in config.AuxiliaryFiles)
+        {
+            await ssh.WritePrivateFileAsync(server, $"{configDir}/{name}", content, ct);
+        }
+
+        var script = RemoteBackupScriptFactory.BuildBackupScript(
+            server, configDir, dumpDir, rcloneName, dataPath, dumps, mounts);
+
+        var exitCode = -1;
+        var stderr = new StringBuilder();
+        await foreach (var chunk in ssh.StreamCommandAsync(server, script, code => exitCode = code, ct))
+        {
+            if (chunk.Stream == "stderr")
+            {
+                stderr.AppendLine(chunk.Text);
+            }
+        }
+
+        if (exitCode != 0)
+        {
+            var err = storage.RedactError(destination, stderr.ToString());
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(err)
+                ? $"Backup pipeline exited with code {exitCode}."
+                : Truncate(err, 500));
+        }
+
+        // Upload the manifest (built on the API host, streamed via local rclone).
+        var manifest = BuildManifest(server, app, snapshot.ArtifactPath, dumps, manifestMounts, inspection);
+        var manifestJson = JsonSerializer.Serialize(manifest, Json);
+        await storage.UploadTextAsync(destination, manifestPath, manifestJson, ct);
+
+        }
+
+    private BackupManifestDocument BuildManifest(
+        Server server,
+        WebApp app,
+        string dataPath,
+        IReadOnlyList<DbDumpScript> dumps,
+        IReadOnlyList<BackupManifestMount> mounts,
+        AppStackInspection inspection)
+    {
+        var dumpRecords = dumps.Select(d => new BackupManifestDbDump(
+            d.Engine, $"db/{d.Engine.ToLowerInvariant()}.sql", null, null)).ToList();
+
+        return new BackupManifestDocument(
+            BackupManifest.CurrentSchemaVersion,
+            app.Id.ToString(),
+            app.Name,
+            server.Id.ToString(),
+            server.Name,
+            DateTime.UtcNow.ToString("o"),
+            dumps.Count > 0,
+            mounts.Count > 0,
+            inspection.ComposePath,
+            inspection.EnvPath,
+            inspection.RoutingOverridePath,
+            inspection.ComposeContent,
+            inspection.EnvContent,
+            inspection.RoutingOverrideContent,
+            inspection.Containers.Select(c => new BackupManifestContainer(
+                c.Id, c.Name, c.ComposeService, c.Role, c.ImageReference, c.ImageId, c.RepoDigests)).ToList(),
+            mounts,
+            dumpRecords,
+            inspection.Warnings);
+    }
+
+    private async Task RotateAsync(Guid appId, Guid destinationId, int retention, CancellationToken ct)
+    {
+        var snapshots = await db.BackupSnapshots
+            .Where(s => s.AppId == appId && s.DestinationId == destinationId
+                && s.Status == BackupSnapshotStatuses.Success)
+            .OrderByDescending(s => s.StartedAt)
+            .ToListAsync(ct);
+
+        var destination = await db.BackupDestinations.FirstOrDefaultAsync(d => d.Id == destinationId, ct);
+        if (destination is null)
+        {
+            return;
+        }
+
+        var toDelete = snapshots.Skip(retention).ToList();
+        foreach (var snap in toDelete)
+        {
+            try
+            {
+                var dir = BackupStorageService.ParentDirectory(snap.ArtifactPath);
+                if (!string.IsNullOrWhiteSpace(dir))
+                {
+                    await storage.PurgeDirectoryAsync(destination, dir, ct);
+                }
+
+                db.BackupSnapshots.Remove(snap);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Rotation failed removing snapshot {SnapshotId} from destination {DestinationName}.",
+                    snap.Id, destination.Name);
+            }
+        }
+
+        if (toDelete.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    public async Task DeleteSnapshotAsync(
+        Guid appId, Guid snapshotId, Guid userId, CancellationToken ct)
+    {
+        var snapshot = await db.BackupSnapshots
+            .Include(s => s.Destination)
+            .FirstOrDefaultAsync(s => s.Id == snapshotId && s.AppId == appId
+                && s.App.Server.OwnerUserId == userId && s.Destination.OwnerUserId == userId, ct);
+        if (snapshot is null)
+        {
+            throw new KeyNotFoundException("Snapshot not found.");
+        }
+
+        if (snapshot.Status == BackupSnapshotStatuses.Running)
+        {
+            throw new InvalidOperationException("Cannot delete a running backup.");
+        }
+
+        var dir = BackupStorageService.ParentDirectory(snapshot.ArtifactPath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            await storage.PurgeDirectoryAsync(snapshot.Destination, dir, ct);
+        }
+
+        db.BackupSnapshots.Remove(snapshot);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task<List<BackupDestination>> ResolveDestinationsAsync(
+        Guid appId, IReadOnlyList<Guid>? destinationIds, CancellationToken ct)
+    {
+        var userId = await db.WebApps
+            .Where(a => a.Id == appId)
+            .Select(a => a.Server.OwnerUserId)
+            .FirstAsync(ct);
+
+        if (destinationIds is { Count: > 0 })
+        {
+            var ids = destinationIds.Distinct().ToList();
+            return await db.BackupDestinations
+                .Where(d => d.OwnerUserId == userId && ids.Contains(d.Id))
+                .OrderBy(d => d.Name)
+                .ToListAsync(ct);
+        }
+
+        var policy = await db.AppBackupPolicies.AsNoTracking().FirstOrDefaultAsync(p => p.AppId == appId, ct);
+        if (policy is null)
+        {
+            return [];
+        }
+
+        List<Guid> policyIds;
+        try
+        {
+            policyIds = JsonSerializer.Deserialize<List<Guid>>(policy.DestinationIdsJson, Json) ?? [];
+        }
+        catch
+        {
+            policyIds = [];
+        }
+
+        return await db.BackupDestinations
+            .Where(d => d.OwnerUserId == userId && policyIds.Contains(d.Id))
+            .OrderBy(d => d.Name)
+            .ToListAsync(ct);
+    }
+
+    private static IReadOnlyList<(string Source, int Index)> CollectVolumeSources(AppStackInspection inspection)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<(string, int)>();
+        foreach (var container in inspection.Containers)
+        {
+            foreach (var mount in container.Mounts)
+            {
+                if (string.IsNullOrWhiteSpace(mount.Source))
+                {
+                    continue;
+                }
+
+                if (seen.Add(mount.Source))
+                {
+                    result.Add((mount.Source, result.Count));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyList<DbDumpScript> BuildDumpScripts(Server server, AppStackInspection inspection)
+    {
+        var docker = DockerCommandService.DockerPrefix(server);
+        var result = new List<DbDumpScript>();
+
+        foreach (var container in inspection.Containers)
+        {
+            var image = (container.ImageReference ?? string.Empty).ToLowerInvariant();
+            var name = container.Name;
+            if (!ContainerNameValidator.IsValid(name))
+            {
+                continue;
+            }
+
+            if (image.Contains("postgres"))
+            {
+                result.Add(new DbDumpScript("postgres",
+                    $"{docker}docker exec {name} sh -c 'pg_dumpall --clean --if-exists -U \"${{POSTGRES_USER:-postgres}}\"' > \"$DUMPDIR/db/postgres.sql\""));
+            }
+            else if (image.Contains("mariadb"))
+            {
+                result.Add(new DbDumpScript("mysql",
+                    $"{docker}docker exec {name} sh -c 'MYSQL_PWD=\"${{MARIADB_ROOT_PASSWORD:-${{MYSQL_ROOT_PASSWORD:-}}}}\" mariadb-dump --all-databases --single-transaction --quick --routines --events --add-drop-database -u root' > \"$DUMPDIR/db/mysql.sql\""));
+            }
+            else if (image.Contains("mysql"))
+            {
+                result.Add(new DbDumpScript("mysql",
+                    $"{docker}docker exec {name} sh -c 'MYSQL_PWD=\"${{MYSQL_ROOT_PASSWORD:-}}\" mysqldump --all-databases --single-transaction --quick --routines --events --add-drop-database -u root' > \"$DUMPDIR/db/mysql.sql\""));
+            }
+        }
+
+        return result;
+    }
+
+    private async Task EnsureAllowedHostAsync(Server server, CancellationToken ct) =>
+        await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin: false, ct);
+
+    private static string ServerSlug(Server server)
+    {
+        var name = new string(server.Name.Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray())
+            .Trim('-');
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = "server";
+        }
+
+        return $"{name}-{server.Id:N}"[..Math.Min($"{name}-{server.Id:N}".Length, 40)];
+    }
+
+    private static string Truncate(string value, int max) =>
+        value.Length <= max ? value : value[..(max - 3)] + "...";
+}

@@ -14,6 +14,7 @@ import { AppCard } from "./apps/AppCard";
 import { buildAppCardModel } from "./apps/appCardModel";
 import { UninstallAppModal } from "./apps/UninstallAppModal";
 import { RollbackAppModal } from "./apps/RollbackAppModal";
+import { AppBackupsModal } from "./backups/AppBackupsModal";
 
 interface AppsSectionProps {
   server: Server;
@@ -104,6 +105,7 @@ export function AppsSection({
   const [removeVolumes, setRemoveVolumes] = useState(false);
   const [updates, setUpdates] = useState<AppUpdateStatus[]>([]);
   const [updateCandidate, setUpdateCandidate] = useState<WebApp | null>(null);
+  const [backupApp, setBackupApp] = useState<WebApp | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [cacheError, setCacheError] = useState<string | null>(null);
@@ -314,6 +316,7 @@ export function AppsSection({
                 onLinkAdGuard={onLinkAdGuardToWireGuard}
                 onUnlinkAdGuard={onUnlinkAdGuardFromWireGuard}
                 onRefresh={onRefreshApps}
+                onOpenBackups={setBackupApp}
                 onRequestUpdate={setUpdateCandidate}
                 onRequestRollback={setRollbackCandidate}
                 onRequestUninstall={(a) => {
@@ -360,6 +363,14 @@ export function AppsSection({
             setRollbackCandidate(null);
             onRollbackApp(target);
           }}
+        />
+      )}
+
+      {backupApp && (
+        <AppBackupsModal
+          app={backupApp}
+          onClose={() => setBackupApp(null)}
+          onRestored={onRefreshApps}
         />
       )}
     </div>

@@ -20,6 +20,10 @@ export function AuthenticationSettingsSection() {
   const [adminEmails, setAdminEmails] = useState("");
   const [googleClientIdFromEnv, setGoogleClientIdFromEnv] = useState(false);
   const [adminEmailsFromEnv, setAdminEmailsFromEnv] = useState(false);
+  const [hasGoogleClientSecret, setHasGoogleClientSecret] = useState(false);
+  const [googleClientSecretFromEnv, setGoogleClientSecretFromEnv] = useState(false);
+  const [googleClientSecret, setGoogleClientSecret] = useState("");
+  const [clearGoogleClientSecret, setClearGoogleClientSecret] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{
@@ -34,6 +38,10 @@ export function AuthenticationSettingsSection() {
     setAdminEmails(settings.adminEmails ?? "");
     setGoogleClientIdFromEnv(settings.googleClientIdFromEnv);
     setAdminEmailsFromEnv(settings.adminEmailsFromEnv);
+    setHasGoogleClientSecret(settings.hasGoogleClientSecret ?? false);
+    setGoogleClientSecretFromEnv(settings.googleClientSecretFromEnv ?? false);
+    setGoogleClientSecret("");
+    setClearGoogleClientSecret(false);
   }, []);
 
   const loadSettings = useCallback(async () => {
@@ -88,6 +96,8 @@ export function AuthenticationSettingsSection() {
         googleAuthEnabled,
         googleClientId: trimmedClientId || null,
         adminEmails: adminEmails.trim() || null,
+        googleClientSecret: clearGoogleClientSecret ? undefined : googleClientSecret.trim() || undefined,
+        clearGoogleClientSecret,
       });
       applySettingsToForm(updated);
       setSaveFeedback({
@@ -237,6 +247,59 @@ export function AuthenticationSettingsSection() {
             )}
             <span>{copiedOrigin ? "Copied" : "Copy origin"}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Google OAuth Client Secret (for backup Drive access) */}
+      <div className="space-y-3 rounded-xl border border-subtle bg-app/40 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Google OAuth Client Secret
+          </h4>
+          {(hasGoogleClientSecret || googleClientSecretFromEnv) && !clearGoogleClientSecret && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-medium text-success ring-1 ring-success/30">
+              <Check className="h-3 w-3" /> Secret Saved
+            </span>
+          )}
+          {googleClientSecretFromEnv && (
+            <span className="rounded-full border border-subtle bg-elevated px-2 py-0.5 text-[10px] font-medium text-muted">
+              Inherited from .env
+            </span>
+          )}
+        </div>
+
+        <input
+          type="password"
+          name="google_client_secret"
+          autoComplete="new-password"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          value={googleClientSecret}
+          disabled={clearGoogleClientSecret}
+          onChange={(e) => {
+            setGoogleClientSecret(e.target.value);
+            setSaveFeedback(null);
+          }}
+          placeholder={hasGoogleClientSecret && !clearGoogleClientSecret ? "•••••••• (keep saved)" : "GOCSPX-••••••••••••••••••••"}
+          className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none disabled:opacity-50"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={clearGoogleClientSecret}
+              onChange={(e) => {
+                setClearGoogleClientSecret(e.target.checked);
+                setSaveFeedback(null);
+              }}
+              className="rounded border-strong bg-input"
+            />
+            Remove saved secret
+          </label>
+          <p className="text-[11px] leading-relaxed text-muted">
+            Used for Google Drive backup authorization (drive.file only).
+          </p>
         </div>
       </div>
 

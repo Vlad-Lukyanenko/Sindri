@@ -24,7 +24,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-client curl \
+    && apt-get install -y --no-install-recommends openssh-client curl rclone \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=backend /app/publish ./

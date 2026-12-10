@@ -31,6 +31,7 @@ services:
       App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-https://panel.sindrilab.com}
       Auth__AllowRegistration: ${SINDRI_ALLOW_REGISTRATION:-true}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       SINDRI_HOST_IP: ${SINDRI_HOST_IP:-}
       Smtp__Host: ${SMTP_HOST:-smtp-relay.brevo.com}

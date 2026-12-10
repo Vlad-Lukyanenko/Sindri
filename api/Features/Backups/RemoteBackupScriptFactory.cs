@@ -1,0 +1,99 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Apps;
+using DevOpsTools.Api.Features.Containers;
+
+namespace DevOpsTools.Api.Features.Backups;
+
+public sealed record DbDumpScript(string Engine, string Script);
+
+/// <summary>
+/// Builds the remote streaming pipeline that runs on a managed VM: stage database dumps in a
+/// transient temp dir, stream <c>tar --zstd</c> directly into a one-shot <c>rclone/rclone</c>
+/// container via <c>rcat</c>. No combined archive is ever written to the VM disk, and the
+/// rclone config is mounted read-only from a transient 0700 directory.
+/// </summary>
+public static class RemoteBackupScriptFactory
+{
+    public static string BuildBackupScript(
+        Server server,
+        string configDir,
+        string dumpDir,
+        string rcloneContainerName,
+        string remotePath,
+        IReadOnlyList<DbDumpScript> dumps,
+        IReadOnlyList<(string Source, int Index)> volumeSources)
+    {
+        var docker = DockerCommandService.DockerPrefix(server);
+        var sudo = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
+
+        var sb = new StringBuilder();
+        sb.AppendLine("set -euo pipefail");
+        sb.AppendLine("export LC_ALL=C");
+        sb.AppendLine($"DUMPDIR={CustomAppCompose.Quote(dumpDir)}");
+        sb.AppendLine($"CONFIGDIR={CustomAppCompose.Quote(configDir)}");
+        sb.AppendLine($"{sudo}mkdir -p \"$DUMPDIR/db\"");
+        sb.AppendLine($"{sudo}chmod 700 \"$DUMPDIR\"");
+        sb.AppendLine($"cleanup() {{ {sudo}rm -rf \"$CONFIGDIR\" \"$DUMPDIR\" 2>/dev/null || true; {docker}docker rm -f {rcloneContainerName} >/dev/null 2>&1 || true; }}");
+        sb.AppendLine("trap cleanup EXIT");
+
+        foreach (var dump in dumps)
+        {
+            sb.AppendLine($"echo '==> Dumping {dump.Engine}'");
+            sb.AppendLine($"{dump.Script} || {{ echo 'DUMP_FAILED:{dump.Engine}' >&2; exit 1; }}");
+        }
+
+        var tarArgs = new StringBuilder();
+        tarArgs.Append("--zstd --create --file=- --absolute-names ");
+        if (dumps.Count > 0)
+        {
+            tarArgs.Append($"--transform {CustomAppCompose.Quote($"s#{Regex.Escape(dumpDir)}/db#db#")} ");
+        }
+
+        foreach (var (source, index) in volumeSources)
+        {
+            tarArgs.Append($"--transform {CustomAppCompose.Quote($"s#{Regex.Escape(source)}#volumes/{index}#")} ");
+        }
+
+        if (dumps.Count > 0)
+        {
+            tarArgs.Append($"{CustomAppCompose.Quote($"{dumpDir}/db")} ");
+        }
+
+        foreach (var (source, _) in volumeSources)
+        {
+            tarArgs.Append($"{CustomAppCompose.Quote(source)} ");
+        }
+
+        sb.AppendLine($"{sudo}tar {tarArgs.ToString().TrimEnd()} | {docker}docker run --rm -i --name {rcloneContainerName} " +
+            $"-v \"$CONFIGDIR:/sindri-config:ro\" -e RCLONE_CONFIG=/sindri-config/rclone.conf " +
+            $"rclone/rclone rcat --non-interactive {CustomAppCompose.Quote($"SINDRI:{remotePath}")}");
+
+        return sb.ToString();
+    }
+
+    public static string BuildDownloadCommand(
+        Server server,
+        string configDir,
+        string rcloneContainerName,
+        string remotePath,
+        string extractDir)
+    {
+        var docker = DockerCommandService.DockerPrefix(server);
+        var sudo = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
+
+        return string.Join('\n',
+            "set -euo pipefail",
+            "export LC_ALL=C",
+            $"CONFIGDIR={CustomAppCompose.Quote(configDir)}",
+            $"EXTRACT={CustomAppCompose.Quote(extractDir)}",
+            $"{sudo}mkdir -p \"$EXTRACT\" \"$CONFIGDIR\"",
+            $"cleanup() {{ {sudo}rm -rf \"$CONFIGDIR\" 2>/dev/null || true; {docker}docker rm -f {rcloneContainerName} >/dev/null 2>&1 || true; }}",
+            "trap cleanup EXIT",
+            $"{docker}docker run --rm -i --name {rcloneContainerName} " +
+            $"-v \"$CONFIGDIR:/sindri-config:ro\" -e RCLONE_CONFIG=/sindri-config/rclone.conf " +
+            $"rclone/rclone cat --non-interactive {CustomAppCompose.Quote($"SINDRI:{remotePath}")} | " +
+            $"{sudo}tar --zstd --extract --file=- --directory=\"$EXTRACT\"");
+    }
+}

@@ -1,6 +1,7 @@
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
+using DevOpsTools.Api.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,12 +13,16 @@ public sealed record SystemSettingsDto(
     string? GoogleClientId,
     string? AdminEmails,
     bool GoogleClientIdFromEnv,
-    bool AdminEmailsFromEnv);
+    bool AdminEmailsFromEnv,
+    bool HasGoogleClientSecret,
+    bool GoogleClientSecretFromEnv);
 
 public sealed record UpdateSystemSettingsRequest(
     bool GoogleAuthEnabled,
     string? GoogleClientId = null,
-    string? AdminEmails = null);
+    string? AdminEmails = null,
+    string? GoogleClientSecret = null,
+    bool ClearGoogleClientSecret = false);
 
 [Authorize]
 [ApiController]
@@ -25,6 +30,7 @@ public sealed record UpdateSystemSettingsRequest(
 public class AdminSettingsController(
     AppDbContext db,
     SystemSettingsService systemSettings,
+    SecretProtector secretProtector,
     IAuditService audit) : ControllerBase
 {
     [HttpGet("settings")]
@@ -101,6 +107,18 @@ public class AdminSettingsController(
         row.GoogleClientId = clientId;
         row.AdminEmails = adminEmails;
 
+        var secretAuditNote = "GoogleClientSecret=unchanged";
+        if (request.ClearGoogleClientSecret)
+        {
+            row.GoogleClientSecret = null;
+            secretAuditNote = "GoogleClientSecret=cleared";
+        }
+        else if (!string.IsNullOrWhiteSpace(request.GoogleClientSecret))
+        {
+            row.GoogleClientSecret = secretProtector.Protect(request.GoogleClientSecret.Trim());
+            secretAuditNote = "GoogleClientSecret=updated";
+        }
+
         await db.SaveChangesAsync(ct);
 
         await audit.LogAsync(new AuditEvent(
@@ -109,7 +127,7 @@ public class AdminSettingsController(
             AuditTargetTypes.Application,
             TargetId: "system",
             TargetName: "SystemSettings",
-            $"GoogleAuthEnabled={request.GoogleAuthEnabled}; AdminEmails={adminEmails ?? "(none)"}",
+            $"GoogleAuthEnabled={request.GoogleAuthEnabled}; AdminEmails={adminEmails ?? "(none)"}; {secretAuditNote}",
             UserId: userId,
             UserEmail: currentUser.Email));
 
@@ -121,7 +139,8 @@ public class AdminSettingsController(
         StatusCode(StatusCodes.Status403Forbidden, new { error = "This action requires the Admin role." });
 
     private static SystemSettingsDto ToDto(SystemSettingsSnapshot s) =>
-        new(s.GoogleAuthEnabled, s.GoogleClientId, s.AdminEmails, s.GoogleClientIdFromEnv, s.AdminEmailsFromEnv);
+        new(s.GoogleAuthEnabled, s.GoogleClientId, s.AdminEmails, s.GoogleClientIdFromEnv, s.AdminEmailsFromEnv,
+            s.HasGoogleClientSecret, s.GoogleClientSecretFromEnv);
 
     private static string? NormalizeAdminEmails(string? raw)
     {

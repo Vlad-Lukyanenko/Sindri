@@ -41,6 +41,7 @@ interface AppCardProps {
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
   onEdit: (app: WebApp) => void;
+  onOpenBackups?: (app: WebApp) => void;
   onDelete: (app: WebApp, removeVolumes?: boolean) => void;
   onLinkAdGuard?: (app: WebApp) => void;
   onUnlinkAdGuard?: (app: WebApp) => void;
@@ -72,6 +73,7 @@ export function AppCard({
   onOpenMatrixUsers,
   onOpenDocs,
   onEdit,
+  onOpenBackups,
   onDelete,
   onLinkAdGuard,
   onUnlinkAdGuard,
@@ -197,6 +199,7 @@ export function AppCard({
         onOpenMatrixUsers={onOpenMatrixUsers}
         onOpenDocs={onOpenDocs}
         onEdit={onEdit}
+        onOpenBackups={onOpenBackups}
       />
     </div>
   );

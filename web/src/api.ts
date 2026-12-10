@@ -1,9 +1,22 @@
 import type {
   ActiveIncident,
+  AppBackupPolicy,
   AppImageUpdateEvent,
   AppUpdateStatus,
   AdGuardWireGuardLinkResponse,
   AlertSettings,
+  BackupDestination,
+  BackupDestinationTestResult,
+  BackupOperationEvent,
+  BackupSnapshot,
+  BlueprintExportResult,
+  BlueprintImportResult,
+  BlueprintPreviewDto,
+  ExportBlueprintRequest,
+  GoogleAuthUrl,
+  StartBackupRequest,
+  UpdateAppBackupPolicyRequest,
+  UpsertBackupDestinationRequest,
   AuditLogPage,
   AuditLogQuery,
   AuthConfig,
@@ -131,8 +144,16 @@ async function streamOperation<T extends { step: string }>(
   url: string,
   onStep: (event: T) => void,
   signal?: AbortSignal,
+  body?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, { method: "POST", credentials: "include", signal });
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    signal,
+    headers:
+      body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
   await ensureSuccess(response, url);
   if (!response.body) throw new Error("The server did not return progress.");
 
@@ -561,4 +582,108 @@ export const auditApi = {
       { signal, cache: "no-store" }
     );
   },
+};
+
+async function requestForm<T>(url: string, formData: FormData): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    body: formData,
+  });
+  await ensureSuccess(res, url);
+  return res.json() as Promise<T>;
+}
+
+export const backupsApi = {
+  // Destinations
+  listDestinations: () =>
+    request<BackupDestination[]>("/api/backups/destinations", { cache: "no-store" }),
+  createDestination: (data: UpsertBackupDestinationRequest) =>
+    request<BackupDestination>("/api/backups/destinations", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateDestination: (id: string, data: UpsertBackupDestinationRequest) =>
+    request<BackupDestination>(`/api/backups/destinations/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  deleteDestination: (id: string) =>
+    request<void>(`/api/backups/destinations/${id}`, { method: "DELETE" }),
+  testDestination: (id: string) =>
+    request<BackupDestinationTestResult>(`/api/backups/destinations/${id}/test`, {
+      method: "POST",
+    }),
+  googleAuthUrl: (destinationId: string) =>
+    request<GoogleAuthUrl>(
+      `/api/backups/destinations/google/auth-url?destinationId=${encodeURIComponent(destinationId)}`,
+      { cache: "no-store" }
+    ),
+
+  // Blueprint
+  exportToDestination: (data: ExportBlueprintRequest) =>
+    request<BlueprintExportResult>("/api/backups/blueprint/export", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  exportDownload: async (data: ExportBlueprintRequest): Promise<Blob> => {
+    const res = await fetch("/api/backups/blueprint/export", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    await ensureSuccess(res, "/api/backups/blueprint/export");
+    return res.blob();
+  },
+  previewBlueprint: (file: File, passphrase?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (passphrase) form.append("passphrase", passphrase);
+    return requestForm<BlueprintPreviewDto>("/api/backups/blueprint/preview", form);
+  },
+  importBlueprint: (
+    file: File,
+    options: {
+      passphrase?: string;
+      deploy: boolean;
+      selectedServerKeys?: string[];
+      selectedAppKeys?: string[];
+    }
+  ) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (options.passphrase) form.append("passphrase", options.passphrase);
+    form.append("deploy", String(options.deploy));
+    if (options.selectedServerKeys?.length) {
+      form.append("selectedServerKeys", JSON.stringify(options.selectedServerKeys));
+    }
+    if (options.selectedAppKeys?.length) {
+      form.append("selectedAppKeys", JSON.stringify(options.selectedAppKeys));
+    }
+    return requestForm<BlueprintImportResult>("/api/backups/blueprint/import", form);
+  },
+
+  // App policy + snapshots
+  getPolicy: (appId: string) =>
+    request<AppBackupPolicy>(`/api/apps/${appId}/backups/policy`, { cache: "no-store" }),
+  savePolicy: (appId: string, data: UpdateAppBackupPolicyRequest) =>
+    request<AppBackupPolicy>(`/api/apps/${appId}/backups/policy`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  listSnapshots: (appId: string) =>
+    request<BackupSnapshot[]>(`/api/apps/${appId}/backups?take=200`, { cache: "no-store" }),
+  runBackup: (
+    appId: string,
+    onStep: (event: BackupOperationEvent) => void,
+    body?: StartBackupRequest
+  ) => streamOperation<BackupOperationEvent>(`/api/apps/${appId}/backups`, onStep, undefined, body),
+  deleteSnapshot: (appId: string, snapshotId: string) =>
+    request<void>(`/api/apps/${appId}/backups/${snapshotId}`, { method: "DELETE" }),
+  restoreSnapshot: (appId: string, snapshotId: string, onStep: (event: BackupOperationEvent) => void) =>
+    streamOperation<BackupOperationEvent>(
+      `/api/apps/${appId}/backups/${snapshotId}/restore`,
+      onStep
+    ),
 };
