@@ -1,4 +1,6 @@
 # .NET
+/data/
+api/Sindri.Api/wwwroot/
 api/bin/
 api/obj/
 api/data/

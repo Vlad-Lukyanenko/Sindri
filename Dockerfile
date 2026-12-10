@@ -36,8 +36,7 @@ RUN mkdir -p /app/data
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_URLS=http://+:8080 \
-    Storage__DataDirectory=/app/data \
-    SINDRI_DB_PATH=/app/data/sindri.db
+    Storage__DataDirectory=/app/data
 
 EXPOSE 8080
 

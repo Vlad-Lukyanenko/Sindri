@@ -1,0 +1,15 @@
+services:
+  sindrilab:
+    ports: !reset []
+    environment:
+      App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-https://${SINDRI_DOMAIN:-panel.sindrilab.com}}
+    labels:
+      caddy: "${SINDRI_DOMAIN:-panel.sindrilab.com}"
+      caddy.reverse_proxy: "{{upstreams 8080}}"
+      caddy.reverse_proxy.flush_interval: "-1"
+    networks:
+      - devopstools-net
+
+networks:
+  devopstools-net:
+    external: true

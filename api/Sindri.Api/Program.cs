@@ -14,21 +14,39 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Sindri.Application;
 using Sindri.Infrastructure;
+using Sindri.Infrastructure.Security;
 
-LoadDotEnvIfPresent(Directory.GetCurrentDirectory());
-LoadDotEnvIfPresent(Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..")));
+var workingDir = Directory.GetCurrentDirectory();
+var repoCandidate = Path.GetFullPath(Path.Combine(workingDir, "..", ".."));
+var repoRoot = File.Exists(Path.Combine(repoCandidate, "api", "Sindri.sln")) ? repoCandidate : null;
+LoadDotEnvIfPresent(workingDir);
+LoadDotEnvIfPresent(Path.GetFullPath(Path.Combine(workingDir, "..")));
+if (repoRoot is not null)
+{
+    LoadDotEnvIfPresent(repoRoot);
+}
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration["SINDRI_PUBLIC_URL"] is { Length: > 0 } publicUrl)
+{
+    builder.Configuration["App:PublicBaseUrl"] = publicUrl;
+}
 
 var configuredDbPath = builder.Configuration["SINDRI_DB_PATH"]
     ?? builder.Configuration["Storage:DatabasePath"];
 
-var dataDir = Path.Combine(
-    builder.Environment.ContentRootPath,
-    builder.Configuration["Storage:DataDirectory"] ?? "data");
+var contentRoot = builder.Environment.ContentRootPath;
+var contentDataDir = Path.Combine(contentRoot, "data");
+var configuredDataDir = builder.Configuration["Storage:DataDirectory"];
+var dataDir = !string.IsNullOrWhiteSpace(configuredDataDir)
+    ? Path.Combine(contentRoot, configuredDataDir)
+    : repoRoot is not null && !HasExistingDatabase(contentDataDir)
+        ? Path.Combine(repoRoot, "data")
+        : contentDataDir;
 
 string dbPath;
 if (!string.IsNullOrWhiteSpace(configuredDbPath))
@@ -44,12 +62,18 @@ if (!string.IsNullOrWhiteSpace(configuredDbPath))
 }
 else
 {
-    dbPath = Path.Combine(dataDir, "devopstools.db");
+    var defaultDbPath = Path.Combine(dataDir, "sindri.db");
+    var legacyDbPath = Path.Combine(dataDir, "devopstools.db");
+    dbPath = !File.Exists(defaultDbPath) && File.Exists(legacyDbPath) ? legacyDbPath : defaultDbPath;
 }
 
 var keysDir = Path.Combine(dataDir, "keys");
 Directory.CreateDirectory(dataDir);
 Directory.CreateDirectory(keysDir);
+if (string.IsNullOrWhiteSpace(builder.Configuration["JWT_SECRET"]))
+{
+    builder.Configuration["JWT_SECRET"] = StartupSecret.LoadOrCreate(dataDir);
+}
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -60,7 +84,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-var connectionString = $"Data Source={dbPath}";
+var connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
 builder.Services.AddInfrastructure(builder.Configuration, connectionString, keysDir);
 builder.Services.AddApplication();
 
@@ -291,6 +315,10 @@ app.MapHub<SshShellHub>("/hubs/shell");
 app.MapFallbackToFile("index.html");
 
 app.Run();
+
+static bool HasExistingDatabase(string directory) =>
+    File.Exists(Path.Combine(directory, "sindri.db")) ||
+    File.Exists(Path.Combine(directory, "devopstools.db"));
 
 static void LoadDotEnvIfPresent(string directory)
 {

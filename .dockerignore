@@ -4,6 +4,7 @@
 *.md
 Dockerfile
 docker-compose.yml
+docker-compose.production.yml
 
 # Local persistence & databases
 data/
@@ -18,6 +19,7 @@ api/bin/
 api/obj/
 api/Sindri.Api/bin/
 api/Sindri.Api/obj/
+api/Sindri.Api/wwwroot/
 api/Sindri.Core/bin/
 api/Sindri.Core/obj/
 api/Sindri.Infrastructure/bin/

@@ -52,17 +52,17 @@ SINDRI_ALLOW_REGISTRATION=false
 
 If you already configured servers and users locally, copy your local SQLite database into `/opt/sindrilab/data/sindri.db` before starting the container.
 
-> **Important:** Because SindriLab encrypts stored SSH private keys and passphrases with ASP.NET Core Data Protection, also copy your local `api/Sindri.Api/data/keys/` directory into `/opt/sindrilab/data/keys/` so existing secrets remain decryptable.
+> **Important:** Because SindriLab encrypts stored SSH private keys and passphrases with ASP.NET Core Data Protection, also copy your local data directory's `keys/` into `/opt/sindrilab/data/keys/` so existing secrets remain decryptable.
 
 From your local machine:
 
 ```bash
-# Stop the local API first so SQLite WAL files are flushed cleanly
-scp api/Sindri.Api/data/devopstools.db root@77.216.223.7:/opt/sindrilab/data/sindri.db
-scp -r api/Sindri.Api/data/keys root@77.216.223.7:/opt/sindrilab/data/keys
+# Stop the local API first so SQLite WAL files are flushed cleanly.
+scp data/sindri.db root@77.216.223.7:/opt/sindrilab/data/sindri.db
+scp -r data/keys root@77.216.223.7:/opt/sindrilab/data/keys
 ```
 
-*(If your local file is already named `sindri.db`, copy `sindri.db` instead of `devopstools.db`.)*
+For an older source install, use `api/Sindri.Api/data/devopstools.db` and `api/Sindri.Api/data/keys` as the source paths.
 
 ---
 
@@ -95,7 +95,7 @@ docker exec <caddy-container-name> caddy reload --config /etc/caddy/Caddyfile
 
 ### Option B: SindriLab Built-in `caddy-docker-proxy`
 
-If the VPS already runs SindriLab's `devopstools-caddy` (`lucaslorentz/caddy-docker-proxy`) on `devopstools-net`, no manual `Caddyfile` edit is needed—`docker-compose.yml` already includes the `caddy`, `caddy.reverse_proxy`, and `caddy.reverse_proxy.flush_interval` labels.
+If the VPS already runs SindriLab's `devopstools-caddy` (`lucaslorentz/caddy-docker-proxy`) on `devopstools-net`, it reads the Caddy labels from `docker-compose.production.yml`.
 
 ---
 
@@ -103,8 +103,10 @@ If the VPS already runs SindriLab's `devopstools-caddy` (`lucaslorentz/caddy-doc
 
 ```bash
 cd /opt/sindrilab
-docker compose up -d --build
+docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
 ```
+
+The production file joins Caddy's shared network and disables the host port published by the base Compose file.
 
 Verify the container is healthy:
 
@@ -131,5 +133,5 @@ To pull the latest changes and rebuild with zero data loss (SQLite DB and Data P
 
 ```bash
 cd /opt/sindrilab
-git pull && docker compose up -d --build
+git pull && docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
 ```

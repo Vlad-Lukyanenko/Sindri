@@ -799,6 +799,7 @@ public partial class ServersController(
         var safeBranch = EscapeSingleQuotes(branch);
         var publicUrl = $"https://{domain}";
         var safePublicUrl = EscapeSingleQuotes(publicUrl);
+        const string productionComposePath = "/opt/sindrilab/docker-compose.production.yml";
 
         var action = "deployed";
         string? commitHash = null;
@@ -846,6 +847,9 @@ public partial class ServersController(
                 mkdir -p /opt/sindrilab/data
                 COMMIT_HASH=$(git -C /opt/sindrilab rev-parse --short HEAD 2>/dev/null || true)
                 echo "===SINDRI_COMMIT===${COMMIT_HASH}"
+                if [ -f {{productionComposePath}} ]; then
+                  echo "===SINDRI_PRODUCTION_COMPOSE===true"
+                fi
                 """;
 
             var syncRepoResult = await ssh.RunCommandAsync(server, syncRepoScript, ct);
@@ -871,6 +875,12 @@ public partial class ServersController(
 
                 await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
                 return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
+            }
+
+            var composeFiles = "-f /opt/sindrilab/docker-compose.yml";
+            if (ExtractPrefixedValue(syncRepoResult.StdOut, "===SINDRI_PRODUCTION_COMPOSE===") == "true")
+            {
+                composeFiles += $" -f {productionComposePath}";
             }
 
             // Write /opt/sindrilab/.env securely via SFTP (preserving existing entries and syncing local SMTP settings if configured)
@@ -924,7 +934,7 @@ public partial class ServersController(
                 {{AppComposeGenerator.BuildEnsureNetworkCommand(dockerPrefix)}}
 
                 echo "==> [4/5] Building sindrilab-panel Docker image..."
-                {{dockerPrefix}}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml build
+                {{dockerPrefix}}docker compose --progress plain {{composeFiles}} build
                 """;
 
             var buildResult = await ssh.RunCommandAsync(server, buildScript, ct);
@@ -944,7 +954,7 @@ public partial class ServersController(
             {
                 logs.AppendLine("==> Starting sindrilab-panel container...");
                 var upScript =
-                    $"trap '' HUP\n{dockerPrefix}docker compose --progress plain -f /opt/sindrilab/docker-compose.yml up -d --no-build";
+                    $"trap '' HUP\n{dockerPrefix}docker compose --progress plain {composeFiles} up -d --no-build";
                 var upResult = await ssh.RunCommandAsync(server, upScript, ct);
                 AppendCommandOutput(logs, upResult);
 
@@ -1109,12 +1119,12 @@ public partial class ServersController(
                 // teardown, KillUserProcesses=yes, SIGHUP, and SIGPIPE) after a short delay so this HTTP 200
                 // response reaches the browser before Docker stops the current sindrilab-panel container.
                 var detachedSwapCmd = $$"""
-                    if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && {{sudo}}systemd-run --quiet --collect --unit="sindrilab-redeploy-$(date +%s)" /bin/sh -c 'sleep 2 && docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate >/opt/sindrilab/redeploy.log 2>&1' 2>/dev/null; then
+                    if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && {{sudo}}systemd-run --quiet --collect --unit="sindrilab-redeploy-$(date +%s)" /bin/sh -c 'sleep 2 && docker compose {{composeFiles}} up -d --no-build --force-recreate >/opt/sindrilab/redeploy.log 2>&1' 2>/dev/null; then
                       :
                     elif command -v setsid >/dev/null 2>&1; then
-                      setsid sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
+                      setsid sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose {{composeFiles}} up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
                     else
-                      nohup sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose -f /opt/sindrilab/docker-compose.yml up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
+                      nohup sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose {{composeFiles}} up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
                     fi
                     """;
                 var swapResult = await ssh.RunCommandAsync(server, detachedSwapCmd, ct);

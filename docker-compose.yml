@@ -1,19 +1,3 @@
-# SindriLab Production Docker Compose
-#
-# Runs behind Caddy Auto-HTTPS on the shared external Docker network (devopstools-net).
-# Port 8080 is intentionally NOT published to 0.0.0.0.
-#
-# Standalone Caddyfile block (if not using caddy-docker-proxy):
-#   panel.sindrilab.com {
-#       reverse_proxy sindrilab-panel:8080 {
-#           flush_interval -1
-#           header_up Host {host}
-#           header_up X-Real-IP {remote_host}
-#           header_up X-Forwarded-For {remote_host}
-#           header_up X-Forwarded-Proto {scheme}
-#       }
-#   }
-
 services:
   sindrilab:
     build:
@@ -21,14 +5,16 @@ services:
       dockerfile: Dockerfile
     container_name: sindrilab-panel
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SINDRI_PORT:-8080}:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       Storage__DataDirectory: /app/data
-      SINDRI_DB_PATH: /app/data/sindri.db
-      App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-https://panel.sindrilab.com}
+      App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-http://localhost:${SINDRI_PORT:-8080}}
+      JWT_SECRET: ${JWT_SECRET:-}
       Auth__AllowRegistration: ${SINDRI_ALLOW_REGISTRATION:-true}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -46,13 +32,3 @@ services:
       - /etc/machine-id:/etc/host-machine-id:ro
     labels:
       sindri.protected: "true"
-      # Auto-discovered if running SindriLab's caddy-docker-proxy on devopstools-net
-      caddy: "${SINDRI_DOMAIN:-panel.sindrilab.com}"
-      caddy.reverse_proxy: "{{upstreams 8080}}"
-      caddy.reverse_proxy.flush_interval: "-1"
-    networks:
-      - devopstools-net
-
-networks:
-  devopstools-net:
-    external: true
