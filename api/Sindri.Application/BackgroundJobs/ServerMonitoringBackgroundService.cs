@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Sindri.Application.Features.Alerts;
+using Sindri.Application.Features.Servers;
 
 namespace Sindri.Application.BackgroundJobs;
 
@@ -9,6 +10,7 @@ public sealed class ServerMonitoringBackgroundService(
     SshClientService ssh,
     TelegramNotificationService telegram,
     MonitoringControlService control,
+    ServerRegistrationLock registrationLock,
     ILogger<ServerMonitoringBackgroundService> logger) : BackgroundService
 {
     private static readonly TimeSpan PerServerConnectTimeout = TimeSpan.FromSeconds(10);
@@ -210,7 +212,9 @@ public sealed class ServerMonitoringBackgroundService(
         {
             var result = await ssh.RunCommandAsync(
                 server,
-                ProbeScript,
+                server.MachineId is null
+                    ? $"printf 'MACHINE_ID=%s\\n' \"$({SshMachineIdentity.ReadCommand})\"\n{ProbeScript}"
+                    : ProbeScript,
                 probeCts.Token,
                 PerServerConnectTimeout);
 
@@ -260,6 +264,12 @@ public sealed class ServerMonitoringBackgroundService(
 
         // Server is reachable
         runtimeState.ConsecutiveSshFailures = 0;
+
+        if (server.MachineId is null && probe.MachineId is not null)
+        {
+            using var registration = await registrationLock.AcquireAsync(server.OwnerUserId, stoppingToken);
+            await ServerIdentity.BackfillMachineIdAsync(db, server, probe.MachineId, stoppingToken);
+        }
 
         QueueResolveIfActive(
             activeIncidents,
@@ -646,7 +656,8 @@ public sealed class ServerMonitoringBackgroundService(
 
         var dockerAvailable = metrics.TryGetValue("DOCKER_AVAILABLE", out var da) && da == "1";
 
-        return new ProbeData(cpuPercent, ramPercent, diskPercent, dockerAvailable, containers);
+        var machineId = SshMachineIdentity.Parse(metrics.GetValueOrDefault("MACHINE_ID"));
+        return new ProbeData(cpuPercent, ramPercent, diskPercent, dockerAvailable, containers, machineId);
     }
 
     private static double ParseDouble(Dictionary<string, string> dict, string key) =>
@@ -676,5 +687,6 @@ public sealed class ServerMonitoringBackgroundService(
         double RamPercent,
         double DiskPercent,
         bool DockerAvailable,
-        List<InspectedContainerInfo> Containers);
+        List<InspectedContainerInfo> Containers,
+        string? MachineId);
 }

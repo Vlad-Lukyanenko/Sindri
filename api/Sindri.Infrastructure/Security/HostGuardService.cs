@@ -132,22 +132,21 @@ public sealed class HostGuardService
             return;
         }
 
-        const string readMachineIdCmd =
-            "cat /etc/machine-id 2>/dev/null || cat /var/lib/dbus/machine-id 2>/dev/null || true";
+        await ReadAllowedMachineIdAsync(client, isAdmin, ct);
+    }
 
-        string stdOut;
-        using (var cmd = client.CreateCommand(readMachineIdCmd))
-        using (var cancelReg = ct.Register(() =>
-               {
-                   try { cmd.CancelAsync(); } catch { /* ignore */ }
-                   try { if (client.IsConnected) client.Disconnect(); } catch { /* ignore */ }
-               }))
+    internal async Task<string?> ReadAllowedMachineIdAsync(SshClient client, bool isAdmin, CancellationToken ct)
+    {
+        using var cmd = client.CreateCommand(SshMachineIdentity.ReadCommand);
+        using var cancelReg = ct.Register(() =>
         {
-            stdOut = await Task.Run(() => cmd.Execute(), ct).WaitAsync(ct);
-        }
+            try { cmd.CancelAsync(); } catch { /* ignore */ }
+            try { if (client.IsConnected) client.Disconnect(); } catch { /* ignore */ }
+        });
 
-        var remoteMachineId = NormalizeMachineId(stdOut);
-        if (!string.IsNullOrEmpty(remoteMachineId) && _localMachineIds.Contains(remoteMachineId))
+        var output = await Task.Run(() => cmd.Execute(), ct).WaitAsync(ct);
+        var remoteMachineId = NormalizeMachineId(output);
+        if (!isAdmin && remoteMachineId.Length > 0 && _localMachineIds.Contains(remoteMachineId))
         {
             try
             {
@@ -163,82 +162,51 @@ public sealed class HostGuardService
 
             throw new HostGuardException();
         }
+
+        return SshMachineIdentity.Parse(output);
     }
 
     public async Task EnsureRemoteMachineAllowedAsync(
         SshClientService ssh,
         Server server,
         bool isAdmin,
-        CancellationToken ct = default,
-        TimeSpan? connectTimeout = null)
+        CancellationToken ct = default)
     {
-        if (isAdmin || _localMachineIds.Count == 0)
+        if (!isAdmin && _localMachineIds.Count > 0)
         {
-            return;
-        }
-
-        using var client = ssh.CreateClient(server, connectTimeout);
-        await client.ConnectAsync(ct);
-        try
-        {
-            await EnsureRemoteMachineAllowedAsync(client, isAdmin, ct);
-        }
-        finally
-        {
-            try
-            {
-                if (client.IsConnected)
-                {
-                    client.Disconnect();
-                }
-            }
-            catch
-            {
-                // Ignore disconnect cleanup failure
-            }
+            await ReadAllowedMachineIdAsync(ssh, server, isAdmin, ct);
         }
     }
 
-    /// <summary>
-    /// Best-effort SSH machine-id verification during server creation/update:
-    /// blocks immediately with <see cref="HostGuardException"/> if the target SSH host is reachable
-    /// and matches the Sindri host's /etc/machine-id, while ignoring transient SSH connectivity errors
-    /// (e.g. a newly provisioned VM whose SSH daemon or authorized_keys is not ready yet).
-    /// </summary>
-    public async Task TryVerifyRemoteMachineIfReachableAsync(
+    public async Task<string?> ReadAllowedMachineIdAsync(
         SshClientService ssh,
         Server server,
         bool isAdmin,
-        CancellationToken ct = default)
+        CancellationToken ct,
+        TimeSpan? connectTimeout = null)
     {
-        if (isAdmin || _localMachineIds.Count == 0)
-        {
-            return;
-        }
+        using var client = ssh.CreateClient(server, connectTimeout);
+        await client.ConnectAsync(ct);
+        return await ReadAllowedMachineIdAsync(client, isAdmin, ct);
+    }
 
+    // Allow registration before SSH is ready while still enforcing the host guard on reachable VMs.
+    public async Task<string?> TryReadAllowedMachineIdAsync(
+        SshClientService ssh,
+        Server server,
+        bool isAdmin,
+        CancellationToken ct)
+    {
         using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         probeCts.CancelAfter(TimeSpan.FromSeconds(5));
 
         try
         {
-            await EnsureRemoteMachineAllowedAsync(
-                ssh,
-                server,
-                isAdmin: false,
-                probeCts.Token,
-                connectTimeout: TimeSpan.FromSeconds(4));
+            return await ReadAllowedMachineIdAsync(ssh, server, isAdmin, probeCts.Token, TimeSpan.FromSeconds(4));
         }
-        catch (HostGuardException)
+        catch (Exception ex) when (ex is not HostGuardException && !ct.IsCancellationRequested)
         {
-            throw;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            // Target VM is not reachable yet or key isn't installed yet; TestConnection / SSH actions enforce machine-id on connect.
+            return null;
         }
     }
 

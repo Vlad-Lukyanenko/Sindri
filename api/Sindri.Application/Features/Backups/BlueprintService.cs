@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Sindri.Application.Features.Apps;
 using Sindri.Application.Features.Auth;
+using Sindri.Application.Features.Servers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Sindri.Application.Features.Backups;
@@ -19,6 +20,7 @@ public sealed class BlueprintService(
     BackupStorageService storage,
     HostGuardService hostGuard,
     AppBackupRestoreService restoreService,
+    ServerRegistrationLock registrationLock,
     ILogger<BlueprintService> logger)
 {
     public const int MaxDocumentBytes = 32 * 1024 * 1024; // 32 MiB
@@ -221,6 +223,8 @@ public sealed class BlueprintService(
         var existingServers = await db.Servers
             .AsNoTracking()
             .Where(s => s.OwnerUserId == userId)
+            .OrderBy(s => s.SortOrder)
+            .ThenBy(s => s.Id)
             .ToListAsync(ct);
 
         var existingApps = await db.WebApps
@@ -234,14 +238,9 @@ public sealed class BlueprintService(
         {
             var server = doc.Servers[i];
             var key = server.SourceId ?? $"new-{i}";
-            var existing = !string.IsNullOrWhiteSpace(server.SourceId)
-                && Guid.TryParse(server.SourceId, out var srcId)
-                ? existingServers.FirstOrDefault(s => s.Id == srcId)
-                : null;
-            existing ??= existingServers.FirstOrDefault(s =>
-                string.Equals(s.Host, server.Host, StringComparison.OrdinalIgnoreCase)
-                && s.Port == server.Port
-                && string.Equals(s.Username, server.Username, StringComparison.Ordinal));
+            var host = server.Host ?? string.Empty;
+            var existing = FindExistingServer(existingServers, server.SourceId,
+                ServerIdentity.NormalizeHost(host), ServerIdentity.NormalizePort(server.Port));
 
             var apps = new List<BlueprintAppPreviewDto>();
             var taken = existing is not null
@@ -280,7 +279,7 @@ public sealed class BlueprintService(
             servers.Add(new BlueprintServerPreviewDto(
                 key,
                 server.Name,
-                server.Host,
+                host,
                 existing is null ? "New" : "Exists",
                 existing?.Id.ToString(),
                 serverConflict,
@@ -315,17 +314,6 @@ public sealed class BlueprintService(
 
         var doc = Parse(content, passphrase);
 
-        var ownedServers = await db.Servers
-            .Where(s => s.OwnerUserId == userId)
-            .ToListAsync(ct);
-        var existingApps = await db.WebApps
-            .Where(a => a.Server.OwnerUserId == userId)
-            .ToListAsync(ct);
-        var destinations = await db.BackupDestinations
-            .Where(d => d.OwnerUserId == userId)
-            .ToListAsync(ct);
-        var destByName = destinations.ToDictionary(d => d.Name, d => d.Id, StringComparer.OrdinalIgnoreCase);
-
         var warnings = new List<string>();
         var createdServers = 0;
         var existingServers = 0;
@@ -336,6 +324,23 @@ public sealed class BlueprintService(
 
         var newAppsToDeploy = new List<(Server Server, WebApp App, string ComposeContent, string EnvContent, BlueprintApp Blueprint)>();
         var appsToRestore = new List<(Server Server, WebApp App, string DataPath, string ManifestPath, string ComposeContent, string EnvContent, bool IsNew)>();
+
+        using var registration = await registrationLock.AcquireAsync(userId, ct);
+        var ownedServers = await db.Servers
+            .Where(s => s.OwnerUserId == userId)
+            .OrderBy(s => s.SortOrder)
+            .ThenBy(s => s.Id)
+            .ToListAsync(ct);
+        var existingApps = await db.WebApps
+            .Where(a => a.Server.OwnerUserId == userId)
+            .ToListAsync(ct);
+        var destinations = await db.BackupDestinations
+            .Where(d => d.OwnerUserId == userId)
+            .ToListAsync(ct);
+        var destByName = destinations.ToDictionary(d => d.Name, d => d.Id, StringComparer.OrdinalIgnoreCase);
+
+        var importedSources = new Dictionary<string, Server>(StringComparer.OrdinalIgnoreCase);
+        var scheduledRestores = new HashSet<Guid>();
 
         for (var i = 0; i < doc.Servers.Count; i++)
         {
@@ -353,13 +358,14 @@ public sealed class BlueprintService(
             }
 
             Server server;
-            var existing = !string.IsNullOrWhiteSpace(s.SourceId) && Guid.TryParse(s.SourceId, out var srcId)
-                ? ownedServers.FirstOrDefault(x => x.Id == srcId)
-                : null;
-            existing ??= ownedServers.FirstOrDefault(x =>
-                string.Equals(x.Host, s.Host, StringComparison.OrdinalIgnoreCase)
-                && x.Port == s.Port
-                && string.Equals(x.Username, s.Username, StringComparison.Ordinal));
+            var host = ServerIdentity.NormalizeHost(s.Host);
+            var port = ServerIdentity.NormalizePort(s.Port);
+            Server? existing = null;
+            if (!string.IsNullOrWhiteSpace(s.SourceId))
+            {
+                importedSources.TryGetValue(s.SourceId, out existing);
+            }
+            existing ??= FindExistingServer(ownedServers, s.SourceId, host, port);
 
             if (existing is not null)
             {
@@ -376,7 +382,7 @@ public sealed class BlueprintService(
 
                 if (!isAdmin)
                 {
-                    await hostGuard.EnsureAllowedHostAsync(s.Host, isAdmin, ct);
+                    await hostGuard.EnsureAllowedHostAsync(host, isAdmin, ct);
                 }
 
                 server = new Server
@@ -384,8 +390,8 @@ public sealed class BlueprintService(
                     Id = Guid.NewGuid(),
                     OwnerUserId = userId,
                     Name = s.Name,
-                    Host = s.Host,
-                    Port = s.Port > 0 ? s.Port : 22,
+                    Host = host,
+                    Port = port,
                     Username = s.Username,
                     EncryptedPrivateKey = secretProtector.Protect(s.PrivateKey),
                     EncryptedPassphrase = secretProtector.ProtectOptional(s.Passphrase),
@@ -401,13 +407,26 @@ public sealed class BlueprintService(
                     CreatedAt = DateTime.UtcNow
                 };
 
-                if (!isAdmin)
+                server.MachineId = await hostGuard.TryReadAllowedMachineIdAsync(ssh, server, isAdmin, ct);
+                var machineMatch = server.MachineId is null
+                    ? null
+                    : ownedServers.FirstOrDefault(x => x.MachineId == server.MachineId);
+                if (machineMatch is not null)
                 {
-                    await hostGuard.TryVerifyRemoteMachineIfReachableAsync(ssh, server, isAdmin, ct);
+                    server = machineMatch;
+                    existingServers++;
                 }
+                else
+                {
+                    db.Servers.Add(server);
+                    ownedServers.Add(server);
+                    createdServers++;
+                }
+            }
 
-                db.Servers.Add(server);
-                createdServers++;
+            if (!string.IsNullOrWhiteSpace(s.SourceId))
+            {
+                importedSources[s.SourceId] = server;
             }
 
             var serverAppNames = existingApps.Where(a => a.ServerId == server.Id).ToDictionary(a => a.Name, a => a, StringComparer.OrdinalIgnoreCase);
@@ -435,7 +454,8 @@ public sealed class BlueprintService(
 
                 if (serverAppNames.TryGetValue(a.Name, out var existingApp))
                 {
-                    if (CanRestore(a, restoreAppData) && bundleDestination is not null && !string.IsNullOrWhiteSpace(bundleName))
+                    if (CanRestore(a, restoreAppData) && bundleDestination is not null && !string.IsNullOrWhiteSpace(bundleName)
+                        && db.Entry(existingApp).State != EntityState.Added && scheduledRestores.Add(existingApp.Id))
                     {
                         appsToRestore.Add((server, existingApp,
                             FullBackupPackage.RemotePath(bundleDestination, bundleName, a.DataArchivePath!),
@@ -484,6 +504,7 @@ public sealed class BlueprintService(
                 };
 
                 db.WebApps.Add(app);
+                existingApps.Add(app);
                 serverAppNames.Add(a.Name, app);
                 createdApps++;
 
@@ -543,6 +564,7 @@ public sealed class BlueprintService(
         }
 
         await db.SaveChangesAsync(ct);
+        registration.Dispose();
 
         if (deploy)
         {
@@ -592,6 +614,15 @@ public sealed class BlueprintService(
         }
 
         return new BlueprintImportResultDto(createdServers, existingServers, createdApps, skippedApps, deployedApps, warnings, restoredApps);
+    }
+
+    private static Server? FindExistingServer(
+        List<Server> ownedServers, string? sourceId, string normalizedHost, int port)
+    {
+        var fromSource = Guid.TryParse(sourceId, out var id)
+            ? ownedServers.FirstOrDefault(s => s.Id == id)
+            : null;
+        return fromSource ?? ownedServers.FirstOrDefault(s => ServerIdentity.MatchesAddress(s, normalizedHost, port));
     }
 
     private static bool CanRestore(BlueprintApp a, bool restoreAppData) =>

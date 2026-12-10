@@ -1580,6 +1580,12 @@ export default function App() {
         <ServerModal
           server={editingServer}
           onClose={() => setModalOpen(false)}
+          onOpenServer={async (id) => {
+            if (!servers.some((server) => server.id === id)) {
+              await loadServers();
+            }
+            handleSelectServer(id);
+          }}
           onOpenDocs={(docId) => {
             setModalOpen(false);
             openDocs(docId);

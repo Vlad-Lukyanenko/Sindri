@@ -20,6 +20,9 @@ public class Server
 
     public int Port { get; set; } = 22;
 
+    [MaxLength(128)]
+    public string? MachineId { get; set; }
+
     [Required]
     [MaxLength(120)]
     public string Username { get; set; } = string.Empty;

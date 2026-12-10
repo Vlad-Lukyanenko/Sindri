@@ -20,10 +20,16 @@ public partial class ServersController
         var userId = User.GetRequiredUserId();
         var isAdmin = User.IsAdmin();
         var name = request.Name.Trim();
-        var host = request.Host.Trim();
-        var port = request.Port <= 0 ? 22 : request.Port;
+        var host = ServerIdentity.NormalizeHost(request.Host);
+        var port = ServerIdentity.NormalizePort(request.Port);
         var username = string.IsNullOrWhiteSpace(request.Username) ? "root" : request.Username.Trim();
         var target = $"{username}@{host}:{port}";
+        using var registration = await registrationLock.AcquireAsync(userId, ct);
+        var duplicate = await serverIdentity.CheckAddressAsync(userId, null, host, port, ct);
+        if (duplicate is not null)
+        {
+            return Conflict(duplicate);
+        }
 
         try
         {
@@ -61,21 +67,34 @@ public partial class ServersController
             return BadRequest(new { error = "The provided private key could not be parsed." });
         }
 
-        // Connect by password and install the public key (idempotent).
+        // Connect by password and check the machine before installing any key.
+        string? machineId;
         try
         {
-            await bootstrap.InstallPublicKeyAsync(
+            machineId = await bootstrap.InstallPublicKeyAsync(
                 host,
                 port,
                 username,
                 request.TemporaryPassword,
                 keyInfo.PublicKey,
                 isAdmin,
+                async (id, token) =>
+                {
+                    var existing = await serverIdentity.CheckMachineAsync(userId, null, id, token);
+                    if (existing is not null)
+                    {
+                        throw new DuplicateServerException(existing);
+                    }
+                },
                 ct);
         }
         catch (HostGuardException ex)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (DuplicateServerException ex)
+        {
+            return Conflict(ex.Duplicate);
         }
         catch (OperationCanceledException)
         {
@@ -108,6 +127,7 @@ public partial class ServersController
             Name = name,
             Host = host,
             Port = port,
+            MachineId = machineId,
             Username = username,
             EncryptedPrivateKey = secretProtector.Protect(privateKey),
             EncryptedPassphrase = secretProtector.ProtectOptional(passphrase),
@@ -139,6 +159,7 @@ public partial class ServersController
 
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
+        registration.Dispose();
         OverviewController.InvalidateCache(cache, userId);
 
         await audit.LogAsync(new AuditEvent(

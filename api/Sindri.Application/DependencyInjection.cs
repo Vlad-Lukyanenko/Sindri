@@ -38,6 +38,8 @@ public static class DependencyInjection
 
         // Servers feature.
         services.AddScoped<ServerSyncService>();
+        services.AddSingleton<ServerRegistrationLock>();
+        services.AddScoped<CheckServerIdentityHandler>();
         services.AddScoped<ServerSetupService>();
         services.AddScoped<ServerProvisioningService>();
 

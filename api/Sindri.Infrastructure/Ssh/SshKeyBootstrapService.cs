@@ -18,13 +18,14 @@ public sealed class SshBootstrapInstallationException(string message)
 /// </summary>
 public sealed class SshKeyBootstrapService(HostGuardService hostGuard)
 {
-    public async Task InstallPublicKeyAsync(
+    public async Task<string?> InstallPublicKeyAsync(
         string host,
         int port,
         string username,
         string temporaryPassword,
         string publicKey,
         bool isAdmin,
+        Func<string, CancellationToken, Task> checkMachineId,
         CancellationToken ct = default)
     {
         var passwordAuth = new PasswordAuthenticationMethod(username, temporaryPassword);
@@ -54,7 +55,11 @@ public sealed class SshKeyBootstrapService(HostGuardService hostGuard)
                 ex);
         }
 
-        await hostGuard.EnsureRemoteMachineAllowedAsync(client, isAdmin, ct);
+        var machineId = await hostGuard.ReadAllowedMachineIdAsync(client, isAdmin, ct);
+        if (machineId is not null)
+        {
+            await checkMachineId(machineId, ct);
+        }
 
         var command =
             "umask 077 && mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && " +
@@ -67,5 +72,7 @@ public sealed class SshKeyBootstrapService(HostGuardService hostGuard)
         {
             throw new SshBootstrapInstallationException("Failed to install the public key on the server.");
         }
+
+        return machineId;
     }
 }

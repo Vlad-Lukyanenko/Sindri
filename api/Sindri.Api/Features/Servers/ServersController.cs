@@ -29,7 +29,9 @@ public partial class ServersController(
     MonitoringControlService monitoringControl,
     IOptions<SmtpOptions> smtpOptions,
     IMemoryCache cache,
-    IAuditService audit) : ControllerBase
+    IAuditService audit,
+    ServerRegistrationLock registrationLock,
+    CheckServerIdentityHandler serverIdentity) : ControllerBase
 {
     private Task<Server?> FindOwnedServerAsync(Guid id, CancellationToken ct)
     {
@@ -67,10 +69,18 @@ public partial class ServersController(
     {
         var userId = User.GetRequiredUserId();
         var isAdmin = User.IsAdmin();
+        var host = ServerIdentity.NormalizeHost(request.Host);
+        var port = ServerIdentity.NormalizePort(request.Port);
+        using var registration = await registrationLock.AcquireAsync(userId, ct);
+        var duplicate = await serverIdentity.CheckAddressAsync(userId, null, host, port, ct);
+        if (duplicate is not null)
+        {
+            return Conflict(duplicate);
+        }
 
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(request.Host, isAdmin, ct);
+            await hostGuard.EnsureAllowedHostAsync(host, isAdmin, ct);
         }
         catch (HostGuardException ex)
         {
@@ -91,8 +101,8 @@ public partial class ServersController(
             Id = Guid.NewGuid(),
             OwnerUserId = userId,
             Name = request.Name.Trim(),
-            Host = request.Host.Trim(),
-            Port = request.Port <= 0 ? 22 : request.Port,
+            Host = host,
+            Port = port,
             Username = request.Username.Trim(),
             EncryptedPrivateKey = secretProtector.Protect(request.PrivateKey.Trim()),
             EncryptedPassphrase = secretProtector.ProtectOptional(request.Passphrase),
@@ -104,15 +114,21 @@ public partial class ServersController(
 
         try
         {
-            await hostGuard.TryVerifyRemoteMachineIfReachableAsync(ssh, server, isAdmin, ct);
+            duplicate = await serverIdentity.ProbeAsync(server, isAdmin, allowUnreachable: true, ct);
         }
         catch (HostGuardException ex)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
 
+        if (duplicate is not null)
+        {
+            return Conflict(duplicate);
+        }
+
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
+        registration.Dispose();
         OverviewController.InvalidateCache(cache, userId);
 
         await audit.LogAsync(new AuditEvent(
@@ -197,6 +213,8 @@ public partial class ServersController(
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ServerDto>> Update(Guid id, [FromBody] UpdateServerRequest request, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        using var registration = await registrationLock.AcquireAsync(userId, ct);
         var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
@@ -204,15 +222,20 @@ public partial class ServersController(
         }
 
         var isAdmin = User.IsAdmin();
-        var nextPort = request.Port <= 0 ? 22 : request.Port;
-        var hostOrPortChanged = !string.Equals(server.Host, request.Host.Trim(), StringComparison.OrdinalIgnoreCase)
-            || server.Port != nextPort;
+        var nextHost = ServerIdentity.NormalizeHost(request.Host);
+        var nextPort = ServerIdentity.NormalizePort(request.Port);
+        var hostOrPortChanged = !ServerIdentity.MatchesAddress(server, nextHost, nextPort);
+        var duplicate = await serverIdentity.CheckAddressAsync(userId, id, nextHost, nextPort, ct);
+        if (duplicate is not null)
+        {
+            return Conflict(duplicate);
+        }
 
         if (!isAdmin)
         {
             try
             {
-                await hostGuard.EnsureAllowedHostAsync(request.Host, isAdmin, ct);
+                await hostGuard.EnsureAllowedHostAsync(nextHost, isAdmin, ct);
             }
             catch (HostGuardException ex)
             {
@@ -233,10 +256,11 @@ public partial class ServersController(
         if (hostOrPortChanged)
         {
             server.Architecture = null;
+            server.MachineId = null;
         }
 
         server.Name = request.Name.Trim();
-        server.Host = request.Host.Trim();
+        server.Host = nextHost;
         server.Port = nextPort;
         server.Username = request.Username.Trim();
 
@@ -254,18 +278,28 @@ public partial class ServersController(
             server.EncryptedPassphrase = secretProtector.Protect(request.Passphrase);
         }
 
-        if (!isAdmin && (hostOrPortChanged
+        if (server.MachineId is null || hostOrPortChanged
             || !string.Equals(previousUsername, server.Username, StringComparison.Ordinal)
-            || !string.IsNullOrWhiteSpace(request.PrivateKey)))
+            || !string.IsNullOrWhiteSpace(request.PrivateKey)
+            || request.ClearPassphrase || !string.IsNullOrEmpty(request.Passphrase))
         {
             try
             {
-                await hostGuard.TryVerifyRemoteMachineIfReachableAsync(ssh, server, isAdmin, ct);
+                duplicate = await serverIdentity.ProbeAsync(server, isAdmin, allowUnreachable: true, ct);
             }
             catch (HostGuardException ex)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
             }
+        }
+        else
+        {
+            duplicate = await serverIdentity.CheckMachineAsync(userId, id, server.MachineId, ct);
+        }
+
+        if (duplicate is not null)
+        {
+            return Conflict(duplicate);
         }
 
         var wakeMonitoring = false;
@@ -275,6 +309,7 @@ public partial class ServersController(
         }
 
         await db.SaveChangesAsync(ct);
+        registration.Dispose();
         OverviewController.InvalidateCache(cache, server.OwnerUserId);
 
         if (wakeMonitoring)
@@ -388,10 +423,19 @@ public partial class ServersController(
     [HttpPost("{id:guid}/test")]
     public async Task<ActionResult<TestConnectionResponse>> TestConnection(Guid id, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        using var registration = await registrationLock.AcquireAsync(userId, ct);
         var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
+        }
+
+        var duplicate = await serverIdentity.CheckAddressAsync(
+            userId, id, ServerIdentity.NormalizeHost(server.Host), server.Port, ct);
+        if (duplicate is not null)
+        {
+            return Conflict(duplicate);
         }
 
         var isAdmin = User.IsAdmin();
@@ -399,7 +443,14 @@ public partial class ServersController(
         try
         {
             await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            duplicate = await serverIdentity.ProbeAsync(server, isAdmin, allowUnreachable: false, ct);
+            if (duplicate is not null)
+            {
+                return Conflict(duplicate);
+            }
+
+            // Save the identity even if a subsequent OS or Docker check fails.
+            await db.SaveChangesAsync(ct);
 
             var os = await ServerOs.DetectAsync(ssh, server, ct);
 
@@ -428,6 +479,7 @@ public partial class ServersController(
             server.DockerInstalled = dockerInstalled;
             server.CaddyEnabled = caddyEnabled;
             await db.SaveChangesAsync(ct);
+            registration.Dispose();
 
             var syncResult = new ServerSyncResult(0, 0);
             try
@@ -457,6 +509,10 @@ public partial class ServersController(
         catch (HostGuardException ex)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

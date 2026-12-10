@@ -90,6 +90,17 @@ export class ApiError extends Error {
   }
 }
 
+export class DuplicateServerError extends ApiError {
+  constructor(
+    public readonly existingServerId: string,
+    public readonly existingServerName: string,
+    message: string,
+  ) {
+    super(message, 409, "DUPLICATE_SERVER");
+    this.name = "DuplicateServerError";
+  }
+}
+
 let unauthorizedHandler: (() => void) | null = null;
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
@@ -101,12 +112,23 @@ async function ensureSuccess(res: Response, url: string) {
     let errorMessage = `Request failed (${res.status})`;
     let errorCode: string | undefined;
     let errorLogs: string | undefined;
+    let duplicateError: DuplicateServerError | undefined;
     try {
       const body = await res.json();
       if (body?.error) {
         errorMessage = body.error;
+      } else if (typeof body?.message === "string") {
+        errorMessage = body.message;
       } else if (body?.title) {
         errorMessage = body.title;
+      }
+      if (
+        res.status === 409 &&
+        body?.code === "DUPLICATE_SERVER" &&
+        typeof body.existingServerId === "string" &&
+        typeof body.existingServerName === "string"
+      ) {
+        duplicateError = new DuplicateServerError(body.existingServerId, body.existingServerName, errorMessage);
       }
       if (typeof body?.code === "string") {
         errorCode = body.code;
@@ -122,7 +144,7 @@ async function ensureSuccess(res: Response, url: string) {
       unauthorizedHandler?.();
     }
 
-    throw new ApiError(errorMessage, res.status, errorCode, errorLogs);
+    throw duplicateError ?? new ApiError(errorMessage, res.status, errorCode, errorLogs);
   }
 }
 

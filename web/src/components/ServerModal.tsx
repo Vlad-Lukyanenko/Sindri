@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { X, Upload, KeyRound, BookOpen, Bell, Info, PlugZap, Loader2, Sparkles, ShieldAlert } from "lucide-react";
-import { serversApi, sshKeysApi } from "../api";
+import { DuplicateServerError, serversApi, sshKeysApi } from "../api";
 import { PrivateKeyField, PublicKeyField, sshKeyFileName } from "./SshKeyParts";
 import { SshAccessSection } from "./SshAccessSection";
 import { OsCompatibilityNotice } from "./OsCompatibilityBadge";
@@ -15,12 +15,13 @@ import type {
 interface ServerModalProps {
   server?: Server | null;
   onClose: () => void;
+  onOpenServer: (id: string) => void;
   onOpenDocs?: (docId?: string) => void;
   onBootstrapped?: (server: Server) => Promise<void>;
   onSave: (data: CreateServerRequest | UpdateServerRequest, existingId?: string) => Promise<void>;
 }
 
-export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSave }: ServerModalProps) {
+export function ServerModal({ server, onClose, onOpenServer, onOpenDocs, onBootstrapped, onSave }: ServerModalProps) {
   const isEdit = Boolean(server);
 
   const [name, setName] = useState(server?.name ?? "");
@@ -40,6 +41,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
   const [bootstrapResult, setBootstrapResult] = useState<BootstrapSshKeyResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [duplicate, setDuplicate] = useState<DuplicateServerError | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResponse | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
@@ -48,16 +50,25 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
     modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const showRequestError = (err: unknown, fallback: string) => {
+    if (err instanceof DuplicateServerError) {
+      setDuplicate(err);
+    } else {
+      setError(err instanceof Error ? err.message : fallback);
+    }
+    scrollToTop();
+  };
+
   const handleTest = async () => {
     if (!server) return;
     setTesting(true);
     setTestResult(null);
     setError(null);
+    setDuplicate(null);
     try {
       setTestResult(await serversApi.testConnection(server.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Connection test failed.");
-      scrollToTop();
+      showRequestError(err, "Connection test failed.");
     } finally {
       setTesting(false);
     }
@@ -96,6 +107,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setDuplicate(null);
 
     const parsedPort = Number(port);
     if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
@@ -155,8 +167,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save server.");
-      scrollToTop();
+      showRequestError(err, "Failed to save server.");
     } finally {
       setSaving(false);
     }
@@ -233,6 +244,24 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
         </div>
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 p-5">
+          {duplicate && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+              <p role="status" className="text-primary">
+                This VM is already registered as <strong>{duplicate.existingServerName}</strong>.
+              </p>
+              <button
+                type="button"
+                className="cursor-pointer rounded-lg border border-strong bg-elevated px-3 py-1.5 font-medium text-primary hover:bg-card-hover"
+                onClick={() => {
+                  onClose();
+                  onOpenServer(duplicate.existingServerId);
+                }}
+              >
+                Open {duplicate.existingServerName}
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
               {error}

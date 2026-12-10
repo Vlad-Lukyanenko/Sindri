@@ -15,7 +15,4 @@ public sealed class HostAccessGuard(HostGuardService hostGuard, SshClientService
         await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
         await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
     }
-
-    public Task VerifyRemoteIfReachableAsync(Server server, bool isAdmin, CancellationToken ct = default) =>
-        hostGuard.TryVerifyRemoteMachineIfReachableAsync(ssh, server, isAdmin, ct);
 }
