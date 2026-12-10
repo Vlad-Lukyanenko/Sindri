@@ -50,19 +50,19 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Bell,
   },
   {
-    id: "self-host",
-    label: "Self-Host Panel",
-    description:
-      "Deploy or update the SindriLab control panel itself onto a registered VM.",
-    icon: Rocket,
-  },
-  {
     id: "authentication",
     label: "Authentication & Access",
     description:
       "Manage Google Sign-In and which accounts are granted the Admin role.",
     icon: ShieldCheck,
     adminOnly: true,
+  },
+  {
+    id: "self-host",
+    label: "Self-Host Panel",
+    description:
+      "Deploy or update the SindriLab control panel itself onto a registered VM.",
+    icon: Rocket,
   },
 ] as const;
 

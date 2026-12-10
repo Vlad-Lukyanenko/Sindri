@@ -494,26 +494,6 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => {
-            onSelectDocs();
-            if (isDrawer) onCloseMobile();
-          }}
-          className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
-            isDocsActive
-              ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
-              : "text-secondary hover:bg-card-hover/60 hover:text-primary"
-          }`}
-        >
-          <BookOpen
-            className={`h-4 w-4 shrink-0 ${
-              isDocsActive ? "text-accent-text" : "text-muted"
-            }`}
-          />
-          <span>Docs</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
             onSelectAudit();
             if (isDrawer) onCloseMobile();
           }}
@@ -529,6 +509,26 @@ export function Sidebar({
             }`}
           />
           <span>Audit Log</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectDocs();
+            if (isDrawer) onCloseMobile();
+          }}
+          className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+            isDocsActive
+              ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
+              : "text-secondary hover:bg-card-hover/60 hover:text-primary"
+          }`}
+        >
+          <BookOpen
+            className={`h-4 w-4 shrink-0 ${
+              isDocsActive ? "text-accent-text" : "text-muted"
+            }`}
+          />
+          <span>Docs</span>
         </button>
 
         {isDrawer && (
