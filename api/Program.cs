@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
@@ -109,6 +110,7 @@ builder.Services.AddScoped<AppUpdateService>();
 builder.Services.AddHostedService<AppUpdateBackgroundService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddScoped<SystemSettingsService>();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 

@@ -63,6 +63,20 @@ export interface UserPreferences {
   theme: ThemeId;
 }
 
+export interface SystemSettings {
+  googleAuthEnabled: boolean;
+  googleClientId: string | null;
+  adminEmails: string | null;
+  googleClientIdFromEnv: boolean;
+  adminEmailsFromEnv: boolean;
+}
+
+export interface UpdateSystemSettingsRequest {
+  googleAuthEnabled: boolean;
+  googleClientId: string | null;
+  adminEmails: string | null;
+}
+
 export interface DnsVerificationResult {
   domain: string;
   expectedIp: string | null;

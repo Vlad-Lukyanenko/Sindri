@@ -71,6 +71,9 @@ public static class AuditActions
     public const string FirewallRuleAdd = "firewall.rule_add";
     public const string FirewallRuleDelete = "firewall.rule_delete";
 
+    // System settings
+    public const string SystemSettingsUpdated = "system.settings.updated";
+
     // Servers
     public const string ServerCreate = "server.create";
     public const string ServerUpdate = "server.update";

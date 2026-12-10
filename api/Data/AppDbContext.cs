@@ -14,6 +14,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AlertSettings> AlertSettings => Set<AlertSettings>();
     public DbSet<ActiveIncident> ActiveIncidents => Set<ActiveIncident>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -197,6 +198,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany()
                 .HasForeignKey(i => i.ServerId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SystemSettings>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.GoogleAuthEnabled).HasDefaultValue(false);
+            entity.Property(s => s.GoogleClientId).HasMaxLength(500);
+            entity.Property(s => s.AdminEmails).HasMaxLength(2000);
         });
 
         modelBuilder.Entity<AuditLog>(entity =>

@@ -15,6 +15,7 @@ import {
   Rocket,
   Send,
   Settings as SettingsIcon,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   X,
@@ -22,14 +23,16 @@ import {
 import { alertsApi } from "../api";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
 import type { ActiveIncident, AlertSettings, UserRole } from "../types";
+import { AuthenticationSettingsSection } from "./AuthenticationSettingsSection";
 
-export type SettingsSectionId = "appearance" | "alerts" | "self-host";
+export type SettingsSectionId = "appearance" | "alerts" | "self-host" | "authentication";
 
 interface SettingsSection {
   id: SettingsSectionId;
   label: string;
   description: string;
   icon: typeof Palette;
+  adminOnly?: boolean;
 }
 
 const SETTINGS_SECTIONS: readonly SettingsSection[] = [
@@ -52,6 +55,14 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     description:
       "Deploy or update the SindriLab control panel itself onto a registered VM.",
     icon: Rocket,
+  },
+  {
+    id: "authentication",
+    label: "Authentication & Access",
+    description:
+      "Manage Google Sign-In and which accounts are granted the Admin role.",
+    icon: ShieldCheck,
+    adminOnly: true,
   },
 ] as const;
 
@@ -349,8 +360,10 @@ export function SettingsModal({
     }
   };
 
+  const isAdmin = userRole === "Admin";
+  const visibleSections = SETTINGS_SECTIONS.filter((s) => !s.adminOnly || isAdmin);
   const currentSection =
-    SETTINGS_SECTIONS.find((s) => s.id === activeSection) ?? SETTINGS_SECTIONS[0];
+    visibleSections.find((s) => s.id === activeSection) ?? visibleSections[0];
 
   const activeIncidentsCount = incidents.filter((i) => i.isActive).length;
 
@@ -399,7 +412,7 @@ export function SettingsModal({
             aria-label="Settings sections"
             className="shrink-0 space-y-1 border-b border-subtle bg-sidebar/60 p-3 sm:w-56 sm:border-b-0 sm:border-r"
           >
-            {SETTINGS_SECTIONS.map((section) => {
+            {visibleSections.map((section) => {
               const Icon = section.icon;
               const isActive = section.id === activeSection;
               return (
@@ -1082,6 +1095,10 @@ export function SettingsModal({
                   </button>
                 </div>
               </div>
+            )}
+
+            {isAdmin && activeSection === "authentication" && (
+              <AuthenticationSettingsSection />
             )}
           </div>
         </div>

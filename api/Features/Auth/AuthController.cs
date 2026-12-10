@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Infrastructure.Email;
 using Google.Apis.Auth;
@@ -24,6 +25,7 @@ public class AuthController(
     IEmailSender emailSender,
     IAuditService audit,
     IConfiguration configuration,
+    SystemSettingsService systemSettings,
     ILogger<AuthController> logger) : ControllerBase
 {
     private const int MinPasswordLength = 8;
@@ -40,11 +42,12 @@ public class AuthController(
 
     [AllowAnonymous]
     [HttpGet("config")]
-    public ActionResult<AuthConfigDto> Config()
+    public async Task<ActionResult<AuthConfigDto>> Config(CancellationToken ct)
     {
-        var clientId = GetGoogleClientId();
-        var enabled = !string.IsNullOrWhiteSpace(clientId);
-        return Ok(new AuthConfigDto(enabled, enabled ? clientId : null));
+        var settings = await GetSettingsAsync(ct);
+        var clientId = settings.GoogleClientId;
+        var enabled = settings.GoogleAuthEnabled && !string.IsNullOrWhiteSpace(clientId);
+        return Ok(new AuthConfigDto(enabled, clientId));
     }
 
     [AllowAnonymous]
@@ -146,12 +149,13 @@ public class AuthController(
             return Conflict(new { error = "An account with this email already exists." });
         }
 
+        var adminEmails = await GetAdminEmailsAsync(ct);
         var user = new AppUser
         {
             Id = Guid.NewGuid(),
             Email = normalizedEmail,
             IsEmailConfirmed = false,
-            Role = IsAdminEmail(normalizedEmail) ? UserRoles.Admin : UserRoles.User,
+            Role = IsAdminEmailIn(adminEmails, normalizedEmail) ? UserRoles.Admin : UserRoles.User,
             CreatedAt = DateTime.UtcNow
         };
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
@@ -205,7 +209,8 @@ public class AuthController(
 
         authToken.UsedAt = now;
         authToken.User.IsEmailConfirmed = true;
-        if (IsAdminEmail(authToken.User.Email))
+        var adminEmails = await GetAdminEmailsAsync(ct);
+        if (IsAdminEmailIn(adminEmails, authToken.User.Email))
         {
             authToken.User.Role = UserRoles.Admin;
         }
@@ -318,7 +323,8 @@ public class AuthController(
                 });
         }
 
-        if (IsAdminEmail(user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
+        var adminEmails = await GetAdminEmailsAsync(ct);
+        if (IsAdminEmailIn(adminEmails, user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
         {
             user.Role = UserRoles.Admin;
             userChanged = true;
@@ -354,7 +360,9 @@ public class AuthController(
         [FromBody] GoogleLoginRequest request,
         CancellationToken ct)
     {
-        var googleClientId = GetGoogleClientId();
+        var authSettings = await GetSettingsAsync(ct);
+        var googleClientId = authSettings.GoogleClientId;
+        var adminEmails = AdminEmailConfig.ParseList(authSettings.AdminEmails);
         if (string.IsNullOrWhiteSpace(googleClientId))
         {
             return BadRequest(new { error = "Google Sign-In is not configured on this server." });
@@ -426,7 +434,7 @@ public class AuthController(
                 updated = true;
             }
 
-            if (IsAdminEmail(user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
+            if (IsAdminEmailIn(adminEmails, user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
             {
                 user.Role = UserRoles.Admin;
                 updated = true;
@@ -475,7 +483,7 @@ public class AuthController(
                     user.AvatarUrl = pictureUrl;
                 }
 
-                if (IsAdminEmail(normalizedEmail))
+                if (IsAdminEmailIn(adminEmails, normalizedEmail))
                 {
                     user.Role = UserRoles.Admin;
                 }
@@ -488,7 +496,7 @@ public class AuthController(
             else
             {
                 // 3. Provision a new Google-authenticated user
-                var assignedRole = IsAdminEmail(normalizedEmail) ? UserRoles.Admin : UserRoles.User;
+                var assignedRole = IsAdminEmailIn(adminEmails, normalizedEmail) ? UserRoles.Admin : UserRoles.User;
                 user = new AppUser
                 {
                     Id = Guid.NewGuid(),
@@ -692,14 +700,16 @@ public class AuthController(
         HttpContext.User = principal;
     }
 
-    private string? GetGoogleClientId()
-    {
-        var raw = configuration["GOOGLE_CLIENT_ID"] ?? configuration["Auth:GoogleClientId"];
-        return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
-    }
+    private SystemSettingsSnapshot? _settingsCache;
 
-    private bool IsAdminEmail(string normalizedEmail) =>
-        AdminEmailConfig.IsAdminEmail(configuration, normalizedEmail);
+    private async Task<SystemSettingsSnapshot> GetSettingsAsync(CancellationToken ct) =>
+        _settingsCache ??= await systemSettings.GetSnapshotAsync(ct);
+
+    private async Task<HashSet<string>> GetAdminEmailsAsync(CancellationToken ct) =>
+        AdminEmailConfig.ParseList((await GetSettingsAsync(ct)).AdminEmails);
+
+    private static bool IsAdminEmailIn(HashSet<string> adminEmails, string? email) =>
+        !string.IsNullOrWhiteSpace(email) && adminEmails.Contains(email.Trim().ToLowerInvariant());
 
     private bool IsRegistrationAllowed() =>
         configuration.GetValue("Auth:AllowRegistration", true);

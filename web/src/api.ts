@@ -39,6 +39,8 @@ import type {
   SendTestAlertRequest,
   SendTestAlertResponse,
   Server,
+  SystemSettings,
+  UpdateSystemSettingsRequest,
   ServerHardeningAudit,
   ServerInitEvent,
   ServerMetricsResponse,
@@ -226,6 +228,16 @@ export const authApi = {
     request<{ message: string }>("/api/auth/reset-password", {
       method: "POST",
       body: JSON.stringify({ token, newPassword }),
+    }),
+};
+
+export const adminApi = {
+  getSettings: () =>
+    request<SystemSettings>("/api/admin/settings", { cache: "no-store" }),
+  updateSettings: (data: UpdateSystemSettingsRequest) =>
+    request<SystemSettings>("/api/admin/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
     }),
 };
 

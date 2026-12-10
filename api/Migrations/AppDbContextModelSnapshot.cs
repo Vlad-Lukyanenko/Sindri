@@ -517,6 +517,30 @@ namespace DevOpsTools.Api.Migrations
                     b.ToTable("Servers");
                 });
 
+            modelBuilder.Entity("DevOpsTools.Api.Data.SystemSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AdminEmails")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("GoogleAuthEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("GoogleClientId")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SystemSettings");
+                });
+
             modelBuilder.Entity("DevOpsTools.Api.Data.WebApp", b =>
                 {
                     b.Property<Guid>("Id")

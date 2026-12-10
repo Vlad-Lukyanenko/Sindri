@@ -37,11 +37,12 @@ public static class UserClaimsExtensions
 
 public static class AdminEmailConfig
 {
-    public static HashSet<string> GetConfiguredAdminEmails(IConfiguration configuration)
+    /// <summary>
+    /// Parses a comma/semicolon separated, case-insensitive email list into a
+    /// normalized (lowercased) set, skipping blanks.
+    /// </summary>
+    public static HashSet<string> ParseList(string? raw)
     {
-        var raw = configuration["ADMIN_EMAILS"]
-            ?? configuration["Auth:AdminEmails"];
-
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -58,6 +59,14 @@ public static class AdminEmailConfig
         }
 
         return result;
+    }
+
+    public static HashSet<string> GetConfiguredAdminEmails(IConfiguration configuration)
+    {
+        var raw = configuration["ADMIN_EMAILS"]
+            ?? configuration["Auth:AdminEmails"];
+
+        return ParseList(raw);
     }
 
     public static bool IsAdminEmail(IConfiguration configuration, string? email)
