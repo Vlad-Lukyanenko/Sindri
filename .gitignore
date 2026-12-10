@@ -2,6 +2,11 @@
 api/bin/
 api/obj/
 api/data/
+api/Sindri.Api/bin/
+api/Sindri.Api/obj/
+api/Sindri.Api/data/
+api/Sindri.Core/bin/
+api/Sindri.Core/obj/
 *.db
 *.db-shm
 *.db-wal

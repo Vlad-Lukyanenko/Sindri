@@ -10,14 +10,16 @@ RUN npm run build
 
 # Stage 2: Build and publish .NET 10 ASP.NET Core backend with bundled frontend assets
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend
-WORKDIR /src/api
+WORKDIR /src
 
-COPY api/DevOpsTools.Api.csproj ./
-RUN dotnet restore DevOpsTools.Api.csproj
+COPY api/Sindri.sln ./
+COPY api/Sindri.Core/Sindri.Core.csproj ./Sindri.Core/
+COPY api/Sindri.Api/Sindri.Api.csproj ./Sindri.Api/
+RUN dotnet restore Sindri.sln
 
 COPY api/ ./
-COPY --from=frontend /src/web/dist ./wwwroot
-RUN dotnet publish DevOpsTools.Api.csproj -c Release -o /app/publish --no-restore
+COPY --from=frontend /src/web/dist ./Sindri.Api/wwwroot
+RUN dotnet publish Sindri.Api/Sindri.Api.csproj -c Release -o /app/publish --no-restore
 
 # Stage 3: Minimal production runtime
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

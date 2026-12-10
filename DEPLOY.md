@@ -52,14 +52,14 @@ SINDRI_ALLOW_REGISTRATION=false
 
 If you already configured servers and users locally, copy your local SQLite database into `/opt/sindrilab/data/sindri.db` before starting the container.
 
-> **Important:** Because SindriLab encrypts stored SSH private keys and passphrases with ASP.NET Core Data Protection, also copy your local `api/data/keys/` directory into `/opt/sindrilab/data/keys/` so existing secrets remain decryptable.
+> **Important:** Because SindriLab encrypts stored SSH private keys and passphrases with ASP.NET Core Data Protection, also copy your local `api/Sindri.Api/data/keys/` directory into `/opt/sindrilab/data/keys/` so existing secrets remain decryptable.
 
 From your local machine:
 
 ```bash
 # Stop the local API first so SQLite WAL files are flushed cleanly
-scp api/data/devopstools.db root@77.216.223.7:/opt/sindrilab/data/sindri.db
-scp -r api/data/keys root@77.216.223.7:/opt/sindrilab/data/keys
+scp api/Sindri.Api/data/devopstools.db root@77.216.223.7:/opt/sindrilab/data/sindri.db
+scp -r api/Sindri.Api/data/keys root@77.216.223.7:/opt/sindrilab/data/keys
 ```
 
 *(If your local file is already named `sindri.db`, copy `sindri.db` instead of `devopstools.db`.)*
