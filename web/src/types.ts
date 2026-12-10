@@ -340,6 +340,8 @@ export interface ContainerItem {
   isProtected?: boolean;
   composeProject?: string | null;
   composeService?: string | null;
+  appName?: string | null;
+  appRole?: string | null;
 }
 
 export type ContainerAction = "start" | "stop" | "restart" | "remove";
@@ -523,6 +525,12 @@ export interface StackContainerStatus {
   status: string;
 }
 
+export interface AppStackSummary {
+  runningContainers: number;
+  totalContainers: number;
+  containers: StackContainerStatus[];
+}
+
 export interface NextcloudMetadata {
   adminUsername: string;
   healthStatus: "Healthy" | "Degraded" | "Stopped" | "Unknown" | string;
@@ -621,6 +629,11 @@ export interface WebApp {
   hostPort: number | null;
   hasEnvVars: boolean;
   lastDeployStatus: "Pending" | "Queued" | "Building" | "Running" | "Failed" | string;
+  /** Last observed live Docker status ("Running" | "Stopped" | "Partial" | "Unknown"). */
+  lastKnownStatus?: "Running" | "Stopped" | "Partial" | "Unknown" | string | null;
+  /** Cached "Stack (X/Y)" snapshot from the last live Docker check. */
+  stack?: AppStackSummary | null;
+  statusUpdatedAt?: string | null;
   currentCommitHash: string | null;
   previousCommitHash: string | null;
   lastDeployedAt: string | null;

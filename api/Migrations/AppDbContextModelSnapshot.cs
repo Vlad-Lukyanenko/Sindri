@@ -554,6 +554,9 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("main");
 
+                    b.Property<string>("CachedContainersJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ComposeContent")
                         .HasColumnType("TEXT");
 
@@ -616,6 +619,10 @@ namespace DevOpsTools.Api.Migrations
                     b.Property<DateTime?>("LastDeployedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("LastKnownStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -639,6 +646,9 @@ namespace DevOpsTools.Api.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Git");
+
+                    b.Property<DateTime?>("StatusUpdatedAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("TargetServiceName")
                         .HasMaxLength(128)

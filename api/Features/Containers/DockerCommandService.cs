@@ -231,14 +231,16 @@ public class DockerCommandService(SshClientService ssh)
                 parsed.Ports ?? string.Empty,
                 parsed.CreatedAt ?? string.Empty,
                 IsProtectedContainer(parsed.Names, parsed.Labels),
-                GetComposeLabel(parsed.Labels, "com.docker.compose.project"),
-                GetComposeLabel(parsed.Labels, "com.docker.compose.service")));
+                GetLabel(parsed.Labels, "com.docker.compose.project"),
+                GetLabel(parsed.Labels, "com.docker.compose.service"),
+                GetLabel(parsed.Labels, "sindri.app"),
+                GetLabel(parsed.Labels, "sindri.role")));
         }
 
         return containers;
     }
 
-    private static string? GetComposeLabel(string? labels, string key)
+    private static string? GetLabel(string? labels, string key)
     {
         if (string.IsNullOrWhiteSpace(labels))
         {

@@ -69,6 +69,21 @@ public class WebApp
     [MaxLength(32)]
     public string LastDeployStatus { get; set; } = "Pending";
 
+    /// <summary>
+    /// Last observed live Docker state ("Running", "Stopped", "Partial", "Unknown"),
+    /// cached so the app list can render instantly without an SSH round-trip.
+    /// </summary>
+    [MaxLength(32)]
+    public string? LastKnownStatus { get; set; }
+
+    /// <summary>
+    /// JSON snapshot of the last observed per-container state (the "Stack (X/Y)" data)
+    /// plus an AdGuard configured flag. Serialized form of <see cref="Features.Apps.AppStatusService.CachedAppStatus"/>.
+    /// </summary>
+    public string? CachedContainersJson { get; set; }
+
+    public DateTime? StatusUpdatedAt { get; set; }
+
     [MaxLength(64)]
     public string? CurrentCommitHash { get; set; }
 

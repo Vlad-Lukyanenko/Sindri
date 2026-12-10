@@ -24,6 +24,7 @@ public class DeploymentsController(
     IHubContext<TerminalHub> hubContext,
     AppDeploymentLock deploymentLock,
     IMemoryCache cache,
+    AppStatusService appStatus,
     IAuditService audit) : ControllerBase
 {
     [HttpPost("api/servers/{serverId:guid}/apps/{appId:guid}/deployments")]
@@ -349,6 +350,7 @@ public class DeploymentsController(
             app.PreviousCommitHash = null;
             await db.SaveChangesAsync(CancellationToken.None);
             await TrimHistoryAsync();
+            await RefreshAppStatusBestEffortAsync(app.Server, CancellationToken.None);
 
             return Ok(new
             {
@@ -367,6 +369,22 @@ public class DeploymentsController(
             await db.SaveChangesAsync(CancellationToken.None);
             await TrimHistoryAsync();
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private async Task RefreshAppStatusBestEffortAsync(Server server, CancellationToken ct)
+    {
+        try
+        {
+            await appStatus.RefreshServerAsync(server, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A failed cache refresh must not change the rollback outcome.
         }
     }
 

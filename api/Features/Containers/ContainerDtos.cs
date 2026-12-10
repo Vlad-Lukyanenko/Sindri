@@ -13,7 +13,9 @@ public record ContainerDto(
     [property: JsonPropertyName("createdAt")] string CreatedAt,
     [property: JsonPropertyName("isProtected")] bool IsProtected = false,
     [property: JsonPropertyName("composeProject")] string? ComposeProject = null,
-    [property: JsonPropertyName("composeService")] string? ComposeService = null);
+    [property: JsonPropertyName("composeService")] string? ComposeService = null,
+    [property: JsonPropertyName("appName")] string? AppName = null,
+    [property: JsonPropertyName("appRole")] string? AppRole = null);
 
 internal sealed record DockerPsLine(
     [property: JsonPropertyName("ID")] string? ID,

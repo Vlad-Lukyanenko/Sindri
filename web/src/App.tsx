@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut, Menu } from "lucide-react";
 import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, deploymentsApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { usePwaInstall } from "./hooks/usePwaInstall";
+import { useInstalledApps } from "./hooks/useInstalledApps";
 import { AuthScreen } from "./components/AuthScreen";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
@@ -206,12 +207,19 @@ export default function App() {
 
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
   const [appCatalog, setAppCatalog] = useState<CatalogAppTemplate[]>([]);
-  const [apps, setApps] = useState<WebApp[]>([]);
+  const {
+    apps,
+    setApps,
+    loadApps,
+    clearApps,
+    initialLoading,
+    syncingStatus,
+    statusError,
+  } = useInstalledApps(selectedServerId);
   const [deletingAppId, setDeletingAppId] = useState<string | null>(null);
   const [restartingAppId, setRestartingAppId] = useState<string | null>(null);
   const [stoppingAppId, setStoppingAppId] = useState<string | null>(null);
   const [linkingAdGuardId, setLinkingAdGuardId] = useState<string | null>(null);
-  const [checkingAdGuardStatus, setCheckingAdGuardStatus] = useState(false);
   const [deployedServices, setDeployedServices] = useState<DeployedService[]>([]);
   const [removingServiceId, setRemovingServiceId] = useState<string | null>(null);
 
@@ -354,15 +362,6 @@ export default function App() {
     }
   }, []);
 
-  const loadApps = useCallback(async (serverId: string) => {
-    try {
-      const list = await appsApi.list(serverId);
-      setApps(list);
-    } catch {
-      setApps([]);
-    }
-  }, []);
-
   const loadServices = useCallback(async (serverId: string) => {
     try {
       const list = await servicesApi.list(serverId);
@@ -491,7 +490,7 @@ export default function App() {
     } finally {
       setServers([]);
       setServersLoaded(false);
-      setApps([]);
+      clearApps();
       setDeployedServices([]);
       setContainers([]);
       setTerminalSession(null);
@@ -500,7 +499,7 @@ export default function App() {
       await refreshAuthStatus();
       navigate("/login");
     }
-  }, [navigate, refreshAuthStatus]);
+  }, [navigate, refreshAuthStatus, clearApps]);
 
   useEffect(() => {
     let cancelled = false;
@@ -508,7 +507,6 @@ export default function App() {
     setContainers([]);
     setContainersError(null);
     setDeployedServices([]);
-    setApps([]);
     setHardeningAudit(null);
     setSelfHostOpen(false);
     setUninstallDockerOpen(false);
@@ -800,7 +798,7 @@ export default function App() {
       setMetricsRefreshTrigger((n) => n + 1);
       await loadServers();
     },
-    [loadServers]
+    [loadServers, setApps]
   );
 
   const handleDeployService = (
@@ -935,6 +933,7 @@ export default function App() {
     try {
       await containersApi.action(selectedServer.id, app.templateId === "plane" ? `${app.name}-proxy` : app.name, "restart");
       await loadContainers(selectedServer);
+      await loadApps(selectedServer.id);
     } catch (err) {
       setContainersError(
         err instanceof Error ? err.message : `Failed to restart app "${app.name}".`
@@ -951,6 +950,7 @@ export default function App() {
     try {
       await containersApi.action(selectedServer.id, app.templateId === "plane" ? `${app.name}-proxy` : app.name, "stop");
       await loadContainers(selectedServer);
+      await loadApps(selectedServer.id);
     } catch (err) {
       setContainersError(
         err instanceof Error ? err.message : `Failed to stop app "${app.name}".`
@@ -1025,12 +1025,7 @@ export default function App() {
 
   const handleRefreshAppsStatus = async () => {
     if (!selectedServer) return;
-    setCheckingAdGuardStatus(true);
-    try {
-      await loadApps(selectedServer.id);
-    } finally {
-      setCheckingAdGuardStatus(false);
-    }
+    await loadApps(selectedServer.id);
   };
 
   const handleContainerAction = async (
@@ -1444,7 +1439,9 @@ export default function App() {
                   restartingId={restartingAppId}
                   stoppingId={stoppingAppId}
                   linkingAdGuardId={linkingAdGuardId}
-                  checkingAdGuardStatus={checkingAdGuardStatus}
+                  initialLoading={initialLoading}
+                  syncingStatus={syncingStatus}
+                  statusError={statusError}
                   onCreateApp={() => {
                     setEditingApp(null);
                     setEditingService(null);

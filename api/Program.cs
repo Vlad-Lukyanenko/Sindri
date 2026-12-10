@@ -108,6 +108,7 @@ builder.Services.AddScoped<GitAppDeployment>();
 builder.Services.AddHostedService<AppDeploymentWorker>();
 builder.Services.AddScoped<AppUpdateService>();
 builder.Services.AddHostedService<AppUpdateBackgroundService>();
+builder.Services.AddScoped<AppStatusService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<SystemSettingsService>();

@@ -27,7 +27,8 @@ public class AppsController(
     DockerCommandService docker,
     IMemoryCache cache,
     AppDeploymentLock deploymentLock,
-    IAuditService audit) : ControllerBase
+    IAuditService audit,
+    AppStatusService appStatus) : ControllerBase
 {
     private Guid CurrentUserId => User.GetRequiredUserId();
 
@@ -35,6 +36,7 @@ public class AppsController(
         db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == CurrentUserId, ct);
 
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<List<WebAppSummaryDto>>> List(Guid serverId, CancellationToken ct)
     {
         var server = await FindOwnedServerAsync(serverId, ct);
@@ -43,48 +45,40 @@ public class AppsController(
             return NotFound(new { error = "Server not found." });
         }
 
+        // Fast path: never open an SSH connection. Everything is served from SQLite
+        // (entity fields + cached live state + encrypted env vars).
         var apps = await db.WebApps
+            .AsNoTracking()
             .Where(a => a.ServerId == serverId)
             .OrderByDescending(a => a.CreatedAt)
             .ToListAsync(ct);
 
-        var wgEasyApps = apps.Where(IsWgEasyApp).ToList();
-        var results = new List<WebAppSummaryDto>(apps.Count);
+        return Ok(BuildSummaries(apps));
+    }
 
-        foreach (var app in apps)
+    [HttpGet("live-status")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<List<WebAppSummaryDto>>> LiveStatus(Guid serverId, CancellationToken ct)
+    {
+        var server = await FindOwnedServerAsync(serverId, ct);
+        if (server is null)
         {
-            AdGuardMetadataDto? adGuardMeta = null;
-            if (IsAdGuardHomeApp(app))
-            {
-                adGuardMeta = await BuildAdGuardMetadataAsync(server, app, wgEasyApps, ct);
-            }
-
-            NextcloudMetadataDto? nextcloudMeta = null;
-            if (IsNextcloudApp(app))
-            {
-                nextcloudMeta = await BuildNextcloudMetadataAsync(server, app, ct);
-            }
-
-            MattermostMetadataDto? mattermostMeta = null;
-            if (IsMattermostApp(app))
-            {
-                mattermostMeta = await BuildMattermostMetadataAsync(server, app, ct);
-            }
-
-            MatrixMetadataDto? matrixMeta = null;
-            if (IsMatrixApp(app))
-            {
-                matrixMeta = await BuildMatrixMetadataAsync(server, app, ct);
-            }
-
-            results.Add(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
-                OpenClawCatalog.Matches(app) ? OpenClawCatalog.GetUrl(app, secretProtector.UnprotectOptional(app.EncryptedEnvVars)) : null,
-                app.TemplateId == DeveloperToolsCatalog.ForgejoId
-                    ? AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(app.EncryptedEnvVars), DeveloperToolsCatalog.ForgejoAdminUsername)
-                    : null));
+            return NotFound(new { error = "Server not found." });
         }
 
-        return Ok(results);
+        try
+        {
+            var apps = await appStatus.RefreshServerAsync(server, ct);
+            return Ok(BuildSummaries(apps));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
     }
 
     [HttpGet("{appId:guid}")]
@@ -1097,22 +1091,11 @@ public class AppsController(
                 app.Name,
                 $"{template.Name} ({template.DockerImage})"));
 
-            AdGuardMetadataDto? adGuardMeta = isInstallingAdGuard
-                ? await BuildAdGuardMetadataAsync(server, app, serverWgEasyApps, ct)
-                : null;
-            NextcloudMetadataDto? nextcloudMeta = isInstallingNextcloud
-                ? await BuildNextcloudMetadataAsync(server, app, ct)
-                : null;
-            MattermostMetadataDto? mattermostMeta = isInstallingMattermost
-                ? await BuildMattermostMetadataAsync(server, app, ct)
-                : null;
-            MatrixMetadataDto? matrixMeta = isInstallingMatrix
-                ? await BuildMatrixMetadataAsync(server, app, ct)
-                : null;
+            // Populate the live-status cache immediately so the list can be served without SSH,
+            // then build the response from that same cached data (failures are non-fatal).
+            await RefreshServerCacheBestEffortAsync(server, ct);
 
-            var dto = WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
-                isInstallingOpenClaw ? OpenClawCatalog.GetUrl(app, envContent) : null,
-                isInstallingForgejo ? normalizedConfig["admin_username"] : null);
+            var dto = BuildSummaries([app]).Single();
             return CreatedAtAction(nameof(GetById), new { serverId, appId = app.Id }, dto);
         }
         catch (Exception ex)
@@ -1505,27 +1488,6 @@ public class AppsController(
                 app.LastDeployStatus = "Running";
                 await db.SaveChangesAsync(ct);
 
-                AdGuardMetadataDto? adGuardMeta = null;
-                if (IsAdGuardHomeApp(app))
-                {
-                    var wgApps = await db.WebApps
-                        .Where(a => a.ServerId == serverId
-                            && a.SourceType == "Catalog"
-                            && a.TemplateId == AppCatalogRegistry.WgEasyTemplateId)
-                        .ToListAsync(ct);
-                    adGuardMeta = await BuildAdGuardMetadataAsync(server, app, wgApps, ct);
-                }
-
-                NextcloudMetadataDto? nextcloudMeta = IsNextcloudApp(app)
-                    ? await BuildNextcloudMetadataAsync(server, app, ct)
-                    : null;
-                MattermostMetadataDto? mattermostMeta = IsMattermostApp(app)
-                    ? await BuildMattermostMetadataAsync(server, app, ct)
-                    : null;
-                MatrixMetadataDto? matrixMeta = IsMatrixApp(app)
-                    ? await BuildMatrixMetadataAsync(server, app, ct)
-                    : null;
-
                 if (routingChanged)
                 {
                     var reloadError = await ReloadCaddyAsync(server, ct);
@@ -1541,7 +1503,9 @@ public class AppsController(
                     app.Name,
                     configDetails));
 
-                return Ok(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta));
+                // Populate the density cache and build the summary from it (non-fatal on failure).
+                await RefreshServerCacheBestEffortAsync(server, ct);
+                return Ok(BuildSummaries([app]).Single());
             }
 
             if (app.DeploymentMode != AppDeploymentMode.Dockerfile)
@@ -1629,6 +1593,7 @@ public class AppsController(
                 app.Name,
                 configDetails));
 
+            await RefreshServerCacheBestEffortAsync(server, ct);
             return Ok(WebAppSummaryDto.FromEntity(app));
         }
         catch (Exception ex)
@@ -1744,6 +1709,7 @@ public class AppsController(
                 ? $"Linked WireGuard ({namesLabel}) to AdGuard DNS ({AppComposeGenerator.AdGuardVpnStaticIp}). WireGuard restarted in the background — reconnect your VPN tunnel if connected."
                 : $"Linked WireGuard ({namesLabel}) to AdGuard DNS ({AppComposeGenerator.AdGuardVpnStaticIp}). New peers will use AdGuard DNS automatically; reconnect active VPN sessions if needed.";
 
+            await RefreshServerCacheBestEffortAsync(server, ct);
             return Ok(new AdGuardWireGuardLinkResponseDto(
                 WebAppSummaryDto.FromEntity(adGuardApp, adGuardMeta),
                 message,
@@ -1874,6 +1840,7 @@ public class AppsController(
                 ? $"Reverted WireGuard ({namesLabel}) default DNS to {AppCatalogRegistry.FallbackPublicDns}. WireGuard restarted in the background — reconnect your VPN tunnel if connected."
                 : $"Reverted WireGuard ({namesLabel}) default DNS to {AppCatalogRegistry.FallbackPublicDns}. Reconnect active VPN sessions if needed.";
 
+            await RefreshServerCacheBestEffortAsync(server, ct);
             return Ok(new AdGuardWireGuardLinkResponseDto(
                 WebAppSummaryDto.FromEntity(adGuardApp, adGuardMeta),
                 message,
@@ -3552,10 +3519,86 @@ public class AppsController(
         IsCatalogApp(app)
         && string.Equals(app.TemplateId, AppCatalogRegistry.MatrixTemplateId, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<MatrixMetadataDto> BuildMatrixMetadataAsync(
-        Server server,
-        WebApp app,
-        CancellationToken ct)
+    private List<WebAppSummaryDto> BuildSummaries(IReadOnlyList<WebApp> apps)
+    {
+        var wgEasyApps = apps.Where(IsWgEasyApp).ToList();
+        var results = new List<WebAppSummaryDto>(apps.Count);
+
+        foreach (var app in apps)
+        {
+            AdGuardMetadataDto? adGuardMeta = IsAdGuardHomeApp(app) ? BuildAdGuardSummary(app, wgEasyApps) : null;
+            NextcloudMetadataDto? nextcloudMeta = IsNextcloudApp(app) ? BuildNextcloudSummary(app) : null;
+            MattermostMetadataDto? mattermostMeta = IsMattermostApp(app) ? BuildMattermostSummary(app) : null;
+            MatrixMetadataDto? matrixMeta = IsMatrixApp(app) ? BuildMatrixSummary(app) : null;
+            var stack = appStatus.BuildStackSummary(app);
+
+            results.Add(WebAppSummaryDto.FromEntity(app, adGuardMeta, nextcloudMeta, mattermostMeta, matrixMeta,
+                OpenClawCatalog.Matches(app) ? OpenClawCatalog.GetUrl(app, secretProtector.UnprotectOptional(app.EncryptedEnvVars)) : null,
+                app.TemplateId == DeveloperToolsCatalog.ForgejoId
+                    ? AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(app.EncryptedEnvVars), DeveloperToolsCatalog.ForgejoAdminUsername)
+                    : null,
+                stack));
+        }
+
+        return results;
+    }
+
+    private async Task RefreshServerCacheBestEffortAsync(Server server, CancellationToken ct)
+    {
+        try
+        {
+            await appStatus.RefreshServerAsync(server, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A failed cache refresh must never turn an already-successful Docker action into a failure.
+        }
+    }
+
+    private NextcloudMetadataDto BuildNextcloudSummary(WebApp app)
+    {
+        var adminUser = AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(app.EncryptedEnvVars), "NEXTCLOUD_ADMIN_USER");
+        if (string.IsNullOrWhiteSpace(adminUser))
+        {
+            adminUser = "admin";
+        }
+
+        var stack = appStatus.BuildStackSummary(app);
+        return new NextcloudMetadataDto(
+            AdminUsername: adminUser,
+            HealthStatus: DeriveHealth(stack),
+            RunningContainers: stack?.RunningContainers ?? 0,
+            TotalContainers: stack?.TotalContainers ?? 4,
+            Containers: stack?.Containers ?? []);
+    }
+
+    private MattermostMetadataDto BuildMattermostSummary(WebApp app)
+    {
+        var env = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
+        var siteName = AppCatalogRegistry.GetEnvVar(env, "MM_TEAMSETTINGS_SITENAME");
+        if (string.IsNullOrWhiteSpace(siteName))
+        {
+            siteName = AppCatalogRegistry.MattermostDefaultSiteName;
+        }
+
+        var openServer = AppCatalogRegistry.GetEnvVar(env, "MM_TEAMSETTINGS_ENABLEOPENSERVER");
+        var inviteOnly = !string.Equals(openServer, "true", StringComparison.OrdinalIgnoreCase);
+
+        var stack = appStatus.BuildStackSummary(app);
+        return new MattermostMetadataDto(
+            SiteName: siteName,
+            InviteOnly: inviteOnly,
+            HealthStatus: DeriveHealth(stack),
+            RunningContainers: stack?.RunningContainers ?? 0,
+            TotalContainers: stack?.TotalContainers ?? 2,
+            Containers: stack?.Containers ?? []);
+    }
+
+    private MatrixMetadataDto BuildMatrixSummary(WebApp app)
     {
         var env = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
         var adminUser = AppCatalogRegistry.GetEnvVar(env, "MATRIX_ADMIN_USER");
@@ -3569,277 +3612,59 @@ public class AppsController(
             ? $"@{adminUser}:{domain}"
             : $"@{adminUser}";
 
-        var expectedRoles = new (string Role, string ContainerName)[]
-        {
-            ("synapse", app.Name)
-        };
-
-        if (!server.DockerInstalled || !WebAppValidators.IsValidName(app.Name))
-        {
-            return new MatrixMetadataDto(
-                AdminUsername: adminUser,
-                AdminMatrixId: adminMatrixId,
-                PrivateMode: true,
-                HealthStatus: "Unknown",
-                RunningContainers: 0,
-                TotalContainers: expectedRoles.Length,
-                Containers: expectedRoles.Select(r => new StackContainerStatusDto(r.Role, r.ContainerName, "unknown", "Unknown")).ToList());
-        }
-
-        try
-        {
-            var prefix = DockerCommandService.DockerPrefix(server);
-            var cmd = $"{prefix}docker ps -a --filter \"label=sindri.app={app.Name}\" --format '{{{{.Names}}}}|{{{{.State}}}}|{{{{.Status}}}}'";
-            var res = await ssh.RunCommandAsync(server, cmd, ct);
-
-            var found = new Dictionary<string, (string State, string Status)>(StringComparer.OrdinalIgnoreCase);
-            if (res.ExitCode == 0 && !string.IsNullOrWhiteSpace(res.StdOut))
-            {
-                foreach (var rawLine in res.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    var parts = rawLine.Split('|', 3);
-                    if (parts.Length >= 3)
-                    {
-                        found[parts[0].Trim()] = (parts[1].Trim(), parts[2].Trim());
-                    }
-                }
-            }
-
-            var containers = new List<StackContainerStatusDto>(expectedRoles.Length);
-            var runningCount = 0;
-            var hasUnhealthy = false;
-            foreach (var (role, containerName) in expectedRoles)
-            {
-                if (found.TryGetValue(containerName, out var info))
-                {
-                    if (string.Equals(info.State, "running", StringComparison.OrdinalIgnoreCase))
-                    {
-                        runningCount++;
-                        if (info.Status.Contains("unhealthy", StringComparison.OrdinalIgnoreCase))
-                        {
-                            hasUnhealthy = true;
-                        }
-                    }
-                    containers.Add(new StackContainerStatusDto(role, containerName, info.State, info.Status));
-                }
-                else
-                {
-                    containers.Add(new StackContainerStatusDto(role, containerName, "missing", "Not created"));
-                }
-            }
-
-            var healthStatus = runningCount == expectedRoles.Length
-                ? (hasUnhealthy ? "Degraded" : "Healthy")
-                : runningCount > 0
-                    ? "Degraded"
-                    : "Stopped";
-
-            return new MatrixMetadataDto(
-                AdminUsername: adminUser,
-                AdminMatrixId: adminMatrixId,
-                PrivateMode: true,
-                HealthStatus: healthStatus,
-                RunningContainers: runningCount,
-                TotalContainers: expectedRoles.Length,
-                Containers: containers);
-        }
-        catch
-        {
-            return new MatrixMetadataDto(
-                AdminUsername: adminUser,
-                AdminMatrixId: adminMatrixId,
-                PrivateMode: true,
-                HealthStatus: "Unknown",
-                RunningContainers: 0,
-                TotalContainers: expectedRoles.Length,
-                Containers: expectedRoles.Select(r => new StackContainerStatusDto(r.Role, r.ContainerName, "unknown", "Unreachable")).ToList());
-        }
+        var stack = appStatus.BuildStackSummary(app);
+        return new MatrixMetadataDto(
+            AdminUsername: adminUser,
+            AdminMatrixId: adminMatrixId,
+            PrivateMode: true,
+            HealthStatus: DeriveHealth(stack),
+            RunningContainers: stack?.RunningContainers ?? 0,
+            TotalContainers: stack?.TotalContainers ?? 1,
+            Containers: stack?.Containers ?? []);
     }
 
-    private async Task<MattermostMetadataDto> BuildMattermostMetadataAsync(
-        Server server,
-        WebApp app,
-        CancellationToken ct)
+    private static string DeriveHealth(AppStackSummaryDto? stack)
     {
-        var env = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
-        var siteName = AppCatalogRegistry.GetEnvVar(env, "MM_TEAMSETTINGS_SITENAME");
-        if (string.IsNullOrWhiteSpace(siteName))
+        if (stack is null)
         {
-            siteName = AppCatalogRegistry.MattermostDefaultSiteName;
+            return "Unknown";
         }
 
-        var openServer = AppCatalogRegistry.GetEnvVar(env, "MM_TEAMSETTINGS_ENABLEOPENSERVER");
-        var inviteOnly = !string.Equals(openServer, "true", StringComparison.OrdinalIgnoreCase);
-
-        var expectedRoles = new (string Role, string ContainerName)[]
+        var hasUnhealthy = stack.Containers.Any(c => c.Status?.Contains("unhealthy", StringComparison.OrdinalIgnoreCase) == true);
+        if (stack.RunningContainers == stack.TotalContainers && !hasUnhealthy)
         {
-            ("mattermost", app.Name),
-            ("postgres", $"{app.Name}-postgres")
-        };
-
-        if (!server.DockerInstalled || !WebAppValidators.IsValidName(app.Name))
-        {
-            return new MattermostMetadataDto(
-                SiteName: siteName,
-                InviteOnly: inviteOnly,
-                HealthStatus: "Unknown",
-                RunningContainers: 0,
-                TotalContainers: expectedRoles.Length,
-                Containers: expectedRoles.Select(r => new StackContainerStatusDto(r.Role, r.ContainerName, "unknown", "Unknown")).ToList());
+            return "Healthy";
         }
-
-        try
+        if (stack.RunningContainers > 0)
         {
-            var prefix = DockerCommandService.DockerPrefix(server);
-            var cmd = $"{prefix}docker ps -a --filter \"label=sindri.app={app.Name}\" --format '{{{{.Names}}}}|{{{{.State}}}}|{{{{.Status}}}}'";
-            var res = await ssh.RunCommandAsync(server, cmd, ct);
-
-            var found = new Dictionary<string, (string State, string Status)>(StringComparer.OrdinalIgnoreCase);
-            if (res.ExitCode == 0 && !string.IsNullOrWhiteSpace(res.StdOut))
-            {
-                foreach (var rawLine in res.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    var parts = rawLine.Split('|', 3);
-                    if (parts.Length >= 3)
-                    {
-                        found[parts[0].Trim()] = (parts[1].Trim(), parts[2].Trim());
-                    }
-                }
-            }
-
-            var containers = new List<StackContainerStatusDto>(expectedRoles.Length);
-            var runningCount = 0;
-            foreach (var (role, containerName) in expectedRoles)
-            {
-                if (found.TryGetValue(containerName, out var info))
-                {
-                    if (string.Equals(info.State, "running", StringComparison.OrdinalIgnoreCase))
-                    {
-                        runningCount++;
-                    }
-                    containers.Add(new StackContainerStatusDto(role, containerName, info.State, info.Status));
-                }
-                else
-                {
-                    containers.Add(new StackContainerStatusDto(role, containerName, "missing", "Not created"));
-                }
-            }
-
-            var healthStatus = runningCount == expectedRoles.Length
-                ? "Healthy"
-                : runningCount > 0
-                    ? "Degraded"
-                    : "Stopped";
-
-            return new MattermostMetadataDto(
-                SiteName: siteName,
-                InviteOnly: inviteOnly,
-                HealthStatus: healthStatus,
-                RunningContainers: runningCount,
-                TotalContainers: expectedRoles.Length,
-                Containers: containers);
+            return "Degraded";
         }
-        catch
-        {
-            return new MattermostMetadataDto(
-                SiteName: siteName,
-                InviteOnly: inviteOnly,
-                HealthStatus: "Unknown",
-                RunningContainers: 0,
-                TotalContainers: expectedRoles.Length,
-                Containers: expectedRoles.Select(r => new StackContainerStatusDto(r.Role, r.ContainerName, "unknown", "Unreachable")).ToList());
-        }
+        return "Stopped";
     }
 
-    private async Task<NextcloudMetadataDto> BuildNextcloudMetadataAsync(
-        Server server,
-        WebApp app,
-        CancellationToken ct)
+    private AdGuardMetadataDto BuildAdGuardSummary(WebApp adGuardApp, IReadOnlyList<WebApp> wgEasyApps)
     {
-        var env = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
-        var adminUser = AppCatalogRegistry.GetEnvVar(env, "NEXTCLOUD_ADMIN_USER");
-        if (string.IsNullOrWhiteSpace(adminUser))
-        {
-            adminUser = "admin";
-        }
+        var cache = appStatus.ReadCache(adGuardApp);
+        var isConfigured = cache?.AdGuardConfigured == true;
 
-        var expectedRoles = new (string Role, string ContainerName)[]
+        string? linkedWgAppName = null;
+        foreach (var wgApp in wgEasyApps)
         {
-            ("app", app.Name),
-            ("db", $"{app.Name}-db"),
-            ("redis", $"{app.Name}-redis"),
-            ("cron", $"{app.Name}-cron")
-        };
-
-        if (!server.DockerInstalled || !WebAppValidators.IsValidName(app.Name))
-        {
-            return new NextcloudMetadataDto(
-                AdminUsername: adminUser,
-                HealthStatus: "Unknown",
-                RunningContainers: 0,
-                TotalContainers: expectedRoles.Length,
-                Containers: expectedRoles.Select(r => new StackContainerStatusDto(r.Role, r.ContainerName, "unknown", "Unknown")).ToList());
-        }
-
-        try
-        {
-            var prefix = DockerCommandService.DockerPrefix(server);
-            var cmd = $"{prefix}docker ps -a --filter \"label=sindri.app={app.Name}\" --format '{{{{.Names}}}}|{{{{.State}}}}|{{{{.Status}}}}'";
-            var res = await ssh.RunCommandAsync(server, cmd, ct);
-
-            var found = new Dictionary<string, (string State, string Status)>(StringComparer.OrdinalIgnoreCase);
-            if (res.ExitCode == 0 && !string.IsNullOrWhiteSpace(res.StdOut))
+            var dns = AppCatalogRegistry.GetEnvVar(secretProtector.UnprotectOptional(wgApp.EncryptedEnvVars), "WG_DEFAULT_DNS");
+            if (string.Equals(dns, AppComposeGenerator.AdGuardVpnStaticIp, StringComparison.Ordinal))
             {
-                foreach (var rawLine in res.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    var parts = rawLine.Split('|', 3);
-                    if (parts.Length >= 3)
-                    {
-                        found[parts[0].Trim()] = (parts[1].Trim(), parts[2].Trim());
-                    }
-                }
+                linkedWgAppName = wgApp.Name;
+                break;
             }
-
-            var containers = new List<StackContainerStatusDto>(expectedRoles.Length);
-            var runningCount = 0;
-            foreach (var (role, containerName) in expectedRoles)
-            {
-                if (found.TryGetValue(containerName, out var info))
-                {
-                    if (string.Equals(info.State, "running", StringComparison.OrdinalIgnoreCase))
-                    {
-                        runningCount++;
-                    }
-                    containers.Add(new StackContainerStatusDto(role, containerName, info.State, info.Status));
-                }
-                else
-                {
-                    containers.Add(new StackContainerStatusDto(role, containerName, "missing", "Not created"));
-                }
-            }
-
-            var healthStatus = runningCount == expectedRoles.Length
-                ? "Healthy"
-                : runningCount > 0
-                    ? "Degraded"
-                    : "Stopped";
-
-            return new NextcloudMetadataDto(
-                AdminUsername: adminUser,
-                HealthStatus: healthStatus,
-                RunningContainers: runningCount,
-                TotalContainers: expectedRoles.Length,
-                Containers: containers);
         }
-        catch
-        {
-            return new NextcloudMetadataDto(
-                AdminUsername: adminUser,
-                HealthStatus: "Unknown",
-                RunningContainers: 0,
-                TotalContainers: expectedRoles.Length,
-                Containers: expectedRoles.Select(r => new StackContainerStatusDto(r.Role, r.ContainerName, "unknown", "Unreachable")).ToList());
-        }
+
+        return new AdGuardMetadataDto(
+            SetupUrl: $"http://{AppComposeGenerator.AdGuardVpnStaticIp}:3000",
+            AdminUrl: $"http://{AppComposeGenerator.AdGuardVpnStaticIp}",
+            VpnDnsIp: AppComposeGenerator.AdGuardVpnStaticIp,
+            IsConfigured: isConfigured,
+            IsWgEasyLinked: linkedWgAppName is not null,
+            LinkedWgEasyAppName: linkedWgAppName);
     }
 
     private async Task<bool> IsAdGuardConfiguredAsync(Server server, WebApp adGuardApp, CancellationToken ct)
@@ -3863,35 +3688,6 @@ public class AppsController(
             // Leave unconfigured when host is temporarily unreachable
             return false;
         }
-    }
-
-    private async Task<AdGuardMetadataDto> BuildAdGuardMetadataAsync(
-        Server server,
-        WebApp adGuardApp,
-        IReadOnlyList<WebApp> wgEasyApps,
-        CancellationToken ct)
-    {
-        var isConfigured = await IsAdGuardConfiguredAsync(server, adGuardApp, ct);
-
-        string? linkedWgAppName = null;
-        foreach (var wgApp in wgEasyApps)
-        {
-            var env = secretProtector.UnprotectOptional(wgApp.EncryptedEnvVars);
-            var dns = AppCatalogRegistry.GetEnvVar(env, "WG_DEFAULT_DNS");
-            if (string.Equals(dns, AppComposeGenerator.AdGuardVpnStaticIp, StringComparison.Ordinal))
-            {
-                linkedWgAppName = wgApp.Name;
-                break;
-            }
-        }
-
-        return new AdGuardMetadataDto(
-            SetupUrl: $"http://{AppComposeGenerator.AdGuardVpnStaticIp}:3000",
-            AdminUrl: $"http://{AppComposeGenerator.AdGuardVpnStaticIp}",
-            VpnDnsIp: AppComposeGenerator.AdGuardVpnStaticIp,
-            IsConfigured: isConfigured,
-            IsWgEasyLinked: linkedWgAppName is not null,
-            LinkedWgEasyAppName: linkedWgAppName);
     }
 
     private sealed record ReconcileWgEasyResult(bool Success, bool SshInterrupted, string? Error);
@@ -4021,6 +3817,7 @@ public class AppsController(
             app.Name,
             configDetails));
 
+        await RefreshServerCacheBestEffortAsync(server, ct);
         return Ok(WebAppSummaryDto.FromEntity(app));
     }
 

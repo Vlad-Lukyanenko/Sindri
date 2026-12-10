@@ -23,6 +23,15 @@ public record StackContainerStatusDto(
     string State,
     string Status);
 
+/// <summary>
+/// Cached live-state summary for a single application ("Stack (X/Y)" plus per-container
+/// detail), reconstructed from <see cref="WebApp.CachedContainersJson"/>.
+/// </summary>
+public record AppStackSummaryDto(
+    int RunningContainers,
+    int TotalContainers,
+    IReadOnlyList<StackContainerStatusDto> Containers);
+
 public record NextcloudMetadataDto(
     string AdminUsername,
     string HealthStatus, // "Healthy" | "Degraded" | "Stopped" | "Unknown"
@@ -115,7 +124,10 @@ public record WebAppSummaryDto(
     string? ForgejoAdminUsername = null,
     string DeploymentMode = nameof(AppDeploymentMode.Dockerfile),
     string? ComposeFilePath = null,
-    string? TargetServiceName = null)
+    string? TargetServiceName = null,
+    string? LastKnownStatus = null,
+    AppStackSummaryDto? Stack = null,
+    DateTime? StatusUpdatedAt = null)
 {
     public static WebAppSummaryDto FromEntity(
         WebApp app,
@@ -124,7 +136,8 @@ public record WebAppSummaryDto(
         MattermostMetadataDto? mattermost = null,
         MatrixMetadataDto? matrix = null,
         string? openClawUrl = null,
-        string? forgejoAdminUsername = null) => new(
+        string? forgejoAdminUsername = null,
+        AppStackSummaryDto? stack = null) => new(
         app.Id,
         app.ServerId,
         app.Name,
@@ -153,7 +166,10 @@ public record WebAppSummaryDto(
         forgejoAdminUsername,
         app.DeploymentMode.ToString(),
         app.ComposeFilePath,
-        app.TargetServiceName);
+        app.TargetServiceName,
+        app.LastKnownStatus,
+        stack,
+        app.StatusUpdatedAt);
 }
 
 public record WebAppDetailDto(

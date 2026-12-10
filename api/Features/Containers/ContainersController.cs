@@ -1,4 +1,5 @@
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Infrastructure.Security;
@@ -17,6 +18,7 @@ public class ContainersController(
     DockerCommandService docker,
     SshClientService ssh,
     HostGuardService hostGuard,
+    AppStatusService appStatus,
     IAuditService audit) : ControllerBase
 {
     [HttpGet]
@@ -73,6 +75,7 @@ public class ContainersController(
             await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             await docker.ExecuteActionAsync(server, containerId, actionName, ct);
             await LogContainerActionAsync(server, containerId, actionName);
+            await RefreshAppStatusBestEffortAsync(server, ct);
             return Ok(new { success = true });
         }
         catch (HostGuardException ex)
@@ -90,6 +93,22 @@ public class ContainersController(
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
+        }
+    }
+
+    private async Task RefreshAppStatusBestEffortAsync(Server server, CancellationToken ct)
+    {
+        try
+        {
+            await appStatus.RefreshServerAsync(server, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A failed cache refresh must not turn an already-successful container action into a failure.
         }
     }
 

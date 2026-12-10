@@ -423,8 +423,16 @@ export const servicesApi = {
 };
 
 export const appsApi = {
-  list: (serverId: string) =>
-    request<WebApp[]>(`/api/servers/${serverId}/apps`),
+  list: (serverId: string, signal?: AbortSignal) =>
+    request<WebApp[]>(`/api/servers/${serverId}/apps`, {
+      cache: "no-store",
+      signal,
+    }),
+  liveStatus: (serverId: string, signal?: AbortSignal) =>
+    request<WebApp[]>(`/api/servers/${serverId}/apps/live-status`, {
+      cache: "no-store",
+      signal,
+    }),
   listUpdates: (serverId: string, signal?: AbortSignal) =>
     request<AppUpdateStatus[]>(`/api/servers/${serverId}/apps/updates`, { cache: "no-store", signal }),
   checkUpdates: (serverId: string) =>

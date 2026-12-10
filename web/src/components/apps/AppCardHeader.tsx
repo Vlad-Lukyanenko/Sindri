@@ -19,11 +19,12 @@ import {
 import type { WebApp } from "../../types";
 import type { AppCardModel } from "./appCardModel";
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status, syncing = false }: { status: string; syncing?: boolean }) {
   const s = status.toLowerCase();
+  const pulse = syncing ? " animate-pulse" : "";
   if (s === "running") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+      <span className={`inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30${pulse}`}>
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
         Running
       </span>
@@ -31,22 +32,38 @@ export function StatusBadge({ status }: { status: string }) {
   }
   if (s === "building" || s === "queued") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-400 ring-1 ring-sky-500/30">
+      <span className={`inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-400 ring-1 ring-sky-500/30${pulse}`}>
         <Loader2 className="h-3 w-3 animate-spin" />
         {s === "queued" ? "Queued" : "Building"}
       </span>
     );
   }
-  if (s === "failed") {
+  if (s === "failed" || s === "stopped") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-400 ring-1 ring-rose-500/30">
+      <span className={`inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-400 ring-1 ring-rose-500/30${pulse}`}>
         <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-        Failed
+        {s === "failed" ? "Failed" : "Stopped"}
+      </span>
+    );
+  }
+  if (s === "partial") {
+    return (
+      <span className={`inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-400 ring-1 ring-amber-500/30${pulse}`}>
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+        Partial
+      </span>
+    );
+  }
+  if (s === "unknown") {
+    return (
+      <span className={`inline-flex items-center gap-1.5 rounded-full bg-elevated px-2.5 py-0.5 text-xs font-medium text-muted ring-1 ring-strong/60${pulse}`}>
+        <span className="h-1.5 w-1.5 rounded-full bg-muted" />
+        Unknown
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-elevated px-2.5 py-0.5 text-xs font-medium text-secondary ring-1 ring-strong/60">
+    <span className={`inline-flex items-center gap-1.5 rounded-full bg-elevated px-2.5 py-0.5 text-xs font-medium text-secondary ring-1 ring-strong/60${pulse}`}>
       <span className="h-1.5 w-1.5 rounded-full bg-muted" />
       Pending
     </span>
@@ -58,10 +75,19 @@ interface AppCardHeaderProps {
   model: AppCardModel;
   hasImageUpdate: boolean;
   hasWgEasyOnServer: boolean;
+  syncingStatus?: boolean;
 }
 
-export function AppCardHeader({ app, model, hasImageUpdate, hasWgEasyOnServer }: AppCardHeaderProps) {
+export function AppCardHeader({ app, model, hasImageUpdate, hasWgEasyOnServer, syncingStatus = false }: AppCardHeaderProps) {
   const { template, adGuardMeta } = model;
+
+  const isDeploymentState =
+    app.lastDeployStatus === "Queued" ||
+    app.lastDeployStatus === "Building" ||
+    app.lastDeployStatus === "Failed";
+  const displayStatus = isDeploymentState
+    ? app.lastDeployStatus
+    : app.lastKnownStatus || app.lastDeployStatus;
 
   return (
     <>
@@ -214,7 +240,7 @@ export function AppCardHeader({ app, model, hasImageUpdate, hasWgEasyOnServer }:
           )}
         </div>
         <div className="flex max-w-[55%] shrink-0 flex-wrap items-center justify-end gap-2">
-          <StatusBadge status={app.lastDeployStatus} />
+          <StatusBadge status={displayStatus} syncing={syncingStatus} />
           {hasImageUpdate && (
             <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-200 ring-1 ring-amber-500/30">
               <ArrowUpCircle aria-hidden="true" className="h-3 w-3" />

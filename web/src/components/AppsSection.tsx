@@ -24,7 +24,9 @@ interface AppsSectionProps {
   restartingId: string | null;
   stoppingId?: string | null;
   linkingAdGuardId?: string | null;
-  checkingAdGuardStatus?: boolean;
+  initialLoading: boolean;
+  syncingStatus: boolean;
+  statusError: string | null;
   onCreateApp: () => void;
   onInstallCatalogApp: () => void;
   onEditApp: (app: WebApp) => void;
@@ -75,7 +77,9 @@ export function AppsSection({
   restartingId,
   stoppingId = null,
   linkingAdGuardId = null,
-  checkingAdGuardStatus = false,
+  initialLoading,
+  syncingStatus,
+  statusError,
   onCreateApp,
   onInstallCatalogApp,
   onEditApp,
@@ -183,6 +187,29 @@ export function AppsSection({
           Applications ({apps.length})
         </h3>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {syncingStatus && (
+            <span
+              className="inline-flex items-center gap-1 text-xs text-secondary"
+              role="status"
+            >
+              <RefreshCw aria-hidden="true" className="h-3 w-3 animate-spin text-accent-text" />
+              Syncing live status…
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={syncingStatus || initialLoading || apps.length === 0}
+            onClick={onRefreshApps}
+            title="Refresh live Docker status"
+            aria-label="Refresh live Docker status"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 text-accent-text ${syncingStatus ? "animate-spin" : ""}`}
+            />
+            Refresh
+          </button>
           <span
             className="text-xs text-secondary"
             role="status"
@@ -212,6 +239,11 @@ export function AppsSection({
           {checkError || cacheError}
         </p>
       )}
+      {statusError && (
+        <p role="status" className="mb-3 text-xs text-secondary">
+          Live status sync failed: {statusError}
+        </p>
+      )}
       {updateErrors.length > 0 && (
         <details className="mb-3 text-xs text-amber-300">
           <summary className="cursor-pointer">
@@ -227,7 +259,16 @@ export function AppsSection({
         </details>
       )}
 
-      {apps.length === 0 ? (
+      {initialLoading ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {Array.from({ length: 2 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-40 animate-pulse rounded-xl border border-subtle bg-card/40"
+            />
+          ))}
+        </div>
+      ) : apps.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-subtle bg-card/30 p-12 text-center">
           <Code2 className="mb-3 h-10 w-10 text-muted" />
           <h3 className="text-base font-medium text-primary">No applications deployed yet</h3>
@@ -255,7 +296,7 @@ export function AppsSection({
                 restartingId={restartingId}
                 stoppingId={stoppingId}
                 linkingAdGuardId={linkingAdGuardId}
-                checkingAdGuardStatus={checkingAdGuardStatus}
+                syncingStatus={syncingStatus}
                 checkingUpdates={checkingUpdates}
                 hasWgEasyOnServer={hasWgEasyOnServer}
                 onRestart={onRestartApp}

@@ -12,6 +12,7 @@ internal sealed class GitAppDeployment(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
+    AppStatusService appStatus,
     ILogger<GitAppDeployment> logger)
 {
     public async Task RunAsync(DeploymentRecord deployment, WebApp app, CancellationToken ct)
@@ -157,6 +158,8 @@ internal sealed class GitAppDeployment(
             await db.DeploymentRecords.Where(d => oldIds.Contains(d.Id)).ExecuteDeleteAsync(CancellationToken.None);
         }
 
+        await RefreshAppStatusBestEffortAsync(server, CancellationToken.None);
+
         async Task CheckoutRepositoryAsync()
         {
             var gitCheck = await ssh.RunCommandAsync(server, "command -v git >/dev/null 2>&1", ct);
@@ -286,6 +289,22 @@ internal sealed class GitAppDeployment(
             await SaveProgressAsync("Building images and starting the Compose project...");
             await StreamStepAsync($"{compose} up -d --build --remove-orphans", "Docker Compose deployment");
             await ssh.WritePrivateFileAsync(server, removalPath, removal, ct);
+        }
+    }
+
+    private async Task RefreshAppStatusBestEffortAsync(Server server, CancellationToken ct)
+    {
+        try
+        {
+            await appStatus.RefreshServerAsync(server, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A failed cache refresh must not change the deployment outcome.
         }
     }
 

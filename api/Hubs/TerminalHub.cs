@@ -21,7 +21,8 @@ public class TerminalHub(
     SshClientService ssh,
     HostGuardService hostGuard,
     DockerCommandService docker,
-    AppDeploymentLock deploymentLock) : Hub
+    AppDeploymentLock deploymentLock,
+    AppStatusService appStatus) : Hub
 {
     private Task<Server?> FindOwnedServerAsync(Guid serverId, CancellationToken ct)
     {
@@ -900,6 +901,15 @@ public class TerminalHub(
             {
                 db.DeploymentRecords.RemoveRange(oldRecords);
                 await db.SaveChangesAsync(CancellationToken.None);
+            }
+
+            try
+            {
+                await appStatus.RefreshServerAsync(app.Server, CancellationToken.None);
+            }
+            catch
+            {
+                // A failed cache refresh must not change the rollback outcome.
             }
         }
 

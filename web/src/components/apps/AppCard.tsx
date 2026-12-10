@@ -27,7 +27,7 @@ interface AppCardProps {
   restartingId: string | null;
   stoppingId?: string | null;
   linkingAdGuardId?: string | null;
-  checkingAdGuardStatus?: boolean;
+  syncingStatus?: boolean;
   checkingUpdates: boolean;
   hasWgEasyOnServer: boolean;
   onRestart: (app: WebApp) => void;
@@ -58,7 +58,7 @@ export function AppCard({
   restartingId,
   stoppingId,
   linkingAdGuardId,
-  checkingAdGuardStatus = false,
+  syncingStatus = false,
   checkingUpdates,
   hasWgEasyOnServer,
   onRestart,
@@ -109,6 +109,7 @@ export function AppCard({
           model={model}
           hasImageUpdate={hasImageUpdate}
           hasWgEasyOnServer={hasWgEasyOnServer}
+          syncingStatus={syncingStatus}
         />
 
         {model.nextcloudMeta && (
@@ -116,7 +117,7 @@ export function AppCard({
             meta={model.nextcloudMeta}
             copiedUrl={copiedUrl}
             onCopy={handleCopyUrl}
-            checking={checkingAdGuardStatus}
+            checking={syncingStatus}
             onRefresh={onRefresh}
             onOpenContainerLogs={onOpenContainerLogs}
           />
@@ -125,7 +126,7 @@ export function AppCard({
         {model.mattermostMeta && (
           <MattermostDetails
             meta={model.mattermostMeta}
-            checking={checkingAdGuardStatus}
+            checking={syncingStatus}
             onRefresh={onRefresh}
             onOpenContainerLogs={onOpenContainerLogs}
           />
@@ -147,7 +148,7 @@ export function AppCard({
             meta={model.matrixMeta}
             copiedUrl={copiedUrl}
             onCopy={handleCopyUrl}
-            checking={checkingAdGuardStatus}
+            checking={syncingStatus}
             onRefresh={onRefresh}
             onOpenContainerLogs={onOpenContainerLogs}
           />
@@ -165,7 +166,7 @@ export function AppCard({
             isLinkingAdGuard={isLinkingAdGuard}
             isRestarting={isRestarting}
             isStopping={isStopping}
-            isCheckingStatus={checkingAdGuardStatus}
+            isCheckingStatus={syncingStatus}
             onRefresh={onRefresh}
             onLink={onLinkAdGuard}
             onUnlink={onUnlinkAdGuard}

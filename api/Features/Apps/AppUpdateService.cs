@@ -14,6 +14,7 @@ public sealed class AppUpdateService(
     SshClientService ssh,
     AppDeploymentLock deploymentLock,
     IHttpClientFactory clients,
+    AppStatusService appStatus,
     ILogger<AppUpdateService> logger)
 {
     public Task<List<AppUpdateStatus>> ListAsync(Guid serverId, CancellationToken ct) =>
@@ -250,9 +251,28 @@ public sealed class AppUpdateService(
         status.HasUpdate = false;
         status.LastCheckedAtUtc = DateTime.UtcNow;
         if (await SaveUpdateStatusAsync(app))
+        {
+            await RefreshAppStatusBestEffortAsync(server, CancellationToken.None);
             await report(new("result", "completed", status.LastError, status));
+        }
         else
             await report(new("result", "completed", "Could not save the image update status. Run Check Updates to refresh it."));
+    }
+
+    private async Task RefreshAppStatusBestEffortAsync(Server server, CancellationToken ct)
+    {
+        try
+        {
+            await appStatus.RefreshServerAsync(server, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A failed cache refresh must not change the image update outcome.
+        }
     }
 
     private async Task<bool> SaveUpdateStatusAsync(WebApp app)
