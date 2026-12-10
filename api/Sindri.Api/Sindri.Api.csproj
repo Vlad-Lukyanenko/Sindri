@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Sindri.Core\Sindri.Core.csproj" />
     <ProjectReference Include="..\Sindri.Infrastructure\Sindri.Infrastructure.csproj" />
+    <ProjectReference Include="..\Sindri.Application\Sindri.Application.csproj" />
   </ItemGroup>
 
 </Project>

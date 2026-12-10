@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Sindri.Application</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- BackgroundService / ILogger / IServiceScopeFactory / IMemoryCache and the
+         other generic Microsoft.Extensions.* abstractions ship in the ASP.NET Core
+         shared framework, which Sindri.Infrastructure already pulls in transitively.
+         We do NOT reference HTTP/SignalR/MVC types here - that is a code-level rule. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sindri.Core\Sindri.Core.csproj" />
+    <ProjectReference Include="..\Sindri.Infrastructure\Sindri.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

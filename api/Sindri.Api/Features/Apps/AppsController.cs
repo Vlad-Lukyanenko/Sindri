@@ -25,7 +25,8 @@ public class AppsController(
     IMemoryCache cache,
     AppDeploymentLock deploymentLock,
     IAuditService audit,
-    AppStatusService appStatus) : ControllerBase
+    SyncAppStatusHandler appStatus,
+    AppConfigHandler appConfigHandler) : ControllerBase
 {
     private Guid CurrentUserId => User.GetRequiredUserId();
 
@@ -1109,100 +1110,23 @@ public class AppsController(
         [FromBody] UpdateWebAppRequest request,
         CancellationToken ct)
     {
-        var userId = CurrentUserId;
-        if (!await db.WebApps.AnyAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct))
+        try
         {
-            return NotFound(new { error = "Application not found." });
+            var dto = await appConfigHandler.UpdateAsync(CurrentUserId, serverId, appId, request, ct);
+            return Ok(dto);
         }
-
-        using var operation = deploymentLock.TryAcquire(appId);
-        if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
+        catch (NotFoundException ex)
         {
-            return Conflict(new { error = "Another operation is in progress for this application." });
+            return NotFound(new { error = ex.Message });
         }
-
-        var app = await db.WebApps
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
-
-        if (app is null)
+        catch (ConflictException ex)
         {
-            return NotFound(new { error = "Application not found." });
+            return Conflict(new { error = ex.Message });
         }
-
-        var isCatalog = IsCatalogApp(app);
-        var catalogTemplate = isCatalog ? AppCatalogRegistry.GetById(app.TemplateId) : null;
-        var branch = string.IsNullOrWhiteSpace(request.Branch)
-            ? (app.DeploymentMode == AppDeploymentMode.GitCompose ? app.Branch : "main")
-            : request.Branch.Trim();
-        var dockerfile = string.IsNullOrWhiteSpace(request.DockerfilePath) ? "Dockerfile" : request.DockerfilePath.Trim();
-        var domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain.Trim().ToLowerInvariant();
-        if (catalogTemplate?.RequireDomain == true && string.IsNullOrEmpty(domain))
+        catch (BadRequestException ex)
         {
-            return BadRequest(new { error = $"A custom domain is required for {catalogTemplate.Name}." });
+            return BadRequest(new { error = ex.Message });
         }
-
-        var allowHostPort = app.DeploymentMode == AppDeploymentMode.Dockerfile
-            && (catalogTemplate is null || catalogTemplate.ExposeHostWebPort);
-        var hostPort = allowHostPort && string.IsNullOrEmpty(domain) ? request.HostPort : null;
-
-        var targetService = CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName);
-        var validationError = isCatalog
-            ? ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
-            : ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
-                hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
-                request.ComposeContent ?? app.ComposeContent,
-                targetService);
-        if (validationError is not null)
-        {
-            return BadRequest(new { error = validationError });
-        }
-
-        if (request.ComposeContent is not null)
-        {
-            var composeError = CustomAppCompose.ValidateContent(request.ComposeContent, targetService, domain);
-            if (composeError is not null)
-                return BadRequest(new { error = composeError });
-
-            var managedCompose = isCatalog && catalogTemplate is not null
-                ? AppComposeGenerator.GenerateCatalogAppCompose(app, catalogTemplate,
-                    AppCatalogRegistry.ParseExtraPorts(app.ExtraPortsJson),
-                    secretProtector.UnprotectOptional(app.EncryptedEnvVars))
-                : !isCatalog && app.DeploymentMode == AppDeploymentMode.Dockerfile
-                    ? AppComposeGenerator.GenerateAppCompose(app)
-                    : null;
-            if (managedCompose is not null)
-            {
-                var managedError = ManagedComposeEditor.Validate(managedCompose, request.ComposeContent, app.Name);
-                if (managedError is not null)
-                    return BadRequest(new { error = managedError });
-            }
-        }
-
-        var portConflict = await FindConflictingHostPortAppAsync(serverId, hostPort, appId, ct);
-        if (portConflict is not null)
-        {
-            return Conflict(new
-            {
-                error = $"Host port {hostPort} is already assigned to application '{portConflict}' on this server."
-            });
-        }
-
-        var previousEnv = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
-        ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort, isCatalog);
-
-        await db.SaveChangesAsync(ct);
-
-        await audit.LogAsync(new AuditEvent(
-            AuditCategories.Config,
-            AuditActions.AppConfigSave,
-            AuditTargetTypes.Application,
-            app.Id.ToString(),
-            app.Name,
-            AuditDetails.Combine(
-                AuditDetails.DescribeEnvChanges(previousEnv, request.EnvVars),
-                request.ComposeContent is not null ? "Compose updated" : null)));
-
-        return Ok(WebAppSummaryDto.FromEntity(app));
     }
 
     [HttpPost("{appId:guid}/apply-config")]
@@ -1307,7 +1231,7 @@ public class AppsController(
         ApplyUpdateToEntity(app, request, branch, dockerfile, domain, hostPort, isCatalog);
         if (app.DeploymentMode != AppDeploymentMode.Dockerfile && !composeEdited)
         {
-            var deployment = DeploymentsController.QueueDeployment(db, app, "Configuration update queued.");
+            var deployment = DeployAppHandler.QueueDeployment(db, app, "Configuration update queued.");
             await db.SaveChangesAsync(ct);
             OverviewController.InvalidateCache(cache, CurrentUserId);
 

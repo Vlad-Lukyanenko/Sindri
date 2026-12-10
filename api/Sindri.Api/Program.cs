@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using DevOpsTools.Api;
 using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
@@ -14,6 +15,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
+using Sindri.Application;
 using Sindri.Infrastructure;
 
 LoadDotEnvIfPresent(Directory.GetCurrentDirectory());
@@ -60,39 +62,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 var connectionString = $"Data Source={dbPath}";
 builder.Services.AddInfrastructure(builder.Configuration, connectionString, keysDir);
+builder.Services.AddApplication();
 
+// Transport-owned dependencies (password hashing + ambient user context).
 builder.Services.AddSingleton<PasswordHasher<AppUser>>();
-builder.Services.AddScoped<ServerSyncService>();
-builder.Services.AddScoped<ServerSetupService>();
-builder.Services.AddScoped<ServerProvisioningService>();
-builder.Services.AddSingleton<IServiceLinkProvider, PostgresServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, MySqlServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, MsSqlServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, MongoDbServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, RedisServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, RabbitMqServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
-builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
-builder.Services.AddMemoryCache();
-builder.Services.AddSingleton<MonitoringControlService>();
-builder.Services.AddHostedService<ServerMonitoringBackgroundService>();
-builder.Services.AddSingleton<AppDeploymentLock>();
-builder.Services.AddScoped<GitAppDeployment>();
-builder.Services.AddHostedService<AppDeploymentWorker>();
-builder.Services.AddScoped<AppUpdateService>();
-builder.Services.AddHostedService<AppUpdateBackgroundService>();
-builder.Services.AddScoped<AppStatusService>();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<IAuditService, AuditService>();
-
-// Backup / restore system
-builder.Services.AddScoped<BlueprintService>();
-builder.Services.AddScoped<BackupAlertService>();
-builder.Services.AddScoped<AppBackupService>();
-builder.Services.AddScoped<AppBackupRestoreService>();
-builder.Services.AddSingleton<FullBackupJobRegistry>();
-builder.Services.AddScoped<FullBackupService>();
-builder.Services.AddHostedService<BackupBackgroundService>();
+builder.Services.AddScoped<IUserContext, HttpUserContext>();
 
 builder.Services.AddControllers();
 builder.Services.AddSignalR();

@@ -19,7 +19,7 @@ public class TerminalHub(
     HostGuardService hostGuard,
     DockerCommandService docker,
     AppDeploymentLock deploymentLock,
-    AppStatusService appStatus) : Hub
+    SyncAppStatusHandler appStatus) : Hub
 {
     private Task<Server?> FindOwnedServerAsync(Guid serverId, CancellationToken ct)
     {

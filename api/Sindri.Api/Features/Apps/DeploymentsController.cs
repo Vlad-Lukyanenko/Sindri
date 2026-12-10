@@ -21,79 +21,48 @@ public class DeploymentsController(
     IHubContext<TerminalHub> hubContext,
     AppDeploymentLock deploymentLock,
     IMemoryCache cache,
-    AppStatusService appStatus,
-    IAuditService audit) : ControllerBase
+    SyncAppStatusHandler appStatus,
+    IAuditService audit,
+    DeployAppHandler deployHandler) : ControllerBase
 {
     [HttpPost("api/servers/{serverId:guid}/apps/{appId:guid}/deployments")]
     public async Task<IActionResult> Start(Guid serverId, Guid appId, CancellationToken ct)
     {
         var userId = User.GetRequiredUserId();
-        var ownsApp = await db.WebApps.AnyAsync(
-            a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId,
-            ct);
-        if (!ownsApp)
+        DeployAppResult result;
+        try
         {
-            return NotFound(new { error = "Application not found." });
+            result = await deployHandler.ExecuteAsync(userId, serverId, appId, ct);
+        }
+        catch (NotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (ConflictException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+        catch (BadRequestException ex)
+        {
+            return BadRequest(new { error = ex.Message });
         }
 
-        using var operation = deploymentLock.TryAcquire(appId);
-        if (operation is null)
+        if (result.AlreadyQueued)
         {
-            return Conflict(new { error = "Another operation is in progress for this application." });
+            return AcceptedAtAction(nameof(GetById), new { id = result.DeploymentId }, new { deploymentId = result.DeploymentId });
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var app = await db.WebApps.Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
-        if (app is null)
-        {
-            return NotFound(new { error = "Application not found." });
-        }
-        if (app.SourceType != "Git" || !WebAppValidators.IsValidName(app.Name) || !app.Server.DockerInstalled)
-        {
-            return BadRequest(new { error = "Deployment requires a custom application on a server with Docker installed." });
-        }
-
-        var existing = await db.DeploymentRecords
-            .Where(d => d.WebAppId == appId && d.ServerId == serverId && d.FinishedAt == null
-                && (d.Status == "Queued" || d.Status == "InProgress"))
-            .OrderByDescending(d => d.StartedAt)
-            .FirstOrDefaultAsync(ct);
-        if (existing is not null)
-        {
-            return AcceptedAtAction(nameof(GetById), new { id = existing.Id }, new { deploymentId = existing.Id });
-        }
-
-        var deployment = QueueDeployment(db, app, "Deployment queued.");
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        OverviewController.InvalidateCache(cache, userId);
+        OverviewCache.Invalidate(cache, userId);
 
         await audit.LogAsync(new AuditEvent(
             AuditCategories.App,
             AuditActions.AppDeploy,
             AuditTargetTypes.Application,
-            app.Id.ToString(),
-            app.Name,
+            appId.ToString(),
+            null,
             "Deployment queued."));
 
-        return AcceptedAtAction(nameof(GetById), new { id = deployment.Id }, new { deploymentId = deployment.Id });
-    }
-
-    internal static DeploymentRecord QueueDeployment(AppDbContext db, WebApp app, string message)
-    {
-        var deployment = new DeploymentRecord
-        {
-            WebAppId = app.Id,
-            ServerId = app.ServerId,
-            AppName = app.Name,
-            Branch = app.DeploymentMode == AppDeploymentMode.InlineCompose ? null : app.Branch,
-            Status = "Queued",
-            Logs = message + "\n"
-        };
-        db.DeploymentRecords.Add(deployment);
-        app.LastDeployStatus = "Queued";
-        return deployment;
+        return AcceptedAtAction(nameof(GetById), new { id = result.DeploymentId }, new { deploymentId = result.DeploymentId });
     }
 
     [HttpGet("api/apps/{appId:guid}/deployments")]

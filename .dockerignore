@@ -22,6 +22,8 @@ api/Sindri.Core/bin/
 api/Sindri.Core/obj/
 api/Sindri.Infrastructure/bin/
 api/Sindri.Infrastructure/obj/
+api/Sindri.Application/bin/
+api/Sindri.Application/obj/
 api/Sindri.Api/appsettings.Development.json
 
 # Node / Vite artifacts

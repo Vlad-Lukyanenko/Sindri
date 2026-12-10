@@ -15,7 +15,7 @@ public class ContainersController(
     DockerCommandService docker,
     SshClientService ssh,
     HostGuardService hostGuard,
-    AppStatusService appStatus,
+    SyncAppStatusHandler appStatus,
     IAuditService audit) : ControllerBase
 {
     [HttpGet]
