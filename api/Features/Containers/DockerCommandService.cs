@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Infrastructure.Ssh;
 
 namespace DevOpsTools.Api.Features.Containers;
@@ -125,6 +126,55 @@ public class DockerCommandService(SshClientService ssh)
 
         var safeTail = Math.Clamp(tail, 1, 5000);
         return $"{DockerPrefix(server)}docker logs -f --tail {safeTail} {containerId}";
+    }
+
+    /// <summary>
+    /// Builds a <c>docker compose logs -f</c> command for the entire Compose stack of an
+    /// application. Compose natively prefixes every line with <c>&lt;service&gt; | </c> and
+    /// follows container restarts within the stack. The project name is always pinned to
+    /// <c>app.Name</c> (explicit <c>-p</c>), which matches how deployments create it.
+    /// </summary>
+    public static string BuildAppStackLogsCommand(Server server, WebApp app, int tail)
+    {
+        if (!WebAppValidators.IsValidName(app.Name))
+        {
+            throw new ArgumentException("Invalid application name.", nameof(app));
+        }
+
+        var safeTail = Math.Clamp(tail, 1, 5000);
+        var docker = DockerPrefix(server);
+        var appPath = $"/opt/devopstools/apps/{app.Name}";
+        // OpenClaw manages its own env via systemd and Compose's env interpolation must not
+        // re-read credentials; mirror the isolated --env-file used by the update flow.
+        var envFlag = OpenClawCatalog.Matches(app) ? " --env-file /dev/null" : string.Empty;
+
+        string workingDirectory;
+        string composeFileAbs;
+        if (app.DeploymentMode == AppDeploymentMode.GitCompose)
+        {
+            var relative = string.IsNullOrWhiteSpace(app.ComposeFilePath)
+                ? CustomAppCompose.DefaultFileName
+                : CustomAppCompose.NormalizePath(app.ComposeFilePath);
+            var relativeDir = Path.GetDirectoryName(relative.Replace('\\', '/'))?.Replace('\\', '/');
+            workingDirectory = string.IsNullOrEmpty(relativeDir)
+                ? $"{appPath}/repo"
+                : $"{appPath}/repo/{relativeDir}";
+            composeFileAbs = $"{appPath}/repo/{relative}";
+        }
+        else if (app.SourceType == "Catalog" || app.DeploymentMode == AppDeploymentMode.InlineCompose)
+        {
+            workingDirectory = appPath;
+            composeFileAbs = $"{appPath}/docker-compose.yml";
+        }
+        else
+        {
+            workingDirectory = appPath;
+            composeFileAbs = $"{appPath}/docker-compose.devopstools.yml";
+        }
+
+        return $"cd {CustomAppCompose.Quote(workingDirectory)} && {docker}docker compose{envFlag} " +
+               $"-p {CustomAppCompose.Quote(app.Name)} -f {CustomAppCompose.Quote(composeFileAbs)} " +
+               $"logs -f --tail {safeTail} --no-color";
     }
 
     public static string BuildContainerShellCommand(Server server, string containerName)

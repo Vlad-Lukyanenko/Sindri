@@ -1058,6 +1058,7 @@ export default function App() {
       mode: "container-logs",
       serverId: selectedServer.id,
       containerId: container.id,
+      logName: container.names.split(",")[0].replace(/^\/+/, "").trim() || container.id,
       title: `Logs — ${container.names}`,
       subtitle: `${selectedServer.name} • ${container.id.slice(0, 12)} (${container.image})`,
     });
@@ -1070,8 +1071,21 @@ export default function App() {
       mode: "container-logs",
       serverId: selectedServer.id,
       containerId: containerName,
+      logName: app.name,
       title: `Logs — ${app.name}`,
       subtitle: `${selectedServer.name} • container ${containerName}`,
+    });
+  };
+
+  const handleOpenStackLogs = (app: WebApp) => {
+    if (!selectedServer) return;
+    setTerminalSession({
+      mode: "stack-logs",
+      serverId: selectedServer.id,
+      appId: app.id,
+      name: app.name,
+      title: `Stack Logs — ${app.name}`,
+      subtitle: `${selectedServer.name} • ${app.name} Compose stack`,
     });
   };
 
@@ -1437,6 +1451,7 @@ export default function App() {
                   onRefreshApps={() => void handleRefreshAppsStatus()}
                   onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
+                  onOpenStackLogs={handleOpenStackLogs}
                   onOpenShell={(app, container) =>
                     handleOpenContainerShell(container, app.name)
                   }

@@ -99,6 +99,13 @@ export const terminalHub = {
     callbacks: StreamCallbacks
   ) => startStream("StreamContainerLogs", [serverId, containerId, tail], callbacks),
 
+  streamAppStackLogs: (
+    serverId: string,
+    appId: string,
+    tail: number,
+    callbacks: StreamCallbacks
+  ) => startStream("StreamAppStackLogs", [serverId, appId, tail], callbacks),
+
   streamDeployService: (
     serverId: string,
     serviceType: string,

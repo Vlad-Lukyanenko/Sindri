@@ -2,6 +2,7 @@ import {
   ArrowUpCircle,
   BookOpen,
   History,
+  Layers,
   Loader2,
   RefreshCw,
   Rocket,
@@ -45,6 +46,7 @@ interface AppCardActionsProps {
   onDeploy: (app: WebApp) => void;
   onOpenHistory: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
+  onOpenStackLogs: (app: WebApp) => void;
   onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
@@ -69,6 +71,7 @@ export function AppCardActions({
   onDeploy,
   onOpenHistory,
   onOpenLogs,
+  onOpenStackLogs,
   onOpenShell,
   onOpenMatrixUsers,
   onOpenDocs,
@@ -102,6 +105,16 @@ export function AppCardActions({
     model.isSharing ||
     model.isCreative ||
     model.isDeveloperTool;
+
+  const showStackLogs =
+    model.isCompose ||
+    model.appContainers.length > 1 ||
+    model.isNextcloud ||
+    model.isMattermost ||
+    model.isMatrix ||
+    model.isOpenClaw ||
+    model.isDeveloperTool ||
+    model.isZipline;
 
   return (
     <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-subtle/80 pt-3">
@@ -215,6 +228,17 @@ export function AppCardActions({
             >
               <BookOpen className="h-3.5 w-3.5" />
               Setup Guide
+            </button>
+          )}
+
+          {showStackLogs && (
+            <button
+              onClick={() => onOpenStackLogs(app)}
+              title="View aggregated logs for the whole Compose stack"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-elevated px-2.5 py-1.5 text-xs font-medium text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+            >
+              <Layers className="h-3.5 w-3.5 text-info" />
+              Stack Logs
             </button>
           )}
 

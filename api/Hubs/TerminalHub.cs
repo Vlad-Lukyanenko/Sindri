@@ -403,6 +403,89 @@ public class TerminalHub(
             ExitCode: exitCode);
     }
 
+    public async IAsyncEnumerable<TerminalChunk> StreamAppStackLogs(
+        Guid serverId,
+        Guid appId,
+        int tail = 300,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var userId = Context.User.GetRequiredUserId();
+        var server = await db.Servers.FirstOrDefaultAsync(
+            s => s.Id == serverId && s.OwnerUserId == userId, cancellationToken);
+        if (server is null)
+        {
+            yield return new TerminalChunk("stderr", "Server not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        if (await CheckHostGuardErrorAsync(server, cancellationToken) is { } guardErr)
+        {
+            yield return new TerminalChunk("stderr", guardErr, DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        var app = await db.WebApps.FirstOrDefaultAsync(
+            a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId,
+            cancellationToken);
+        if (app is null)
+        {
+            yield return new TerminalChunk("stderr", "Application not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        var command = DockerCommandService.BuildAppStackLogsCommand(server, app, tail);
+
+        yield return new TerminalChunk(
+            "system",
+            $"Streaming aggregated logs for '{app.Name}' Compose stack (tail {Math.Clamp(tail, 1, 5000)})...",
+            DateTimeOffset.UtcNow);
+
+        var exitCode = 0;
+        string? errorMessage = null;
+
+        await using var enumerator = ssh
+            .StreamCommandAsync(server, command, code => exitCode = code, cancellationToken)
+            .GetAsyncEnumerator(cancellationToken);
+
+        while (true)
+        {
+            bool hasNext;
+            try
+            {
+                hasNext = await enumerator.MoveNextAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                yield break;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                break;
+            }
+
+            if (!hasNext)
+            {
+                break;
+            }
+
+            yield return enumerator.Current;
+        }
+
+        if (errorMessage is not null)
+        {
+            yield return new TerminalChunk("stderr", $"Log stream error: {errorMessage}", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        yield return new TerminalChunk(
+            "system",
+            $"Stack log stream ended (exit code {exitCode}).",
+            DateTimeOffset.UtcNow,
+            IsCompleted: true,
+            ExitCode: exitCode);
+    }
+
     public async IAsyncEnumerable<TerminalChunk> StreamDeployService(
         Guid serverId,
         string serviceType,

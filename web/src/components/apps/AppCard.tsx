@@ -35,6 +35,7 @@ interface AppCardProps {
   onDeploy: (app: WebApp) => void;
   onOpenHistory: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
+  onOpenStackLogs: (app: WebApp) => void;
   onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
@@ -64,6 +65,7 @@ export function AppCard({
   onDeploy,
   onOpenHistory,
   onOpenLogs,
+  onOpenStackLogs,
   onOpenShell,
   onOpenMatrixUsers,
   onOpenDocs,
@@ -184,6 +186,7 @@ export function AppCard({
         onDeploy={onDeploy}
         onOpenHistory={onOpenHistory}
         onOpenLogs={onOpenLogs}
+        onOpenStackLogs={onOpenStackLogs}
         onOpenShell={onOpenShell}
         onOpenMatrixUsers={onOpenMatrixUsers}
         onOpenDocs={onOpenDocs}

@@ -800,6 +800,15 @@ export type TerminalSession =
       mode: "container-logs";
       serverId: string;
       containerId: string;
+      logName?: string;
+      title: string;
+      subtitle: string;
+    }
+  | {
+      mode: "stack-logs";
+      serverId: string;
+      appId: string;
+      name: string;
       title: string;
       subtitle: string;
     }
