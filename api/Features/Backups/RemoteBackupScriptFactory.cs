@@ -6,7 +6,11 @@ using DevOpsTools.Api.Features.Containers;
 
 namespace DevOpsTools.Api.Features.Backups;
 
-public sealed record DbDumpScript(string Engine, string Script);
+public sealed record DbDumpScript(
+    string Engine,
+    string Script,
+    string? Container = null,
+    string? Service = null);
 
 /// <summary>
 /// Builds the remote streaming pipeline that runs on a managed VM: stage database dumps in a
@@ -44,8 +48,15 @@ public static class RemoteBackupScriptFactory
             sb.AppendLine($"{dump.Script} || {{ echo 'DUMP_FAILED:{dump.Engine}' >&2; exit 1; }}");
         }
 
+        // If a stack has no databases and no persistent volumes (which is valid for a
+        // stateless app), produce a valid, empty archive rather than failing tar.
+        var hasInputs = dumps.Count > 0 || volumeSources.Count > 0;
         var tarArgs = new StringBuilder();
         tarArgs.Append("--zstd --create --file=- --absolute-names ");
+        if (!hasInputs)
+        {
+            tarArgs.Append("--files-from=/dev/null ");
+        }
         if (dumps.Count > 0)
         {
             tarArgs.Append($"--transform {CustomAppCompose.Quote($"s#{Regex.Escape(dumpDir)}/db#db#")} ");

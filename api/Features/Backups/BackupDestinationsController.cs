@@ -37,6 +37,30 @@ public class BackupDestinationsController(
         return Ok(destinations.Select(ToDto).ToList());
     }
 
+    [HttpGet("{id:guid}/bundles")]
+    public async Task<ActionResult<IReadOnlyList<BackupBundleDto>>> Bundles(Guid id, CancellationToken ct)
+    {
+        var userId = CurrentUserId;
+        var destination = await db.BackupDestinations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == id && d.OwnerUserId == userId, ct);
+        if (destination is null)
+        {
+            return NotFound(new { error = "Destination not found." });
+        }
+
+        var names = await storage.ListDirectoryAsync(destination, destination.BasePath, ct);
+        var bundles = names
+            .Select(n => n.TrimEnd('/'))
+            .Where(n => !n.Contains('/') && FullBackupPackage.IsValidBundleName(n))
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(n => n, StringComparer.Ordinal)
+            .Select(n => new BackupBundleDto(n))
+            .ToList();
+
+        return Ok(bundles);
+    }
+
     [HttpGet("google/auth-url")]
     public async Task<ActionResult<GoogleAuthUrlDto>> GoogleAuthUrl(
         [FromQuery] Guid destinationId, CancellationToken ct)

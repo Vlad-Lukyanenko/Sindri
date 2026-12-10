@@ -122,6 +122,8 @@ builder.Services.AddScoped<BlueprintService>();
 builder.Services.AddScoped<BackupAlertService>();
 builder.Services.AddScoped<AppBackupService>();
 builder.Services.AddScoped<AppBackupRestoreService>();
+builder.Services.AddSingleton<FullBackupJobRegistry>();
+builder.Services.AddScoped<FullBackupService>();
 builder.Services.AddHostedService<BackupBackgroundService>();
 builder.Services.AddHttpClient(HttpClientNames.GoogleOAuth, client =>
 {

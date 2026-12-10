@@ -913,6 +913,48 @@ export interface StartBackupRequest {
   destinationIds?: string[] | null;
 }
 
+export interface BackupBundle {
+  name: string;
+}
+
+export interface StartFullBackupRequest {
+  destinationId: string;
+  encryptBlueprint: boolean;
+  passphrase?: string | null;
+  includeDatabaseDumps: boolean;
+  includeVolumes: boolean;
+}
+
+export interface StartFullBackupResult {
+  jobId: string;
+}
+
+export interface FullBackupStepStatus {
+  status: "Pending" | "Running" | "Done" | "Failed" | string;
+  errorMessage: string | null;
+}
+
+export interface FullBackupItemStatus {
+  serverId: string;
+  serverName: string;
+  appId: string;
+  appName: string;
+  status: "Pending" | "Running" | "Done" | "Failed" | string;
+  sizeBytes: number | null;
+  errorMessage: string | null;
+}
+
+export interface FullBackupJobStatus {
+  jobId: string;
+  status: "Running" | "Success" | "PartialSuccess" | "Failed" | string;
+  startedAt: string;
+  finishedAt: string | null;
+  packagePath: string | null;
+  blueprint: FullBackupStepStatus;
+  items: FullBackupItemStatus[];
+  errorMessage: string | null;
+}
+
 export interface BlueprintAppPreviewDto {
   key: string;
   serverName: string;
@@ -920,6 +962,7 @@ export interface BlueprintAppPreviewDto {
   status: "New" | "Exists" | string;
   existingAppId: string | null;
   conflict: string | null;
+  hasAppData: boolean;
 }
 
 export interface BlueprintServerPreviewDto {
@@ -935,6 +978,7 @@ export interface BlueprintServerPreviewDto {
 export interface BlueprintPreviewDto {
   schemaVersion: number;
   servers: BlueprintServerPreviewDto[];
+  hasAppData: boolean;
 }
 
 export interface BlueprintExportResult {
@@ -953,6 +997,7 @@ export interface BlueprintImportResult {
   skippedApps: number;
   deployedApps: number;
   warnings: string[];
+  restoredApps: number;
 }
 
 export interface ExportBlueprintRequest {

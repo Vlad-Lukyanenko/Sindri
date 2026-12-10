@@ -137,6 +137,8 @@ public sealed record BackupSnapshotDto(
     int? DurationSeconds,
     string? ErrorMessage);
 
+public sealed record BackupBundleDto(string Name);
+
 public sealed record StartBackupRequestDto(
     IReadOnlyList<Guid>? DestinationIds = null);
 

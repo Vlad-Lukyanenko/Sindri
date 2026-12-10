@@ -51,7 +51,9 @@ public sealed record BlueprintApp(
     string? CurrentCommitHash,
     string? PreviousCommitHash,
     IReadOnlyList<BlueprintImage> Images,
-    BlueprintBackupPolicy? BackupPolicy);
+    BlueprintBackupPolicy? BackupPolicy,
+    string? DataArchivePath = null,
+    string? ManifestPath = null);
 
 public sealed record BlueprintExtraPort(int HostPort, int InternalPort, string Protocol);
 
@@ -89,11 +91,13 @@ public sealed record BlueprintAppPreviewDto(
     string Name,
     string Status,
     string? ExistingAppId,
-    string? Conflict);
+    string? Conflict,
+    bool HasAppData = false);
 
 public sealed record BlueprintPreviewDto(
     int SchemaVersion,
-    IReadOnlyList<BlueprintServerPreviewDto> Servers);
+    IReadOnlyList<BlueprintServerPreviewDto> Servers,
+    bool HasAppData = false);
 
 public sealed record BlueprintExportResultDto(
     bool UploadedToDestination,
@@ -109,7 +113,8 @@ public sealed record BlueprintImportResultDto(
     int CreatedApps,
     int SkippedApps,
     int DeployedApps,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int RestoredApps = 0);
 
 public sealed record ExportBlueprintRequestDto(
     string? Passphrase = null,

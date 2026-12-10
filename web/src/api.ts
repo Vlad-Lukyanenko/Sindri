@@ -7,12 +7,16 @@ import type {
   AlertSettings,
   BackupDestination,
   BackupDestinationTestResult,
+  BackupBundle,
   BackupOperationEvent,
   BackupSnapshot,
   BlueprintExportResult,
   BlueprintImportResult,
   BlueprintPreviewDto,
   ExportBlueprintRequest,
+  FullBackupJobStatus,
+  StartFullBackupRequest,
+  StartFullBackupResult,
   GoogleAuthUrl,
   StartBackupRequest,
   UpdateAppBackupPolicyRequest,
@@ -636,23 +640,35 @@ export const backupsApi = {
     await ensureSuccess(res, "/api/backups/blueprint/export");
     return res.blob();
   },
-  previewBlueprint: (file: File, passphrase?: string) => {
+  previewBlueprint: (
+    file: File | null,
+    options: {
+      passphrase?: string;
+      destinationId?: string;
+      bundleName?: string;
+    }
+  ) => {
     const form = new FormData();
-    form.append("file", file);
-    if (passphrase) form.append("passphrase", passphrase);
+    if (file) form.append("file", file);
+    if (options.passphrase) form.append("passphrase", options.passphrase);
+    if (options.destinationId) form.append("destinationId", options.destinationId);
+    if (options.bundleName) form.append("bundleName", options.bundleName);
     return requestForm<BlueprintPreviewDto>("/api/backups/blueprint/preview", form);
   },
   importBlueprint: (
-    file: File,
+    file: File | null,
     options: {
       passphrase?: string;
       deploy: boolean;
       selectedServerKeys?: string[];
       selectedAppKeys?: string[];
+      destinationId?: string;
+      bundleName?: string;
+      restoreAppData?: boolean;
     }
   ) => {
     const form = new FormData();
-    form.append("file", file);
+    if (file) form.append("file", file);
     if (options.passphrase) form.append("passphrase", options.passphrase);
     form.append("deploy", String(options.deploy));
     if (options.selectedServerKeys?.length) {
@@ -661,8 +677,22 @@ export const backupsApi = {
     if (options.selectedAppKeys?.length) {
       form.append("selectedAppKeys", JSON.stringify(options.selectedAppKeys));
     }
+    if (options.destinationId) form.append("destinationId", options.destinationId);
+    if (options.bundleName) form.append("bundleName", options.bundleName);
+    if (options.restoreAppData) form.append("restoreAppData", String(options.restoreAppData));
     return requestForm<BlueprintImportResult>("/api/backups/blueprint/import", form);
   },
+
+  // Full infrastructure backup (one-shot, includes app data & databases)
+  listBundles: (destinationId: string) =>
+    request<BackupBundle[]>(`/api/backups/destinations/${destinationId}/bundles`, { cache: "no-store" }),
+  startFullBackup: (data: StartFullBackupRequest) =>
+    request<StartFullBackupResult>("/api/backups/full/start", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  getFullBackupJob: (jobId: string) =>
+    request<FullBackupJobStatus>(`/api/backups/full/${jobId}`, { cache: "no-store" }),
 
   // App policy + snapshots
   getPolicy: (appId: string) =>

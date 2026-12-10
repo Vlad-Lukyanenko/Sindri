@@ -2,18 +2,21 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Database,
   Download,
   FileJson,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
+  ShieldAlert,
   TestTube,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { backupsApi } from "../../api";
-import type { BackupDestination } from "../../types";
+import type { BackupDestination, FullBackupJobStatus } from "../../types";
 import { BackupDestinationModal } from "./BackupDestinationModal";
 import { BlueprintImportModal } from "./BlueprintImportModal";
 
@@ -24,6 +27,28 @@ function ProviderBadge({ providerType }: { providerType: string }) {
     </span>
   );
 }
+
+function formatBytes(bytes: number | null): string {
+  if (bytes === null || bytes === undefined) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = -1;
+  do {
+    value /= 1024;
+    unit++;
+  } while (value >= 1024 && unit < units.length - 1);
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
+
+function ItemStatusIcon({ status }: { status: string }) {
+  if (status === "Done") return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />;
+  if (status === "Failed") return <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" />;
+  if (status === "Running") return <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-text" />;
+  return <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-subtle" />;
+}
+
+const TERMINAL_STATUSES = ["Success", "PartialSuccess", "Failed"];
 
 export function BackupDestinationsSection() {
   const [destinations, setDestinations] = useState<BackupDestination[]>([]);
@@ -37,7 +62,9 @@ export function BackupDestinationsSection() {
   // Blueprint form state
   const [passphrase, setPassphrase] = useState("");
   const [exportDestination, setExportDestination] = useState<string | null>(null);
+  const [includeAppData, setIncludeAppData] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [fullJob, setFullJob] = useState<FullBackupJobStatus | null>(null);
   const [exportFeedback, setExportFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -55,6 +82,28 @@ export function BackupDestinationsSection() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Poll the full-backup job every two seconds until it reaches a terminal state.
+  useEffect(() => {
+    if (!fullJob?.jobId || TERMINAL_STATUSES.includes(fullJob.status)) return;
+    let cancelled = false;
+    const id = window.setInterval(() => {
+      backupsApi
+        .getFullBackupJob(fullJob.jobId)
+        .then((status) => {
+          if (!cancelled) setFullJob(status);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setExportFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to fetch progress." });
+          }
+        });
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [fullJob?.jobId, fullJob?.status]);
 
   const handleTest = async (id: string) => {
     setTestingId(id);
@@ -122,6 +171,50 @@ export function BackupDestinationsSection() {
       setExporting(false);
     }
   };
+
+  const handleFullBackup = async () => {
+    if (!exportDestination) {
+      setExportFeedback({ type: "error", message: "Select a destination for the full backup." });
+      return;
+    }
+    setExportFeedback(null);
+    setExporting(true);
+    setFullJob(null);
+    try {
+      const { jobId } = await backupsApi.startFullBackup({
+        destinationId: exportDestination,
+        encryptBlueprint: Boolean(passphrase.trim()),
+        passphrase: passphrase.trim() || null,
+        includeDatabaseDumps: true,
+        includeVolumes: true,
+      });
+      const status = await backupsApi.getFullBackupJob(jobId);
+      setFullJob(status);
+    } catch (err) {
+      setExportFeedback({ type: "error", message: err instanceof Error ? err.message : "Full backup failed to start." });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExport = () => {
+    if (includeAppData) {
+      void handleFullBackup();
+    } else if (exportDestination) {
+      void handleExportToDestination();
+    } else {
+      void handleDownload();
+    }
+  };
+
+  const jobItemsByServer = fullJob
+    ? fullJob.items.reduce<Record<string, typeof fullJob.items>>((acc, item) => {
+        const key = item.serverId;
+        if (!acc[key]) acc[key] = [];
+        acc[key].push(item);
+        return acc;
+      }, {})
+    : {};
 
   return (
     <div className="space-y-5">
@@ -195,15 +288,61 @@ export function BackupDestinationsSection() {
             <label className="mb-1 block text-[11px] font-medium text-secondary">Passphrase (optional, AES-256-GCM)</label>
             <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="Leave empty for plaintext export" className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none" />
           </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeAppData}
+              onChange={(e) => {
+                setIncludeAppData(e.target.checked);
+                setFullJob(null);
+              }}
+              className="rounded border-strong bg-input"
+            />
+            <Database className="h-3.5 w-3.5 text-accent-text" />
+            Include data &amp; databases of all installed apps
+          </label>
+
+          {includeAppData && (
+            <div className="flex items-start gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-[11px] leading-relaxed text-secondary">
+              <Upload className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-text" />
+              Full backups stream every app's volumes and database dumps directly from each VM into the selected
+              destination. Large archives are not downloaded through your browser.
+            </div>
+          )}
+
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-secondary">Destination (optional)</label>
-            <select value={exportDestination ?? ""} onChange={(e) => setExportDestination(e.target.value || null)} className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-xs text-primary focus:border-accent focus:outline-none">
-              <option value="">Download to browser</option>
+            <label className="mb-1 block text-[11px] font-medium text-secondary">
+              {includeAppData ? "Destination (required)" : "Destination (optional)"}
+            </label>
+            <select
+              value={exportDestination ?? ""}
+              onChange={(e) => setExportDestination(e.target.value || null)}
+              className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-xs text-primary focus:border-accent focus:outline-none"
+            >
+              {!includeAppData && <option value="">Download to browser</option>}
+              <option value="" disabled={includeAppData}>
+                {includeAppData ? "Select a destination…" : ""}
+              </option>
               {destinations.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </select>
           </div>
+
+          {!passphrase.trim() && (
+            <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                The blueprint will contain private SSH keys, Git tokens and <code className="font-mono">.env</code> secrets
+                in plaintext. Add a passphrase to encrypt it. {includeAppData && (
+                  <>Note: the passphrase encrypts only <code className="font-mono">sindri-blueprint.json</code>; the per-app{" "}
+                  <code className="font-mono">data.tar.zst</code> and <code className="font-mono">manifest.json</code> files
+                  (which include <code className="font-mono">.env</code> content) are stored unencrypted.</>
+                )}
+              </span>
+            </div>
+          )}
 
           {exportFeedback && (
             <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${exportFeedback.type === "success" ? "border-success/30 bg-success/10 text-success" : "border-danger/30 bg-danger/10 text-danger"}`}>
@@ -212,10 +351,76 @@ export function BackupDestinationsSection() {
             </div>
           )}
 
+          {fullJob && !TERMINAL_STATUSES.includes(fullJob.status) && (
+            <div className="space-y-2 rounded-lg border border-subtle bg-app/40 p-3">
+              <div className="flex items-center gap-2 text-xs text-secondary">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
+                Building photo snapshot… (<span className="font-medium text-primary">{fullJob.blueprint.status}</span>)
+              </div>
+              <div className="space-y-1">
+                {Object.entries(jobItemsByServer).map(([serverId, items]) => (
+                  <div key={serverId} className="rounded-md border border-subtle bg-card/60 px-3 py-2">
+                    <div className="text-[10px] font-medium uppercase tracking-wide text-muted">{items[0]?.serverName}</div>
+                    <div className="mt-1 space-y-0.5">
+                      {items.map((item) => (
+                        <div key={item.appId} className="flex items-center gap-2 text-xs">
+                          <ItemStatusIcon status={item.status} />
+                          <span className="text-primary">{item.appName}</span>
+                          {item.status === "Done" && item.sizeBytes !== null && (
+                            <span className="text-muted">· {formatBytes(item.sizeBytes)}</span>
+                          )}
+                          {item.status === "Failed" && item.errorMessage && (
+                            <span className="truncate text-danger" title={item.errorMessage}>{item.errorMessage}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {fullJob && TERMINAL_STATUSES.includes(fullJob.status) && (
+            <div className={`space-y-2 rounded-lg border p-3 text-xs ${fullJob.status === "Success" ? "border-success/30 bg-success/10" : fullJob.status === "PartialSuccess" ? "border-warning/30 bg-warning/10" : "border-danger/30 bg-danger/10"}`}>
+              <div className={`flex items-center gap-2 font-medium ${fullJob.status === "Success" ? "text-success" : fullJob.status === "PartialSuccess" ? "text-warning" : "text-danger"}`}>
+                {fullJob.status === "Success" ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                {fullJob.status === "Success" ? "Full backup complete." : fullJob.status === "PartialSuccess" ? "Full backup finished with some failures." : "Full backup failed."}
+              </div>
+              {fullJob.packagePath && <p className="text-secondary">Package: <code className="font-mono">{fullJob.packagePath}</code></p>}
+              {fullJob.errorMessage && <p className="break-words text-secondary">{fullJob.errorMessage}</p>}
+              <div className="space-y-1">
+                {Object.entries(jobItemsByServer).map(([serverId, items]) => (
+                  <div key={serverId} className="rounded-md border border-subtle bg-card/60 px-3 py-2">
+                    <div className="text-[10px] font-medium uppercase tracking-wide text-muted">{items[0]?.serverName}</div>
+                    <div className="mt-1 space-y-0.5">
+                      {items.map((item) => (
+                        <div key={item.appId} className="flex items-center gap-2 text-xs">
+                          <ItemStatusIcon status={item.status} />
+                          <span className="text-primary">{item.appName}</span>
+                          {item.status === "Done" && item.sizeBytes !== null && (
+                            <span className="text-muted">· {formatBytes(item.sizeBytes)}</span>
+                          )}
+                          {item.status === "Failed" && item.errorMessage && (
+                            <span className="truncate text-danger" title={item.errorMessage}>{item.errorMessage}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => void (exportDestination ? handleExportToDestination() : handleDownload())} disabled={exporting} className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer">
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : exportDestination ? <Upload className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-              {exportDestination ? "Export to Destination" : "Export Full Config"}
+            <button
+              onClick={handleExport}
+              disabled={exporting || (includeAppData && !exportDestination)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+            >
+              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : includeAppData ? <Database className="h-3.5 w-3.5" /> : exportDestination ? <Upload className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+              {includeAppData ? "Start Full Backup" : exportDestination ? "Export to Destination" : "Export Full Config"}
             </button>
             <button onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3.5 py-2 text-xs font-medium text-primary transition hover:bg-card-hover cursor-pointer">
               <Upload className="h-3.5 w-3.5 text-accent-text" />
@@ -245,7 +450,7 @@ export function BackupDestinationsSection() {
         />
       )}
 
-      {showImport && <BlueprintImportModal onClose={() => setShowImport(false)} />}
+      {showImport && <BlueprintImportModal onClose={() => setShowImport(false)} destinations={destinations} />}
     </div>
   );
 }

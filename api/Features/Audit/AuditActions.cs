@@ -101,6 +101,7 @@ public static class AuditActions
     // Blueprint (infrastructure snapshot)
     public const string BlueprintExported = "backup.blueprint.exported";
     public const string BlueprintImported = "backup.blueprint.imported";
+    public const string FullBackupRun = "backup.full.run";
 
     // App backups
     public const string BackupPolicySaved = "backup.policy.saved";

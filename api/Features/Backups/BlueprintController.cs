@@ -71,15 +71,19 @@ public class BlueprintController(
     public async Task<ActionResult<BlueprintPreviewDto>> Preview(CancellationToken ct)
     {
         var userId = CurrentUserId;
-        var (content, passphrase, error) = await ReadUploadAsync(ct);
-        if (error is not null)
+        BlueprintSource source;
+        try
         {
-            return BadRequest(new { error });
+            source = await ReadSourceAsync(userId, ct);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
         }
 
         try
         {
-            return Ok(await blueprint.PreviewAsync(content, passphrase, userId, ct));
+            return Ok(await blueprint.PreviewAsync(source.Content, source.Passphrase, userId, ct));
         }
         catch (Exception ex)
         {
@@ -92,14 +96,24 @@ public class BlueprintController(
     public async Task<ActionResult<BlueprintImportResultDto>> Import(CancellationToken ct)
     {
         var userId = CurrentUserId;
-        var (content, passphrase, error) = await ReadUploadAsync(ct);
-        if (error is not null)
+        BlueprintSource source;
+        try
         {
-            return BadRequest(new { error });
+            source = await ReadSourceAsync(userId, ct);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
         }
 
         var form = Request.Form;
         var deploy = bool.TryParse(form["deploy"].ToString(), out var d) && d;
+        var restoreAppData = bool.TryParse(form["restoreAppData"].ToString(), out var r) && r;
+
+        if (restoreAppData && (source.BundleDestination is null || source.BundleName is null || !deploy))
+        {
+            return BadRequest(new { error = "Restoring app data requires a destination bundle and deployment." });
+        }
 
         IReadOnlySet<string>? serverKeys = ParseKeys(form["selectedServerKeys"].ToString());
         IReadOnlySet<string>? appKeys = ParseKeys(form["selectedAppKeys"].ToString());
@@ -107,14 +121,24 @@ public class BlueprintController(
         try
         {
             var result = await blueprint.ImportAsync(
-                content, passphrase, userId, User.IsAdmin(), deploy, serverKeys, appKeys, ct);
+                content: source.Content,
+                passphrase: source.Passphrase,
+                userId: userId,
+                isAdmin: User.IsAdmin(),
+                deploy: deploy,
+                selectedServerKeys: serverKeys,
+                selectedAppKeys: appKeys,
+                bundleDestination: source.BundleDestination,
+                bundleName: source.BundleName,
+                restoreAppData: restoreAppData,
+                ct: ct);
 
             await audit.LogAsync(new AuditEvent(
                 AuditCategories.Config,
                 AuditActions.BlueprintImported,
                 AuditTargetTypes.Blueprint,
-                TargetName: "sindri-blueprint.json",
-                Details: $"CreatedServers={result.CreatedServers}; ExistingServers={result.ExistingServers}; CreatedApps={result.CreatedApps}; SkippedApps={result.SkippedApps}; Deployed={result.DeployedApps}",
+                TargetName: source.BundleName ?? "sindri-blueprint.json",
+                Details: $"CreatedServers={result.CreatedServers}; ExistingServers={result.ExistingServers}; CreatedApps={result.CreatedApps}; SkippedApps={result.SkippedApps}; Deployed={result.DeployedApps}; Restored={result.RestoredApps}",
                 UserId: userId));
 
             return Ok(result);
@@ -125,22 +149,69 @@ public class BlueprintController(
         }
     }
 
-    private async Task<(string Content, string? Passphrase, string? Error)> ReadUploadAsync(CancellationToken ct)
+    private sealed record BlueprintSource(
+        string Content,
+        string? Passphrase,
+        BackupDestination? BundleDestination,
+        string? BundleName);
+
+    private async Task<BlueprintSource> ReadSourceAsync(Guid userId, CancellationToken ct)
     {
         var form = await Request.ReadFormAsync(ct);
-        var file = form.Files.FirstOrDefault()
-            ?? throw new InvalidOperationException("Attach the blueprint file.");
+        var file = form.Files.FirstOrDefault();
 
-        if (file.Length > BlueprintService.MaxDocumentBytes)
+        var hasBundleSelector = !string.IsNullOrWhiteSpace(form["destinationId"].ToString())
+            || !string.IsNullOrWhiteSpace(form["bundleName"].ToString());
+
+        if (file is not null && hasBundleSelector)
         {
-            return (string.Empty, null, "The blueprint file is too large.");
+            throw new InvalidOperationException("Provide either an uploaded file or a destination bundle, not both.");
         }
 
-        using var ms = new MemoryStream();
-        await file.CopyToAsync(ms, ct);
-        var content = System.Text.Encoding.UTF8.GetString(ms.ToArray());
-        var passphrase = form["passphrase"].ToString();
-        return (content, string.IsNullOrWhiteSpace(passphrase) ? null : passphrase, null);
+        if (file is not null)
+        {
+            if (file.Length > BlueprintService.MaxDocumentBytes)
+            {
+                throw new InvalidOperationException("The blueprint file is too large.");
+            }
+
+            using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, ct);
+            var content = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+            var passphrase = form["passphrase"].ToString();
+            return new BlueprintSource(content, string.IsNullOrWhiteSpace(passphrase) ? null : passphrase, null, null);
+        }
+
+        if (!Guid.TryParse(form["destinationId"].ToString(), out var destinationId))
+        {
+            throw new InvalidOperationException("Select a destination to load the bundle from.");
+        }
+
+        var bundleName = form["bundleName"].ToString();
+        if (!FullBackupPackage.IsValidBundleName(bundleName))
+        {
+            throw new InvalidOperationException("Invalid bundle name.");
+        }
+
+        var destination = await db.BackupDestinations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == destinationId && d.OwnerUserId == userId, ct)
+            ?? throw new InvalidOperationException("Destination not found.");
+
+        var remotePath = FullBackupPackage.RemotePath(destination, bundleName, FullBackupPackage.BlueprintFileName);
+        var size = await storage.SizeAsync(destination, remotePath, ct);
+        if (size > BlueprintService.MaxDocumentBytes)
+        {
+            throw new InvalidOperationException("The remote blueprint is too large.");
+        }
+
+        var bundleContent = await storage.DownloadTextAsync(destination, remotePath, ct);
+        var passphrase2 = form["passphrase"].ToString();
+        return new BlueprintSource(
+            bundleContent,
+            string.IsNullOrWhiteSpace(passphrase2) ? null : passphrase2,
+            destination,
+            bundleName);
     }
 
     private static IReadOnlySet<string>? ParseKeys(string? raw)

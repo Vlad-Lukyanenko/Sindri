@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Containers;
@@ -10,9 +11,10 @@ using Microsoft.Extensions.Caching.Memory;
 namespace DevOpsTools.Api.Features.Backups;
 
 /// <summary>
-/// One-click restore: stop the stack, stream the snapshot archive back from the
-/// destination through a one-shot rclone container, restore volumes and database dumps,
-/// and restart the stack pinned to the images recorded in the manifest.
+/// Restores an application snapshot: download + extract the archive, pin images to the
+/// digest recorded in the manifest, restore volumes (directories or bind-mounted files),
+/// start only the database services to replay logical dumps, then start the full stack.
+/// Shared by the per-app "one-click restore" and the full-package blueprint import.
 /// </summary>
 public sealed class AppBackupRestoreService(
     AppDbContext db,
@@ -25,6 +27,9 @@ public sealed class AppBackupRestoreService(
     ILogger<AppBackupRestoreService> logger)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static readonly Regex ImageRefRegex = new(
+        @"^[A-Za-z0-9_][A-Za-z0-9._/:@-]*$", RegexOptions.Compiled);
 
     public async Task RestoreAsync(
         Guid appId,
@@ -64,22 +69,82 @@ public sealed class AppBackupRestoreService(
             throw new InvalidOperationException("A deployment is in progress; wait for it to finish before restoring.");
         }
 
-        if (progress is not null)
-        {
-            await progress(new BackupOperationEvent("preflight", "running", "Validating snapshot manifest..."));
-        }
-
         var manifestRel = BackupStorageService.ParentDirectory(snapshot.ArtifactPath) is { } dir ? $"{dir}/manifest.json" : "manifest.json";
-        string manifestJson;
+
+        await RestoreCoreAsync(server, app, snapshot.Destination, snapshot.ArtifactPath, manifestRel, null, null, progress, ct);
+
+        app.LastDeployStatus = "Running";
+        app.LastDeployedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
         try
         {
-            manifestJson = await storage.DownloadTextAsync(snapshot.Destination, manifestRel, ct);
+            await appStatus.RefreshServerAsync(server, ct);
         }
-        catch (Exception ex)
+        catch
         {
-            throw new InvalidOperationException($"Could not download snapshot manifest: {ex.Message}");
+            // Non-fatal.
         }
 
+        OverviewController.InvalidateCache(cache, app.Server.OwnerUserId);
+
+        if (progress is not null)
+        {
+            await progress(new BackupOperationEvent("result", "completed", "Restore completed.", snapshot.DestinationId, snapshot.Destination.Name));
+        }
+    }
+
+    /// <summary>
+    /// Restores a full-package archive for an application imported from a blueprint.
+    /// Does not persist app state to the database; the caller owns status updates and
+    /// <c>SaveChanges</c>. Returns non-fatal warnings.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> RestoreImportedAppAsync(
+        Server server,
+        WebApp app,
+        BackupDestination destination,
+        string dataPath,
+        string manifestPath,
+        string? composeContentOverride,
+        string? envContentOverride,
+        CancellationToken ct)
+    {
+        if (!WebAppValidators.IsValidName(app.Name))
+        {
+            throw new InvalidOperationException("Invalid application name.");
+        }
+
+        using var operation = deploymentLock.TryAcquire(app.Id);
+        if (operation is null)
+        {
+            throw new InvalidOperationException("Another operation is in progress for this application.");
+        }
+
+        if (await deploymentLock.HasActiveDeploymentAsync(db, app.Id, ct))
+        {
+            throw new InvalidOperationException("A deployment is in progress; wait for it to finish before restoring.");
+        }
+
+        return await RestoreCoreAsync(
+            server, app, destination, dataPath, manifestPath,
+            string.IsNullOrWhiteSpace(composeContentOverride) ? null : composeContentOverride,
+            envContentOverride, null, ct);
+    }
+
+    private async Task<IReadOnlyList<string>> RestoreCoreAsync(
+        Server server,
+        WebApp app,
+        BackupDestination destination,
+        string dataPath,
+        string manifestPath,
+        string? composeContentOverride,
+        string? envContentOverride,
+        Func<BackupOperationEvent, Task>? progress,
+        CancellationToken ct)
+    {
+        var warnings = new List<string>();
+
+        var manifestJson = await storage.DownloadTextAsync(destination, manifestPath, ct);
         BackupManifestDocument manifest;
         try
         {
@@ -96,29 +161,16 @@ public sealed class AppBackupRestoreService(
             throw new InvalidOperationException($"Unsupported manifest schema version {manifest.SchemaVersion}.");
         }
 
-        var currentInspection = await inspector.InspectAsync(server, app, ct);
-        var currentMounts = new List<StackMountInfo>();
-        foreach (var c in currentInspection.Containers)
-        {
-            foreach (var m in c.Mounts)
-            {
-                if (!currentMounts.Any(existing => existing.Source == m.Source))
-                {
-                    currentMounts.Add(m);
-                }
-            }
-        }
-
-        var mountRestore = MapMounts(manifest, currentMounts);
-
         var runId = Guid.NewGuid().ToString("N");
         var configDir = $"/opt/devopstools/.sindri-restore-config-{runId}";
         var extractDir = $"/opt/devopstools/.sindri-restore-{runId}";
         var rcloneName = $"sindri-rclone-{runId[..12]}";
         var sudoPrefix = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
         var docker = DockerCommandService.DockerPrefix(server);
+        var composePath = AppDeploymentPaths.ComposePath(app);
+        var workDir = AppDeploymentPaths.WorkingDirectory(app);
 
-        var config = await storage.BuildConfigAsync(snapshot.Destination, "/sindri-config", ct);
+        var config = await storage.BuildConfigAsync(destination, "/sindri-config", ct);
         await ssh.RunCommandAsync(server,
             $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(configDir)} {CustomAppCompose.Quote(extractDir)} && {sudoPrefix}chmod 700 {CustomAppCompose.Quote(configDir)} {CustomAppCompose.Quote(extractDir)}", ct);
         await ssh.WritePrivateFileAsync(server, $"{configDir}/rclone.conf", config.IniContent, ct);
@@ -127,26 +179,15 @@ public sealed class AppBackupRestoreService(
             await ssh.WritePrivateFileAsync(server, $"{configDir}/{name}", content, ct);
         }
 
-        var composePath = AppDeploymentPaths.ComposePath(app);
-        var workDir = AppDeploymentPaths.WorkingDirectory(app);
-
         try
         {
             if (progress is not null)
             {
-                await progress(new BackupOperationEvent("stop", "running", $"Stopping '{app.Name}'...", snapshot.DestinationId, snapshot.Destination.Name));
-            }
-
-            var downCmd = $"cd {CustomAppCompose.Quote(workDir)} && {docker}docker compose -p {CustomAppCompose.Quote(app.Name)} -f {CustomAppCompose.Quote(composePath)} down";
-            await ssh.RunCommandAsync(server, downCmd, ct);
-
-            if (progress is not null)
-            {
-                await progress(new BackupOperationEvent("download", "running", "Downloading snapshot archive...", snapshot.DestinationId, snapshot.Destination.Name));
+                await progress(new BackupOperationEvent("download", "running", "Downloading snapshot archive...", destination.Id, destination.Name));
             }
 
             var downloadScript = RemoteBackupScriptFactory.BuildDownloadCommand(
-                server, configDir, rcloneName, snapshot.ArtifactPath, extractDir);
+                server, configDir, rcloneName, dataPath, extractDir);
             var exitCode = -1;
             await foreach (var _ in ssh.StreamCommandAsync(server, downloadScript, code => exitCode = code, ct))
             {
@@ -157,43 +198,48 @@ public sealed class AppBackupRestoreService(
                 throw new InvalidOperationException($"Download/extract exited with code {exitCode}.");
             }
 
-            if (progress is not null)
+            // Stop any existing stack before mutating volumes.
+            var downCmd = $"cd {CustomAppCompose.Quote(workDir)} && {docker}docker compose -p {CustomAppCompose.Quote(app.Name)} -f {CustomAppCompose.Quote(composePath)} down";
+            await ssh.RunCommandAsync(server, downCmd, ct);
+
+            await WriteComposeConfigAsync(
+                server, app, manifest, composePath, workDir, docker,
+                composeContentOverride, envContentOverride, sudoPrefix, ct);
+
+            warnings.AddRange(await PinImagesAsync(server, manifest, docker, ct));
+
+            // Materialize containers + named volumes without starting them.
+            var createCmd = $"cd {CustomAppCompose.Quote(workDir)} && {docker}docker compose -p {CustomAppCompose.Quote(app.Name)} -f {CustomAppCompose.Quote(composePath)} create --no-build --pull never";
+            var createResult = await ssh.RunCommandAsync(server, createCmd, ct);
+            if (createResult.ExitCode != 0)
             {
-                await progress(new BackupOperationEvent("unpack", "running", "Restoring volumes..."));
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(createResult.StdErr)
+                    ? "docker compose create failed."
+                    : createResult.StdErr.Trim());
             }
 
-            foreach (var (manifestMount, currentMount) in mountRestore)
+            var currentInspection = await inspector.InspectAsync(server, app, ct);
+            var currentMounts = new List<StackMountInfo>();
+            foreach (var c in currentInspection.Containers)
             {
-                var stagingPath = $"{extractDir}/volumes/{manifestMount.Index}";
-                var check = await ssh.RunCommandAsync(server, $"{sudoPrefix}test -d {CustomAppCompose.Quote(stagingPath)}", ct);
-                if (check.ExitCode != 0)
+                foreach (var m in c.Mounts)
                 {
-                    continue;
+                    if (!currentMounts.Any(existing => existing.Source == m.Source))
+                    {
+                        currentMounts.Add(m);
+                    }
                 }
-
-                var target = currentMount.Source;
-                var copyCmd = await HasBinaryAsync(server, "rsync", ct)
-                    ? $"{sudoPrefix}rsync -a --delete {CustomAppCompose.Quote(stagingPath.TrimEnd('/') + "/")} {CustomAppCompose.Quote(target.TrimEnd('/') + "/")}"
-                    : $"{sudoPrefix}rm -rf {CustomAppCompose.Quote(target)} && {sudoPrefix}mkdir -p {CustomAppCompose.Quote(target)} && {sudoPrefix}cp -a {CustomAppCompose.Quote(stagingPath + "/.")} {CustomAppCompose.Quote(target + "/")}";
-                await ssh.RunCommandAsync(server, copyCmd, ct);
             }
+
+            var mountRestore = MapMounts(manifest, currentMounts);
+            var dbDataDests = ResolveDbDataDestinations(manifest);
+            await RestoreVolumesAsync(server, manifest, mountRestore, dbDataDests, extractDir, sudoPrefix, ct);
+
+            await StartAndRestoreDatabasesAsync(server, manifest, docker, sudoPrefix, extractDir, composePath, workDir, app, ct);
 
             if (progress is not null)
             {
-                await progress(new BackupOperationEvent("restart", "running", "Writing configuration and restarting the stack..."));
-            }
-
-            if (!string.IsNullOrWhiteSpace(manifest.ComposeContent))
-            {
-                await ssh.WriteFileAsync(server, composePath, manifest.ComposeContent, ct);
-            }
-
-            var envPath = AppDeploymentPaths.EnvPath(app);
-            await ssh.WritePrivateFileAsync(server, envPath, manifest.EnvContent ?? string.Empty, ct);
-
-            if (!string.IsNullOrWhiteSpace(manifest.RoutingOverrideContent) && !string.IsNullOrWhiteSpace(manifest.RoutingOverridePath))
-            {
-                await ssh.WriteFileAsync(server, manifest.RoutingOverridePath, manifest.RoutingOverrideContent, ct);
+                await progress(new BackupOperationEvent("restart", "running", "Starting the full stack..."));
             }
 
             var upCmd = $"cd {CustomAppCompose.Quote(workDir)} && {docker}docker compose -p {CustomAppCompose.Quote(app.Name)} -f {CustomAppCompose.Quote(composePath)} up -d --no-build --pull never";
@@ -203,32 +249,7 @@ public sealed class AppBackupRestoreService(
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(upResult.StdErr) ? "docker compose up failed." : upResult.StdErr.Trim());
             }
 
-            if (progress is not null)
-            {
-                await progress(new BackupOperationEvent("database", "running", "Restoring database dumps..."));
-            }
-
-            await RestoreDatabasesAsync(server, manifest, extractDir, docker, sudoPrefix, ct);
-
-            app.LastDeployStatus = "Running";
-            app.LastDeployedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct);
-
-            try
-            {
-                await appStatus.RefreshServerAsync(server, ct);
-            }
-            catch
-            {
-                // Non-fatal.
-            }
-
-            OverviewController.InvalidateCache(cache, app.Server.OwnerUserId);
-
-            if (progress is not null)
-            {
-                await progress(new BackupOperationEvent("result", "completed", "Restore completed.", snapshot.DestinationId, snapshot.Destination.Name));
-            }
+            return warnings;
         }
         finally
         {
@@ -243,6 +264,227 @@ public sealed class AppBackupRestoreService(
                 // Best-effort cleanup.
             }
         }
+    }
+
+    private async Task WriteComposeConfigAsync(
+        Server server,
+        WebApp app,
+        BackupManifestDocument manifest,
+        string composePath,
+        string workDir,
+        string docker,
+        string? composeContentOverride,
+        string? envContentOverride,
+        string sudoPrefix,
+        CancellationToken ct)
+    {
+        await ssh.RunCommandAsync(server, $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(workDir)}", ct);
+
+        var composeContent = composeContentOverride ?? manifest.ComposeContent;
+        if (!string.IsNullOrWhiteSpace(composeContent))
+        {
+            await ssh.WriteFileAsync(server, composePath, composeContent, ct);
+        }
+
+        var envPath = AppDeploymentPaths.EnvPath(app);
+        await ssh.WritePrivateFileAsync(server, envPath, envContentOverride ?? manifest.EnvContent ?? string.Empty, ct);
+
+        if (!string.IsNullOrWhiteSpace(manifest.RoutingOverrideContent) && !string.IsNullOrWhiteSpace(manifest.RoutingOverridePath))
+        {
+            await ssh.WriteFileAsync(server, manifest.RoutingOverridePath, manifest.RoutingOverrideContent, ct);
+        }
+
+        await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(docker), ct);
+    }
+
+    private async Task<IReadOnlyList<string>> PinImagesAsync(
+        Server server, BackupManifestDocument manifest, string docker, CancellationToken ct)
+    {
+        var warnings = new List<string>();
+        foreach (var container in manifest.Containers)
+        {
+            var reference = container.ImageReference;
+            if (string.IsNullOrWhiteSpace(reference) || !ImageRefRegex.IsMatch(reference))
+            {
+                continue;
+            }
+
+            var digest = container.RepoDigests.FirstOrDefault(d =>
+                !string.IsNullOrWhiteSpace(d) && ImageRefRegex.IsMatch(d));
+            if (digest is null)
+            {
+                warnings.Add($"Exact image digest unavailable for '{reference}'; restored image may not match the original.");
+                continue;
+            }
+
+            var pull = await ssh.RunCommandAsync(server, $"{docker}docker pull {CustomAppCompose.Quote(digest)}", ct);
+            if (pull.ExitCode != 0)
+            {
+                warnings.Add($"Could not pull pinned image '{reference}'; the registry may require credentials on the target host.");
+                continue;
+            }
+
+            await ssh.RunCommandAsync(server, $"{docker}docker tag {CustomAppCompose.Quote(digest)} {CustomAppCompose.Quote(reference)}", ct);
+        }
+
+        return warnings;
+    }
+
+    private async Task RestoreVolumesAsync(
+        Server server,
+        BackupManifestDocument manifest,
+        IReadOnlyList<(BackupManifestMount Manifest, StackMountInfo Current)> mountRestore,
+        IReadOnlySet<string> skipDestinations,
+        string extractDir,
+        string sudoPrefix,
+        CancellationToken ct)
+    {
+        foreach (var (manifestMount, currentMount) in mountRestore)
+        {
+            if (skipDestinations.Contains(manifestMount.Destination))
+            {
+                continue;
+            }
+
+            var stagingPath = $"{extractDir}/volumes/{manifestMount.Index}";
+            var stagingStat = await StatKindAsync(server, stagingPath, sudoPrefix, ct);
+            if (stagingStat == Kind.Missing)
+            {
+                continue;
+            }
+
+            var target = currentMount.Source;
+            if (stagingStat == Kind.File)
+            {
+                var parent = Path.GetDirectoryName(target.Replace('\\', '/'))?.Replace('\\', '/');
+                if (string.IsNullOrEmpty(parent))
+                {
+                    continue;
+                }
+
+                await ssh.RunCommandAsync(server,
+                    $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(parent)} && {sudoPrefix}cp -a {CustomAppCompose.Quote(stagingPath)} {CustomAppCompose.Quote(target)}", ct);
+                continue;
+            }
+
+            await ssh.RunCommandAsync(server, $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(target)}", ct);
+            var copyCmd = await HasBinaryAsync(server, "rsync", ct)
+                ? $"{sudoPrefix}rsync -a --delete {CustomAppCompose.Quote(stagingPath.TrimEnd('/') + "/")} {CustomAppCompose.Quote(target.TrimEnd('/') + "/")}"
+                : $"{sudoPrefix}rm -rf {CustomAppCompose.Quote(target)} && {sudoPrefix}mkdir -p {CustomAppCompose.Quote(target)} && {sudoPrefix}cp -a {CustomAppCompose.Quote(stagingPath + "/.")} {CustomAppCompose.Quote(target + "/")}";
+            await ssh.RunCommandAsync(server, copyCmd, ct);
+        }
+    }
+
+    private async Task StartAndRestoreDatabasesAsync(
+        Server server,
+        BackupManifestDocument manifest,
+        string docker,
+        string sudoPrefix,
+        string extractDir,
+        string composePath,
+        string workDir,
+        WebApp app,
+        CancellationToken ct)
+    {
+        if (manifest.DatabaseDumps.Count == 0)
+        {
+            return;
+        }
+
+        var dbContainers = ResolveDbContainers(manifest);
+        var services = dbContainers
+            .Select(c => c.Service)
+            .Where(s => !string.IsNullOrWhiteSpace(s) && IsValidServiceName(s))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (services.Count > 0)
+        {
+            // Start only the DB services so dumps can be replayed against a fresh database.
+            var upDbCmd = $"cd {CustomAppCompose.Quote(workDir)} && {docker}docker compose -p {CustomAppCompose.Quote(app.Name)} -f {CustomAppCompose.Quote(composePath)} up -d --no-build --pull never {string.Join(' ', services.Select(CustomAppCompose.Quote))}";
+            var upDbResult = await ssh.RunCommandAsync(server, upDbCmd, ct);
+            if (upDbResult.ExitCode != 0)
+            {
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(upDbResult.StdErr)
+                    ? "Failed to start database containers."
+                    : upDbResult.StdErr.Trim());
+            }
+
+            foreach (var container in dbContainers)
+            {
+                if (string.IsNullOrWhiteSpace(container.Container))
+                {
+                    continue;
+                }
+
+                await WaitForContainerReadyAsync(server, container.Container, docker, ct);
+            }
+        }
+
+        foreach (var dump in manifest.DatabaseDumps)
+        {
+            var engine = dump.Engine.ToLowerInvariant();
+            var container = ResolveDumpContainer(dump, dbContainers);
+            if (string.IsNullOrWhiteSpace(container) || !ContainerNameValidator.IsValid(container))
+            {
+                continue;
+            }
+
+            var dumpPath = $"{extractDir}/db/{engine}.sql";
+            var exists = await ssh.RunCommandAsync(server, $"{sudoPrefix}test -f {CustomAppCompose.Quote(dumpPath)}", ct);
+            if (exists.ExitCode != 0)
+            {
+                continue;
+            }
+
+            string cmd = engine switch
+            {
+                "postgres" => $"{docker}docker exec -i {container} sh -c 'psql -v ON_ERROR_STOP=1 -U \"${{POSTGRES_USER:-postgres}}\"' < {CustomAppCompose.Quote(dumpPath)}",
+                "mysql" => $"{docker}docker exec -i {container} sh -c 'MYSQL_PWD=\"${{MARIADB_ROOT_PASSWORD:-${{MYSQL_ROOT_PASSWORD:-}}}}\" mysql -u root' < {CustomAppCompose.Quote(dumpPath)}",
+                _ => null
+            };
+
+            if (cmd is null)
+            {
+                continue;
+            }
+
+            var result = await ssh.RunCommandAsync(server, cmd, ct);
+            if (result.ExitCode != 0)
+            {
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.StdErr)
+                    ? $"Database restore ({engine}) failed."
+                    : result.StdErr.Trim());
+            }
+        }
+    }
+
+    private async Task WaitForContainerReadyAsync(Server server, string container, string docker, CancellationToken ct)
+    {
+        // Bounded wait: poll health status, then fall back to basic JSON parsing failure.
+        var wait = string.Join('\n',
+        [
+            "ready=0",
+            "for i in $(seq 1 60); do",
+            $"  status=$({docker}docker inspect --format '{{{{.State.Health.Status}}}}' {container} 2>/dev/null || echo 'starting')",
+            "  if [ \"$status\" = \"healthy\" ]; then ready=1; break; fi",
+            "  sleep 2",
+            "done",
+            "exit 0"
+        ]);
+        await ssh.RunCommandAsync(server, wait, ct);
+    }
+
+    private async Task<Kind> StatKindAsync(Server server, string path, string sudoPrefix, CancellationToken ct)
+    {
+        var res = await ssh.RunCommandAsync(server,
+            $"{sudoPrefix}sh -c 'if [ -f {CustomAppCompose.Quote(path)} ]; then echo file; elif [ -d {CustomAppCompose.Quote(path)} ]; then echo dir; else echo missing; fi'", ct);
+        return res.StdOut.Trim() switch
+        {
+            "file" => Kind.File,
+            "dir" => Kind.Dir,
+            _ => Kind.Missing
+        };
     }
 
     private static IReadOnlyList<(BackupManifestMount Manifest, StackMountInfo Current)> MapMounts(
@@ -268,64 +510,77 @@ public sealed class AppBackupRestoreService(
         return result;
     }
 
-    private async Task RestoreDatabasesAsync(
-        Server server,
-        BackupManifestDocument manifest,
-        string extractDir,
-        string docker,
-        string sudoPrefix,
-        CancellationToken ct)
+    private static IReadOnlySet<string> ResolveDbDataDestinations(BackupManifestDocument manifest)
     {
+        var result = new HashSet<string>(StringComparer.Ordinal);
         foreach (var dump in manifest.DatabaseDumps)
         {
             var engine = dump.Engine.ToLowerInvariant();
-            var container = ResolveDbContainer(manifest);
-            if (string.IsNullOrWhiteSpace(container) || !ContainerNameValidator.IsValid(container))
+            if (engine == "postgres")
             {
-                continue;
+                result.Add("/var/lib/postgresql/data");
             }
-
-            var dumpPath = $"{extractDir}/db/{engine}.sql";
-            var exists = await ssh.RunCommandAsync(server, $"{sudoPrefix}test -f {CustomAppCompose.Quote(dumpPath)}", ct);
-            if (exists.ExitCode != 0)
+            else if (engine == "mysql")
             {
-                continue;
-            }
-
-            string? cmd = engine switch
-            {
-                "postgres" => $"{docker}docker exec -i {container} psql -U postgres -v ON_ERROR_STOP=1 < {CustomAppCompose.Quote(dumpPath)}",
-                "mysql" => $"{docker}docker exec -i {container} sh -c 'mysql -u root --force' < {CustomAppCompose.Quote(dumpPath)}",
-                _ => null
-            };
-
-            if (cmd is not null)
-            {
-                await ssh.RunCommandAsync(server, cmd, ct);
+                result.Add("/var/lib/mysql");
             }
         }
+
+        return result;
     }
 
-    private static string? ResolveDbContainer(BackupManifestDocument manifest)
+    private static IReadOnlyList<(string Container, string? Service)> ResolveDbContainers(BackupManifestDocument manifest)
     {
+        var result = new List<(string, string?)>();
         foreach (var container in manifest.Containers)
         {
             var image = (container.ImageReference ?? string.Empty).ToLowerInvariant();
             if (image.Contains("postgres") || image.Contains("mysql") || image.Contains("mariadb"))
             {
-                return container.Name;
+                result.Add((container.Name, container.Service));
             }
         }
 
-        return manifest.Containers.FirstOrDefault(c =>
-            string.Equals(c.Role, "db", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(c.Role, "postgres", StringComparison.OrdinalIgnoreCase))?.Name;
+        if (result.Count == 0)
+        {
+            foreach (var container in manifest.Containers)
+            {
+                var role = (container.Role ?? string.Empty).ToLowerInvariant();
+                if (role is "db" or "postgres" or "mysql" or "mariadb")
+                {
+                    result.Add((container.Name, container.Service));
+                }
+            }
+        }
+
+        return result;
     }
+
+    private static string? ResolveDumpContainer(
+        BackupManifestDbDump dump, IReadOnlyList<(string Container, string? Service)> dbContainers)
+    {
+        if (!string.IsNullOrWhiteSpace(dump.Container))
+        {
+            return dump.Container;
+        }
+
+        return dbContainers.FirstOrDefault().Container;
+    }
+
+    private static bool IsValidServiceName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && Regex.IsMatch(name, @"^[A-Za-z0-9_][A-Za-z0-9_.-]*$");
 
     private async Task<bool> HasBinaryAsync(Server server, string binary, CancellationToken ct)
     {
         var sudoPrefix = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
         var res = await ssh.RunCommandAsync(server, $"command -v {binary} >/dev/null 2>&1 && echo yes || echo no", ct);
         return string.Equals(res.StdOut.Trim(), "yes", StringComparison.Ordinal);
+    }
+
+    private enum Kind
+    {
+        File,
+        Dir,
+        Missing
     }
 }

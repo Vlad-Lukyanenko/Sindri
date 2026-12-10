@@ -370,7 +370,7 @@ public sealed class BackupStorageService(
         BackupDestination destination, string remoteRelDir, CancellationToken ct)
     {
         var (exit, stdOut, _) = await RunWithDestinationAsync(
-            destination, ["lsf", "--non-interactive", $"{RemoteName}:{remoteRelDir}"], null, ct);
+            destination, ["lsf", "--dirs-only", "--non-interactive", $"{RemoteName}:{remoteRelDir}"], null, ct);
         if (exit != 0)
         {
             return [];

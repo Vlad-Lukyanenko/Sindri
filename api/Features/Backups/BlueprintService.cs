@@ -22,6 +22,7 @@ public sealed class BlueprintService(
     AppStackInspector inspector,
     BackupStorageService storage,
     HostGuardService hostGuard,
+    AppBackupRestoreService restoreService,
     ILogger<BlueprintService> logger)
 {
     public const int MaxDocumentBytes = 32 * 1024 * 1024; // 32 MiB
@@ -272,7 +273,8 @@ public sealed class BlueprintService(
                     app.Name,
                     existingApp is null ? "New" : "Exists",
                     existingApp?.Id.ToString(),
-                    conflict));
+                    conflict,
+                    !string.IsNullOrWhiteSpace(app.DataArchivePath) && !string.IsNullOrWhiteSpace(app.ManifestPath)));
             }
 
             var serverConflict = string.IsNullOrWhiteSpace(server.Name) || string.IsNullOrWhiteSpace(server.Host)
@@ -289,7 +291,11 @@ public sealed class BlueprintService(
                 apps));
         }
 
-        return new BlueprintPreviewDto(doc.SchemaVersion, servers);
+        return new BlueprintPreviewDto(
+            doc.SchemaVersion,
+            servers,
+            doc.Servers.Any(s => s.Apps.Any(a =>
+                !string.IsNullOrWhiteSpace(a.DataArchivePath) && !string.IsNullOrWhiteSpace(a.ManifestPath))));
     }
 
     // ------------------------------------------------------------------ import
@@ -301,6 +307,9 @@ public sealed class BlueprintService(
         bool deploy,
         IReadOnlySet<string>? selectedServerKeys,
         IReadOnlySet<string>? selectedAppKeys,
+        BackupDestination? bundleDestination,
+        string? bundleName,
+        bool restoreAppData,
         CancellationToken ct)
     {
         if (Encoding.UTF8.GetByteCount(content) > BlueprintService.MaxDocumentBytes)
@@ -327,8 +336,10 @@ public sealed class BlueprintService(
         var createdApps = 0;
         var skippedApps = 0;
         var deployedApps = 0;
+        var restoredApps = 0;
 
         var newAppsToDeploy = new List<(Server Server, WebApp App, string ComposeContent, string EnvContent, BlueprintApp Blueprint)>();
+        var appsToRestore = new List<(Server Server, WebApp App, string DataPath, string ManifestPath, string ComposeContent, string EnvContent, bool IsNew)>();
 
         for (var i = 0; i < doc.Servers.Count; i++)
         {
@@ -426,9 +437,20 @@ public sealed class BlueprintService(
                     continue;
                 }
 
-                if (serverAppNames.ContainsKey(a.Name))
+                if (serverAppNames.TryGetValue(a.Name, out var existingApp))
                 {
-                    skippedApps++;
+                    if (CanRestore(a, restoreAppData) && bundleDestination is not null && !string.IsNullOrWhiteSpace(bundleName))
+                    {
+                        appsToRestore.Add((server, existingApp,
+                            FullBackupPackage.RemotePath(bundleDestination, bundleName, a.DataArchivePath!),
+                            FullBackupPackage.RemotePath(bundleDestination, bundleName, a.ManifestPath!),
+                            string.Empty, string.Empty, IsNew: false));
+                    }
+                    else
+                    {
+                        skippedApps++;
+                    }
+
                     continue;
                 }
 
@@ -469,6 +491,23 @@ public sealed class BlueprintService(
                 serverAppNames.Add(a.Name, app);
                 createdApps++;
 
+                // Catalog apps are deployed entirely from their template + image + env, never
+                // via `docker build` against an (empty) Dockerfile path.
+                var composeContent = a.ComposeContent ?? string.Empty;
+                if (app.SourceType == "Catalog")
+                {
+                    var generated = BuildImportedComposeContent(app, a, a.EnvContent ?? string.Empty);
+                    if (generated is not null)
+                    {
+                        composeContent = generated;
+                        app.ComposeContent = generated;
+                    }
+                    else
+                    {
+                        warnings.Add($"Catalog template '{a.TemplateId}' for '{a.Name}' is unavailable on this panel; its Compose file could not be regenerated.");
+                    }
+                }
+
                 if (a.BackupPolicy is { } policy)
                 {
                     var mapped = policy.DestinationNames
@@ -493,9 +532,16 @@ public sealed class BlueprintService(
                     });
                 }
 
-                if (deploy && server.DockerInstalled && !string.IsNullOrWhiteSpace(a.ComposeContent))
+                if (CanRestore(a, restoreAppData) && bundleDestination is not null && !string.IsNullOrWhiteSpace(bundleName))
                 {
-                    newAppsToDeploy.Add((server, app, a.ComposeContent, a.EnvContent, a));
+                    appsToRestore.Add((server, app,
+                        FullBackupPackage.RemotePath(bundleDestination, bundleName, a.DataArchivePath!),
+                        FullBackupPackage.RemotePath(bundleDestination, bundleName, a.ManifestPath!),
+                        composeContent, a.EnvContent ?? string.Empty, IsNew: true));
+                }
+                else if (deploy && server.DockerInstalled && !string.IsNullOrWhiteSpace(composeContent))
+                {
+                    newAppsToDeploy.Add((server, app, composeContent, a.EnvContent, a));
                 }
             }
         }
@@ -504,6 +550,29 @@ public sealed class BlueprintService(
 
         if (deploy)
         {
+            foreach (var (server, app, dataPath, manifestPath, composeContent, envContent, isNew) in appsToRestore)
+            {
+                try
+                {
+                    var restoreWarnings = await restoreService.RestoreImportedAppAsync(
+                        server, app, bundleDestination!, dataPath, manifestPath, composeContent, envContent, ct);
+                    warnings.AddRange(restoreWarnings);
+
+                    app.LastDeployStatus = "Running";
+                    app.LastDeployedAt = DateTime.UtcNow;
+                    restoredApps++;
+                    if (isNew)
+                    {
+                        deployedApps++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"Restore of '{app.Name}' on '{server.Name}' failed: {ex.Message}");
+                    app.LastDeployStatus = "Failed";
+                }
+            }
+
             foreach (var (server, app, composeContent, envContent, blueprint) in newAppsToDeploy)
             {
                 try
@@ -520,13 +589,41 @@ public sealed class BlueprintService(
                 }
             }
 
-            if (newAppsToDeploy.Count > 0)
+            if (appsToRestore.Count > 0 || newAppsToDeploy.Count > 0)
             {
                 await db.SaveChangesAsync(ct);
             }
         }
 
-        return new BlueprintImportResultDto(createdServers, existingServers, createdApps, skippedApps, deployedApps, warnings);
+        return new BlueprintImportResultDto(createdServers, existingServers, createdApps, skippedApps, deployedApps, warnings, restoredApps);
+    }
+
+    private static bool CanRestore(BlueprintApp a, bool restoreAppData) =>
+        restoreAppData
+        && !string.IsNullOrWhiteSpace(a.DataArchivePath)
+        && !string.IsNullOrWhiteSpace(a.ManifestPath)
+        && FullBackupPackage.IsValidRelativePath(a.DataArchivePath)
+        && FullBackupPackage.IsValidRelativePath(a.ManifestPath);
+
+    private static string? BuildImportedComposeContent(WebApp app, BlueprintApp blueprint, string envContent)
+    {
+        try
+        {
+            var template = AppCatalogRegistry.GetById(blueprint.TemplateId);
+            if (template is null)
+            {
+                return null;
+            }
+
+            var extraPorts = blueprint.ExtraPorts
+                .Select(p => new AppExtraPortDto(p.HostPort, p.InternalPort, p.Protocol))
+                .ToList();
+            return AppComposeGenerator.GenerateCatalogAppCompose(app, template, extraPorts, envContent);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private async Task DeployImportedAppAsync(
