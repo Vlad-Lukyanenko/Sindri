@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Sindri.Infrastructure.Email;
 using Sindri.Infrastructure.Ssh;
 
@@ -66,6 +67,7 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                   running=$({{{docker}}} inspect -f '{{.State.Running}}' sindrilab-panel)
                   project=$({{{docker}}} inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' sindrilab-panel)
                   printf '===SINDRI_CONTAINER===%s\n===SINDRI_RUNNING===%s\n===SINDRI_PROJECT===%s\n' "$container" "$running" "$project"
+                  {{{docker}}} inspect -f '{{if index .NetworkSettings.Networks "{{{AppComposeGenerator.SharedNetworkName}}}"}}===SINDRI_PROXY_NETWORK===true{{end}}{{if index .Config.Labels "caddy"}}{{println}}===SINDRI_PROXY_LABEL===true{{end}}' sindrilab-panel
                 elif ! grep -qi 'no such' "$state/inspect.err"; then
                   cat "$state/inspect.err" >&2
                   exit 1
@@ -101,7 +103,7 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                     commitHash: ReadMarker(result.StdOut, "COMMIT"));
 
             var project = ReadMarker(result.StdOut, "PROJECT");
-            return stage with
+            stage = stage with
             {
                 CommitHash = ReadMarker(result.StdOut, "COMMIT"),
                 ContainerId = ReadMarker(result.StdOut, "CONTAINER") ?? "",
@@ -109,11 +111,58 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                 Project = string.IsNullOrEmpty(project) ? "sindrilab" : project,
                 Production = ReadMarker(result.StdOut, "PRODUCTION") == "true"
             };
+            await VerifyRoutingAsync(server, stage, domain,
+                ReadMarker(result.StdOut, "PROXY_NETWORK") == "true",
+                ReadMarker(result.StdOut, "PROXY_LABEL") == "true", ct);
+            return stage;
         }
         catch
         {
             await CleanupAsync(server, operationId);
             throw;
+        }
+    }
+
+    private async Task VerifyRoutingAsync(Server server, Stage stage, string domain,
+        bool preserveNetwork, bool preserveLabel, CancellationToken ct)
+    {
+        if (!preserveNetwork && !preserveLabel)
+            return;
+
+        var files = "-f docker-compose.yml" + (stage.Production ? " -f docker-compose.production.yml" : "");
+        var dockerPrefix = DockerCommandService.DockerPrefix(server);
+        var result = await ssh.RunCommandAsync(server,
+            $"cd {stage.Path} && {dockerPrefix}env SINDRI_DOMAIN={Quote(domain)} SINDRI_PUBLIC_URL={Quote($"https://{domain}")} " +
+            $"docker compose --env-file {stage.StatePath}/panel.env -p {Quote(stage.Project)} " +
+            $"{files} -f {stage.StatePath}/image.yml config --format json", ct);
+        // The resolved configuration can contain credentials. Only the routing checks belong in the logs.
+        EnsureSucceeded(result, "Could not verify the new panel's Compose routing. The running panel was left online.");
+        ValidateRouting(result.StdOut, domain, preserveNetwork, preserveLabel);
+    }
+
+    internal static void ValidateRouting(string composeJson, string domain, bool preserveNetwork, bool preserveLabel)
+    {
+        using var config = JsonDocument.Parse(composeJson);
+        var panel = config.RootElement.GetProperty("services").GetProperty("sindrilab");
+        if (preserveNetwork &&
+            (!panel.TryGetProperty("networks", out var attachedNetworks) ||
+             !config.RootElement.TryGetProperty("networks", out var networks) ||
+             !attachedNetworks.EnumerateObject().Any(network =>
+                 networks.TryGetProperty(network.Name, out var definition) &&
+                 definition.TryGetProperty("name", out var name) &&
+                 name.GetString() == AppComposeGenerator.SharedNetworkName)))
+        {
+            throw new PanelDeploymentException("The selected Compose configuration would disconnect the panel from the Caddy network. The running panel was left online.", true);
+        }
+
+        if (preserveLabel &&
+            (!panel.TryGetProperty("labels", out var labels) ||
+             !labels.TryGetProperty("caddy", out var label) ||
+             !string.Equals(label.GetString(), domain, StringComparison.OrdinalIgnoreCase) ||
+             !labels.TryGetProperty("caddy.reverse_proxy", out var upstream) ||
+             string.IsNullOrWhiteSpace(upstream.GetString())))
+        {
+            throw new PanelDeploymentException("The selected Compose configuration would remove the panel's Caddy route. The running panel was left online.", true);
         }
     }
 

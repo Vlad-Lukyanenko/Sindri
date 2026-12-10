@@ -4,3 +4,4 @@ using System.Runtime.CompilerServices;
 // stay accessible to the Api web project without widening their visibility.
 [assembly: InternalsVisibleTo("DevOpsTools.Api")]
 [assembly: InternalsVisibleTo("Sindri.Application")]
+[assembly: InternalsVisibleTo("Sindri.Tests")]

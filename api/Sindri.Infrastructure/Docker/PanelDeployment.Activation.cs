@@ -71,7 +71,7 @@ public sealed partial class PanelDeployment
             mkdir -p -- data
 
             echo 'Starting the already built panel image...'
-            {{{sudo}}}env SINDRI_DOMAIN={{{Quote(domain)}}} SINDRI_PUBLIC_URL={{{Quote($"https://{domain}")}}} docker compose --progress plain --env-file .env -p {{{Quote(stage.Project)}}} {{{composeFiles}}} -f .sindri-image.yml up -d --no-build --pull never --remove-orphans
+            {{{sudo}}}env SINDRI_DOMAIN={{{Quote(domain)}}} SINDRI_PUBLIC_URL={{{Quote($"https://{domain}")}}} docker compose --progress plain --env-file .env -p {{{Quote(stage.Project)}}} {{{composeFiles}}} -f .sindri-image.yml up -d --no-build --pull never --remove-orphans --wait --wait-timeout 60
             """;
 
         SshCommandResult result;
