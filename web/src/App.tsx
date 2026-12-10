@@ -214,6 +214,7 @@ export default function App() {
   const showDocs = route.kind === "docs";
   const activeDocId = route.kind === "docs" ? route.docId : "";
   const showAudit = route.kind === "audit";
+  const showAllServers = route.kind === "servers";
   const [onlineStatus, setOnlineStatus] = useState<
     Record<string, "online" | "offline" | "unknown">
   >({});
@@ -319,8 +320,6 @@ export default function App() {
     },
     [showToast]
   );
-
-  const orderedServerIds = useMemo(() => servers.map((s) => s.id), [servers]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<Server | null>(null);
@@ -1195,6 +1194,8 @@ export default function App() {
             ? "docs"
             : showAudit
             ? "audit"
+            : showAllServers
+            ? "servers"
             : "overview"
         }
         onlineStatus={onlineStatus}
@@ -1314,6 +1315,8 @@ export default function App() {
                   ? "Docs"
                   : showAudit
                   ? "Audit Log"
+                  : showAllServers
+                  ? "All Servers"
                   : "Overview"}
               </span>
             )}
@@ -1556,7 +1559,11 @@ export default function App() {
         ) : (
           <OverviewPage
             refreshTrigger={overviewRefreshTrigger}
-            orderedServerIds={orderedServerIds}
+            showAllServers={showAllServers}
+            registeredServers={servers}
+            onlineStatus={onlineStatus}
+            onViewAll={() => navigate("/servers")}
+            onBackToOverview={() => navigate("/overview")}
             onSelectServer={handleSelectServer}
             onOpenTerminal={handleOpenTerminalForServer}
             onOpenHardening={handleOpenHardeningForServer}

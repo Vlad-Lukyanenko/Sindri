@@ -7,7 +7,10 @@ import {
   LogOut,
   LayoutGrid,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   ScrollText,
+  Search,
   Settings,
   X,
 } from "lucide-react";
@@ -15,6 +18,15 @@ import { THEMES, type ThemeId } from "../themes/themes";
 import type { Server, UserRole } from "../types";
 
 const DRAG_THRESHOLD_PX = 4;
+const VM_LIST_STORAGE_KEY = "sindri.sidebar.vmsExpanded";
+
+function readVmListExpanded() {
+  try {
+    return localStorage.getItem(VM_LIST_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
 
 interface DragState {
   serverId: string;
@@ -25,7 +37,7 @@ interface DragState {
 interface SidebarProps {
   servers: Server[];
   selectedServerId: string | null;
-  activeView: "overview" | "docs" | "audit" | "server";
+  activeView: "overview" | "servers" | "docs" | "audit" | "server";
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
   userRole?: UserRole | null;
@@ -69,6 +81,8 @@ export function Sidebar({
   const isDocsActive = activeView === "docs";
   const isAuditActive = activeView === "audit";
 
+  const [listExpanded, setListExpanded] = useState(readVmListExpanded);
+  const [serverQuery, setServerQuery] = useState("");
   const [dragState, setDragState] = useState<DragState | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -232,11 +246,27 @@ export function Sidebar({
     dragState.dropIndex !== dragState.startIndex &&
     dragState.dropIndex !== dragState.startIndex + 1;
 
+  const showServerSearch = listExpanded && servers.length > 5;
+  const search = showServerSearch ? serverQuery.trim().toLowerCase() : "";
+  const visibleServers = search
+    ? servers.filter((server) => [server.name, server.host].some((value) => value.toLowerCase().includes(search)))
+    : servers;
+
+  const toggleVmList = () => {
+    const next = !listExpanded;
+    setListExpanded(next);
+    try {
+      localStorage.setItem(VM_LIST_STORAGE_KEY, String(next));
+    } catch {
+      // The sidebar still works when storage is unavailable.
+    }
+  };
+
   const renderSidebarContent = (isDrawer: boolean) => (
     <>
       <div
-        className={`flex items-center justify-between border-b border-subtle px-4 pb-4 ${
-          isDrawer ? "pt-[max(1rem,env(safe-area-inset-top))]" : "pt-4"
+        className={`flex shrink-0 items-center justify-between border-b border-subtle px-4 pb-4 ${
+          isDrawer ? "pt-[max(1rem,env(safe-area-inset-top))] [@media(max-height:540px)]:pb-2 [@media(max-height:540px)]:pt-[max(0.5rem,env(safe-area-inset-top))]" : "pt-4"
         }`}
       >
         <button
@@ -248,42 +278,7 @@ export function Sidebar({
           title="Go to Fleet Overview"
           className="flex items-center gap-2.5 text-left transition hover:opacity-90 cursor-pointer"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 32 32"
-            fill="none"
-            className="h-8 w-8 shrink-0"
-            aria-label="SindriLab logo"
-          >
-            <rect width="32" height="32" rx="8" fill="#0F172A" />
-            <rect
-              x="0.75"
-              y="0.75"
-              width="30.5"
-              height="30.5"
-              rx="7.25"
-              stroke="#334155"
-              strokeWidth="1.5"
-            />
-            <path d="M16 5.5L18.2 8.8L16 12.1L13.8 8.8L16 5.5Z" fill="#F59E0B" />
-            <path
-              d="M6.5 14.5H25.5L22.5 18.5H19.5L21.5 24.5H10.5L12.5 18.5H9.5L6.5 14.5Z"
-              fill={isDrawer ? "url(#sindri_drawer_grad)" : "url(#sindri_sidebar_grad)"}
-            />
-            <defs>
-              <linearGradient
-                id={isDrawer ? "sindri_drawer_grad" : "sindri_sidebar_grad"}
-                x1="6.5"
-                y1="14.5"
-                x2="25.5"
-                y2="24.5"
-                gradientUnits="userSpaceOnUse"
-              >
-                <stop stopColor="#6366F1" />
-                <stop offset="1" stopColor="#3B82F6" />
-              </linearGradient>
-            </defs>
-          </svg>
+          <img src="/favicon.svg" alt="" className="size-8 shrink-0" />
           <div>
             <h1 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-primary">
               <span>Sindri</span>
@@ -307,7 +302,9 @@ export function Sidebar({
         )}
       </div>
 
-      <div className="space-y-2 p-3">
+      <div className={`shrink-0 space-y-2 p-3 ${
+        isDrawer ? "[@media(max-height:540px)]:grid [@media(max-height:540px)]:grid-cols-2 [@media(max-height:540px)]:gap-2 [@media(max-height:540px)]:space-y-0 [@media(max-height:540px)]:py-2" : ""
+      }`}>
         <button
           type="button"
           onClick={() => {
@@ -334,39 +331,71 @@ export function Sidebar({
             onAddServer();
             if (isDrawer) onCloseMobile();
           }}
-          className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+          className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           Add Server
         </button>
       </div>
 
-      <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-        Registered VMs ({servers.length})
+      <div className={`flex shrink-0 flex-col ${
+        isDrawer ? "[@media(max-height:540px)]:flex-row [@media(max-height:540px)]:items-center" : ""
+      }`}>
+        <button
+          type="button"
+          aria-expanded={listExpanded}
+          aria-controls={isDrawer ? "drawer-vm-list" : "sidebar-vm-list"}
+          onClick={toggleVmList}
+          className="mx-2 flex min-h-8 shrink-0 items-center justify-between gap-2 rounded-lg px-2 text-[11px] font-semibold uppercase tracking-wider text-secondary transition hover:bg-card-hover hover:text-primary cursor-pointer"
+        >
+          Registered VMs ({servers.length})
+          {listExpanded ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
+        </button>
+
+        {showServerSearch && (
+          <label className={`mx-3 mb-2 mt-1 flex min-w-0 items-center gap-2 rounded-lg border border-strong bg-input px-2.5 focus-within:border-accent ${
+            isDrawer ? "[@media(max-height:540px)]:ml-0 [@media(max-height:540px)]:flex-1" : ""
+          }`}>
+            <Search className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Filter registered VMs"
+              autoComplete="off"
+              value={serverQuery}
+              onChange={(e) => setServerQuery(e.target.value)}
+              placeholder="Name or IP"
+              className="h-8 min-w-0 flex-1 text-xs text-primary placeholder:text-muted focus:outline-none"
+            />
+          </label>
+        )}
       </div>
 
       <nav
+        id={isDrawer ? "drawer-vm-list" : "sidebar-vm-list"}
+        aria-label="Registered VMs"
+        hidden={!listExpanded}
         ref={isDrawer ? undefined : navRef}
-        className="flex-1 space-y-1 overflow-y-auto px-2 pt-0.5 pb-4"
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-4 pt-0.5"
       >
         {servers.length === 0 ? (
           <div className="rounded-lg border border-dashed border-subtle p-4 text-center text-xs text-muted">
             No servers added yet. Click &ldquo;Add Server&rdquo; to register your first Linux VM.
           </div>
+        ) : visibleServers.length === 0 ? (
+          <p className="p-3 text-center text-xs text-muted">No matching servers.</p>
         ) : (
-          servers.map((server, index) => {
+          visibleServers.map((server, index) => {
             const isSelected = server.id === selectedServerId;
             const status = onlineStatus[server.id] ?? "unknown";
-            const isDraggingThis = !isDrawer && dragState?.serverId === server.id;
+            const canDrag = !isDrawer && !search && servers.length > 1;
+            const isDraggingThis = canDrag && dragState?.serverId === server.id;
             const showIndicatorBefore =
-              !isDrawer && showDropIndicator && dragState.dropIndex === index;
+              canDrag && showDropIndicator && dragState.dropIndex === index;
             const showIndicatorAfter =
-              !isDrawer &&
+              canDrag &&
               showDropIndicator &&
               index === servers.length - 1 &&
               dragState.dropIndex === servers.length;
-            const canDrag = !isDrawer && servers.length > 1;
-
             return (
               <div
                 key={server.id}
@@ -393,9 +422,9 @@ export function Sidebar({
                 <button
                   type="button"
                   onPointerDown={
-                    isDrawer
-                      ? undefined
-                      : (e) => handleCardPointerDown(e, server.id, index)
+                    canDrag
+                      ? (e) => handleCardPointerDown(e, server.id, index)
+                      : undefined
                   }
                   onClick={() => {
                     if (!isDrawer && suppressClickRef.current) {
@@ -449,9 +478,9 @@ export function Sidebar({
                         }
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           status === "online"
-                            ? "bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/70"
+                            ? "bg-success shadow-[0_0_6px] shadow-success/70"
                             : status === "offline"
-                            ? "bg-rose-500"
+                            ? "bg-danger"
                             : "bg-muted"
                         }`}
                       />
@@ -462,12 +491,12 @@ export function Sidebar({
                         {server.username}@{server.host}
                       </span>
                       {server.dockerInstalled ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400 ring-1 ring-sky-500/30">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 text-[10px] font-medium text-info ring-1 ring-info/30">
                           <Container className="h-3 w-3" />
                           Docker
                         </span>
                       ) : (
-                        <span className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-400 ring-1 ring-amber-500/20">
+                        <span className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning ring-1 ring-warning/20">
                           No Docker
                         </span>
                       )}
@@ -490,7 +519,9 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="space-y-1.5 border-t border-subtle px-3 py-2">
+      <div className={`mt-auto shrink-0 space-y-1.5 border-t border-subtle px-3 py-2 ${
+        isDrawer ? "[@media(max-height:540px)]:grid [@media(max-height:540px)]:grid-cols-2 [@media(max-height:540px)]:gap-1 [@media(max-height:540px)]:space-y-0" : ""
+      }`}>
         <button
           type="button"
           onClick={() => {
@@ -532,11 +563,11 @@ export function Sidebar({
         </button>
 
         {isDrawer && (
-          <div className="pt-1">
-            <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+          <div className="pt-1 [@media(max-height:540px)]:col-span-2 [@media(max-height:540px)]:pt-0">
+            <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted [@media(max-height:540px)]:hidden">
               Theme
             </p>
-            <div className="grid grid-cols-2 gap-1 rounded-lg border border-subtle bg-card/60 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-subtle bg-card/60 p-1 [@media(max-height:540px)]:grid-cols-4">
               {THEMES.map((t) => {
                 const active = t.id === currentTheme;
                 return (
@@ -545,6 +576,7 @@ export function Sidebar({
                     type="button"
                     onClick={() => onSelectTheme(t.id)}
                     aria-pressed={active}
+                    title={t.name}
                     className={`flex min-h-[34px] items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                       active
                         ? "bg-elevated text-primary ring-1 ring-accent/40"
@@ -552,7 +584,7 @@ export function Sidebar({
                     }`}
                   >
                     <t.icon className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>{t.id === "midnight" ? "Midnight" : t.name}</span>
+                    <span className="[@media(max-height:540px)]:sr-only">{t.id === "midnight" ? "Midnight" : t.name}</span>
                   </button>
                 );
               })}
@@ -562,7 +594,7 @@ export function Sidebar({
       </div>
 
       <div
-        className={`border-t border-subtle bg-sidebar px-3 pt-3 ${
+        className={`shrink-0 border-t border-subtle bg-sidebar px-3 pt-3 ${
           isDrawer ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "pb-3"
         }`}
       >
@@ -620,13 +652,14 @@ export function Sidebar({
   return (
     <>
       {/* Desktop fixed left sidebar */}
-      <aside className="hidden h-full w-72 shrink-0 flex-col border-r border-subtle bg-sidebar lg:flex">
+      <aside className="hidden h-dvh w-72 shrink-0 flex-col border-r border-subtle bg-sidebar lg:flex">
         {renderSidebarContent(false)}
       </aside>
 
       {/* Mobile slide-over navigation drawer */}
       <div
         aria-hidden={!mobileOpen}
+        inert={!mobileOpen}
         className={`fixed inset-0 z-50 lg:hidden transition-opacity duration-200 ${
           mobileOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
         }`}

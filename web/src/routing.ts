@@ -19,6 +19,7 @@ const AUTH_PATHS = new Set([
 
 export type AppRoute =
   | { kind: "overview"; canonicalPath: "/overview" }
+  | { kind: "servers"; canonicalPath: "/servers" }
   | {
       kind: "server";
       serverId: string;
@@ -66,6 +67,10 @@ export function parseAppRoute(pathname: string): AppRoute {
 
   if (cleanPath === "/overview") {
     return { kind: "overview", canonicalPath: "/overview" };
+  }
+
+  if (cleanPath === "/servers") {
+    return { kind: "servers", canonicalPath: "/servers" };
   }
 
   if (cleanPath === "/audit") {

@@ -1,38 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowRight,
   AlertTriangle,
   CheckCircle2,
   Clock,
   Code2,
-  Container,
   Cpu,
   GitBranch,
-  HardDrive,
   Layers,
   Loader2,
-  MemoryStick,
   Package,
   Plus,
   RefreshCw,
   Server as ServerIcon,
-  ShieldCheck,
   SlidersHorizontal,
-  Terminal,
   UserPlus,
   Video,
-  WifiOff,
   XCircle,
 } from "lucide-react";
 import { overviewApi } from "../api";
-import type { OverviewAlert, OverviewResponse, OverviewServer } from "../types";
+import type { OverviewAlert, OverviewResponse, OverviewServer, Server } from "../types";
+import { AllServersPage } from "./AllServersPage";
+import {
+  DockerStatus,
+  formatGb,
+  formatServerAddress,
+  getConnectionStatus,
+  ServerConnection,
+  ServerQuickActions,
+  usageTone,
+  WARNING_USAGE,
+  type ConnectionStatus,
+  type ServerActions,
+} from "./FleetServerDetails";
 
-interface OverviewPageProps {
+interface OverviewPageProps extends ServerActions {
   refreshTrigger?: number;
-  orderedServerIds?: string[];
-  onSelectServer: (serverId: string) => void;
-  onOpenTerminal: (serverId: string) => void;
-  onOpenHardening: (serverId: string) => void;
+  showAllServers: boolean;
+  registeredServers: Server[];
+  onlineStatus: Record<string, ConnectionStatus>;
+  onViewAll: () => void;
+  onBackToOverview: () => void;
   onAddServer: () => void;
   onSyncOnlineStatus: (servers: OverviewServer[]) => void;
 }
@@ -50,23 +59,6 @@ function readAutoRefresh(): boolean {
   }
 }
 
-function getBarColor(percent: number): string {
-  if (percent > 85) return "bg-rose-500";
-  if (percent >= 70) return "bg-amber-400";
-  return "bg-emerald-500";
-}
-
-function getPercentTextColor(percent: number): string {
-  if (percent > 85) return "text-rose-400";
-  if (percent >= 70) return "text-amber-300";
-  return "text-emerald-400";
-}
-
-function formatGb(gb: number): string {
-  if (gb >= 100) return gb.toFixed(0);
-  return gb.toFixed(1);
-}
-
 function formatRelativeTime(isoDate: string): string {
   const ts = new Date(isoDate).getTime();
   if (Number.isNaN(ts)) return isoDate;
@@ -81,48 +73,11 @@ function formatRelativeTime(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString();
 }
 
-function ResourceRow({
-  icon,
-  label,
-  percent,
-  detail,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  percent: number;
-  detail?: string;
-}) {
-  const clamped = Math.min(100, Math.max(0, percent));
-
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between text-[11px]">
-        <span className="inline-flex items-center gap-1.5 font-medium text-secondary">
-          {icon}
-          {label}
-        </span>
-        <div className="flex items-center gap-2 font-mono tabular-nums">
-          {detail && <span className="text-muted">{detail}</span>}
-          <span className={`font-semibold ${getPercentTextColor(percent)}`}>
-            {percent.toFixed(1)}%
-          </span>
-        </div>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${getBarColor(percent)}`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
 function DeploymentStatusBadge({ status }: { status: string }) {
   const normalized = status.toLowerCase();
   if (normalized === "success" || normalized === "running") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+      <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success ring-1 ring-success/30">
         <CheckCircle2 className="h-3 w-3" />
         {status}
       </span>
@@ -130,7 +85,7 @@ function DeploymentStatusBadge({ status }: { status: string }) {
   }
   if (normalized === "failed") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-400 ring-1 ring-rose-500/30">
+      <span className="inline-flex items-center gap-1 rounded-full bg-danger/15 px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger/30">
         <XCircle className="h-3 w-3" />
         {status}
       </span>
@@ -145,7 +100,7 @@ function DeploymentStatusBadge({ status }: { status: string }) {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-accent/30">
+    <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent-text ring-1 ring-accent/30">
       <Loader2 className="h-3 w-3 animate-spin" />
       {status}
     </span>
@@ -154,7 +109,11 @@ function DeploymentStatusBadge({ status }: { status: string }) {
 
 export function OverviewPage({
   refreshTrigger = 0,
-  orderedServerIds,
+  showAllServers,
+  registeredServers,
+  onlineStatus,
+  onViewAll,
+  onBackToOverview,
   onSelectServer,
   onOpenTerminal,
   onOpenHardening,
@@ -169,6 +128,7 @@ export function OverviewPage({
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
+  const requestIdRef = useRef(0);
   const alertsContainerRef = useRef<HTMLDivElement | null>(null);
   const onSyncRef = useRef(onSyncOnlineStatus);
   onSyncRef.current = onSyncOnlineStatus;
@@ -178,25 +138,27 @@ export function OverviewPage({
 
   const fetchOverview = useCallback(async (mode: RefreshMode) => {
     if (inFlightRef.current && mode !== "all") return;
+    const requestId = ++requestIdRef.current;
+    const isCurrent = () => mountedRef.current && requestId === requestIdRef.current;
     inFlightRef.current = true;
     if (mode === "all") setRefreshing(true);
 
     try {
       const res = await overviewApi.get(mode);
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       setData(res);
       setError(null);
       // Cached entries have no live SSH status; don't overwrite the sidebar with them.
       onSyncRef.current(res.servers.filter((s) => s.statusKnown));
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : "Failed to load fleet overview.");
     } finally {
-      if (mountedRef.current) {
+      if (isCurrent()) {
         setInitialLoading(false);
         setRefreshing(false);
       }
-      inFlightRef.current = false;
+      if (requestId === requestIdRef.current) inFlightRef.current = false;
     }
   }, []);
 
@@ -275,20 +237,23 @@ export function OverviewPage({
   }, [alertsOpen]);
 
   const summary = data?.summary;
-  const servers = useMemo(() => {
-    const rawServers = data?.servers ?? [];
-    if (!orderedServerIds || orderedServerIds.length === 0) {
-      return rawServers;
-    }
-    const orderMap = new Map(orderedServerIds.map((id, idx) => [id, idx]));
-    return [...rawServers].sort((a, b) => {
-      const idxA = orderMap.get(a.id) ?? Number.MAX_SAFE_INTEGER;
-      const idxB = orderMap.get(b.id) ?? Number.MAX_SAFE_INTEGER;
-      return idxA - idxB;
-    });
-  }, [data?.servers, orderedServerIds]);
   const recentActivity = data?.recentActivity ?? [];
   const alerts: OverviewAlert[] = summary?.alerts ?? [];
+  const overviewServers = data?.servers;
+  const visibleServers = useMemo(() => {
+    const order = new Map(registeredServers.map((server) => [server.id, server.sortOrder]));
+    const attention = new Set(summary?.alerts.map((alert) => alert.serverId));
+    const rows = (overviewServers ?? []).map((server) => {
+      const status = getConnectionStatus(server, onlineStatus[server.id]);
+      const needsAttention = status === "offline" || attention.has(server.id) ||
+        (server.hasMetrics && Math.max(server.cpuPercent, server.ramPercent, server.diskPercent) >= WARNING_USAGE);
+      return { server, status, needsAttention };
+    });
+    const sortOrder = (id: string) => order.get(id) ?? Number.MAX_SAFE_INTEGER;
+    return rows.sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention) ||
+      sortOrder(a.server.id) - sortOrder(b.server.id)).slice(0, 6);
+  }, [overviewServers, onlineStatus, registeredServers, summary?.alerts]);
+  const serverCount = summary?.totalServers ?? registeredServers.length;
   const hasCriticalAlert = alerts.some((a) => a.severity === "critical");
   const unreachableCount = (data?.servers ?? []).filter(
     (s) => s.statusKnown && !s.isOnline
@@ -300,6 +265,24 @@ export function OverviewPage({
     unreachableCount === 0 &&
     uncheckedCount === 0;
   const someOffline = unreachableCount > 0;
+
+  if (showAllServers) {
+    return (
+      <AllServersPage
+        registeredServers={registeredServers}
+        snapshots={overviewServers ?? []}
+        onlineStatus={onlineStatus}
+        initialLoading={initialLoading}
+        refreshing={refreshing}
+        error={error}
+        onRefresh={() => void fetchOverview("all")}
+        onBack={onBackToOverview}
+        onSelectServer={onSelectServer}
+        onOpenTerminal={onOpenTerminal}
+        onOpenHardening={onOpenHardening}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -333,8 +316,8 @@ export function OverviewPage({
               }`}
             >
               <span
-                className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${
-                  autoRefresh ? "translate-x-3.5" : "translate-x-0.5"
+                className={`inline-block h-3 w-3 rounded-full shadow transition-transform ${
+                  autoRefresh ? "translate-x-3.5 bg-accent-foreground" : "translate-x-0.5 bg-primary"
                 }`}
               />
             </span>
@@ -355,7 +338,7 @@ export function OverviewPage({
           <button
             type="button"
             onClick={onAddServer}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover active:bg-accent cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Server
@@ -366,15 +349,15 @@ export function OverviewPage({
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-6xl space-y-6">
           {error && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs text-danger">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-danger" />
                 <span>{error}</span>
               </div>
               <button
                 type="button"
                 onClick={() => void fetchOverview("all")}
-                className="rounded-md bg-rose-500/20 px-2.5 py-1 font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                className="rounded-md bg-danger/20 px-2.5 py-1 font-medium text-danger hover:bg-danger/30 cursor-pointer"
               >
                 Retry
               </button>
@@ -407,10 +390,10 @@ export function OverviewPage({
                   <span
                     className={`h-2 w-2 rounded-full ${
                       allOnline
-                        ? "bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/70"
+                        ? "bg-success shadow-[0_0_6px] shadow-success/70"
                         : someOffline
-                        ? "bg-rose-500 shadow-[0_0_6px] shadow-rose-500/70"
-                        : "bg-slate-600"
+                        ? "bg-danger shadow-[0_0_6px] shadow-danger/70"
+                        : "bg-muted"
                     }`}
                   />
                 </div>
@@ -418,9 +401,9 @@ export function OverviewPage({
                   <span
                     className={`text-xl font-semibold tabular-nums ${
                       allOnline
-                        ? "text-emerald-400"
+                        ? "text-success"
                         : someOffline
-                        ? "text-rose-400"
+                        ? "text-danger"
                         : "text-primary"
                     }`}
                   >
@@ -443,7 +426,7 @@ export function OverviewPage({
               <div className="rounded-xl border border-subtle bg-card/70 p-4">
                 <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                   <span className="inline-flex items-center gap-1.5">
-                    <Layers className="h-3.5 w-3.5 text-sky-400" />
+                    <Layers className="h-3.5 w-3.5 text-info" />
                     Workloads
                   </span>
                 </div>
@@ -471,7 +454,7 @@ export function OverviewPage({
               <div className="rounded-xl border border-subtle bg-card/70 p-4">
                 <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                   <span className="inline-flex items-center gap-1.5">
-                    <Cpu className="h-3.5 w-3.5 text-violet-400" />
+                    <Cpu className="h-3.5 w-3.5 text-accent-text" />
                     Cluster Resources
                   </span>
                 </div>
@@ -479,7 +462,7 @@ export function OverviewPage({
                   <span
                     className={`text-xl font-semibold ${
                       (summary?.onlineServers ?? 0) > 0
-                        ? getPercentTextColor(summary?.avgCpuPercent ?? 0)
+                        ? usageTone(summary?.avgCpuPercent ?? 0).text
                         : "text-secondary"
                     }`}
                   >
@@ -511,18 +494,18 @@ export function OverviewPage({
                     alerts.length === 0
                       ? "border-subtle bg-card/70 cursor-default"
                       : hasCriticalAlert
-                      ? "border-rose-500/40 bg-rose-500/5 hover:border-rose-500/60 cursor-pointer"
-                      : "border-amber-500/40 bg-amber-500/5 hover:border-amber-500/60 cursor-pointer"
+                      ? "border-danger/40 bg-danger/5 hover:border-danger/60 cursor-pointer"
+                      : "border-warning/40 bg-warning/5 hover:border-warning/60 cursor-pointer"
                   }`}
                 >
                   <div className="flex items-center justify-between text-[11px] font-medium text-secondary">
                     <span className="inline-flex items-center gap-1.5">
                       {alerts.length === 0 ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                       ) : (
                         <AlertTriangle
                           className={`h-3.5 w-3.5 ${
-                            hasCriticalAlert ? "text-rose-400" : "text-amber-400"
+                            hasCriticalAlert ? "text-danger" : "text-warning"
                           }`}
                         />
                       )}
@@ -537,7 +520,7 @@ export function OverviewPage({
 
                   {alerts.length === 0 ? (
                     <>
-                      <div className="mt-2 text-base font-semibold text-emerald-400">
+                      <div className="mt-2 text-base font-semibold text-success">
                         All systems nominal
                       </div>
                       <p className="mt-1 text-[11px] text-muted">
@@ -549,7 +532,7 @@ export function OverviewPage({
                       <div className="mt-2 flex items-baseline gap-1.5">
                         <span
                           className={`text-xl font-semibold tabular-nums ${
-                            hasCriticalAlert ? "text-rose-400" : "text-amber-300"
+                            hasCriticalAlert ? "text-danger" : "text-warning"
                           }`}
                         >
                           {alerts.length}
@@ -584,8 +567,8 @@ export function OverviewPage({
                           <span
                             className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
                               alert.severity === "critical"
-                                ? "bg-rose-500"
-                                : "bg-amber-400"
+                                ? "bg-danger"
+                                : "bg-warning"
                             }`}
                           />
                           <div className="min-w-0 flex-1">
@@ -609,8 +592,19 @@ export function OverviewPage({
           <section>
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
-                Servers ({servers.length})
+                Servers ({serverCount})
               </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setAlertsOpen(false);
+                  onViewAll();
+                }}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-subtle bg-elevated/60 px-3 text-xs font-medium text-secondary transition hover:border-strong hover:text-primary cursor-pointer"
+              >
+                View all ({serverCount})
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </button>
             </div>
 
             {initialLoading ? (
@@ -624,15 +618,12 @@ export function OverviewPage({
                       <div className="h-4 w-36 rounded bg-elevated" />
                       <div className="h-5 w-20 rounded bg-elevated" />
                     </div>
-                    <div className="mt-4 space-y-3">
-                      <div className="h-3 w-full rounded bg-elevated" />
-                      <div className="h-3 w-full rounded bg-elevated" />
-                      <div className="h-3 w-full rounded bg-elevated" />
-                    </div>
+                    <div className="mt-3 h-3 w-48 max-w-full rounded bg-elevated" />
+                    <div className="mt-4 h-6 w-full rounded bg-elevated" />
                   </div>
                 ))}
               </div>
-            ) : servers.length === 0 ? (
+            ) : visibleServers.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-subtle bg-card/40 px-6 py-12 text-center">
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-card ring-1 ring-subtle">
                   <ServerIcon className="h-6 w-6 text-accent-text" />
@@ -646,7 +637,7 @@ export function OverviewPage({
                 <button
                   type="button"
                   onClick={onAddServer}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-foreground transition hover:bg-accent-hover cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add Your First Server
@@ -654,183 +645,82 @@ export function OverviewPage({
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {servers.map((server) => (
-                  <div
+                {visibleServers.map(({ server, status }) => (
+                  <article
                     key={server.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onSelectServer(server.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onSelectServer(server.id);
-                      }
-                    }}
-                    className="group flex flex-col justify-between rounded-xl border border-subtle bg-card/70 p-4 transition hover:border-strong hover:bg-card focus:outline-none focus:ring-2 focus:ring-accent/50 cursor-pointer"
+                    className="relative flex min-w-0 flex-col justify-between rounded-xl border border-subtle bg-card/70 p-3.5 transition hover:border-strong hover:bg-card"
                   >
-                    {/* Card Header */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            title={
-                              !server.statusKnown
-                                ? "Not checked over SSH (cached)"
-                                : server.isOnline
-                                ? "SSH Online"
-                                : "SSH Unreachable"
-                            }
-                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                              !server.statusKnown
-                                ? "bg-elevated ring-1 ring-strong"
-                                : server.isOnline
-                                ? "bg-emerald-400 shadow-[0_0_7px] shadow-emerald-400/75"
-                                : "bg-rose-500 shadow-[0_0_7px] shadow-rose-500/60"
-                            }`}
-                          />
-                          <h4 className="truncate text-sm font-semibold text-primary group-hover:text-indigo-300 transition">
+                    <button
+                      type="button"
+                      onClick={() => onSelectServer(server.id)}
+                      className="group min-w-0 rounded-md text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent cursor-pointer"
+                    >
+                      <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="min-w-0 truncate text-sm font-semibold text-primary group-hover:text-accent-text">
                             {server.name}
-                          </h4>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-4.5 text-[11px] text-secondary">
-                          <span className="font-mono">
-                            {server.host}
-                            {server.port !== 22 ? `:${server.port}` : ""}
                           </span>
-                          {server.isOnline && server.statusKnown && server.uptime && (
-                            <span className="inline-flex items-center gap-1 text-muted">
-                              <Clock className="h-3 w-3" />
-                              up {server.uptime}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {server.isDockerInstalled ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-400 ring-1 ring-sky-500/30">
-                          <Container className="h-3 w-3" />
-                          Docker Ready
+                          <ServerConnection status={status} error={server.errorMessage} />
                         </span>
-                      ) : (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-400 ring-1 ring-amber-500/25">
-                          No Docker
+                        <DockerStatus ready={server.isDockerInstalled} />
+                      </span>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-secondary">
+                        <span className="break-all font-mono">
+                          {server.port === 22 ? server.host : formatServerAddress(server.host, server.port)}
                         </span>
-                      )}
-                    </div>
-
-                    {/* Resource Bars or Offline State */}
-                    <div className="my-4">
-                      {server.hasMetrics && server.isOnline ? (
-                        <div className="space-y-2.5">
+                        {server.uptime && (
+                          <span className="inline-flex items-center gap-1 text-muted">
+                            <Clock className="size-3" aria-hidden="true" />
+                            up {server.uptime}
+                          </span>
+                        )}
+                      </span>
+                      {server.hasMetrics ? (
+                        <span className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-secondary tabular-nums">
+                          <span className="whitespace-nowrap">CPU <strong className={usageTone(server.cpuPercent).text}>{server.cpuPercent.toFixed(1)}%</strong></span>
+                          <span aria-hidden="true" className="text-muted">·</span>
+                          <span className="whitespace-nowrap">RAM <strong className={usageTone(server.ramPercent).text}>{server.ramPercent.toFixed(1)}%</strong></span>
+                          <span aria-hidden="true" className="text-muted">·</span>
+                          <span className="whitespace-nowrap">Disk <strong className={usageTone(server.diskPercent).text}>{server.diskPercent.toFixed(1)}%</strong></span>
                           {!server.statusKnown && (
-                            <p
-                              title={
-                                server.metricsUpdatedAt
-                                  ? `Last measured ${new Date(server.metricsUpdatedAt).toLocaleString()}`
-                                  : undefined
-                              }
+                            <span
+                              title={server.metricsUpdatedAt ? `Last measured ${new Date(server.metricsUpdatedAt).toLocaleString()}` : undefined}
                               className="text-[10px] text-muted"
                             >
-                              cached
-                              {server.metricsUpdatedAt
-                                ? ` · ${formatRelativeTime(server.metricsUpdatedAt)}`
-                                : ""}
-                            </p>
+                              · Cached
+                            </span>
                           )}
-                          <ResourceRow
-                            icon={<Cpu className="h-3 w-3 text-accent-text" />}
-                            label="CPU"
-                            percent={server.cpuPercent}
-                          />
-                          <ResourceRow
-                            icon={<MemoryStick className="h-3 w-3 text-sky-400" />}
-                            label="RAM"
-                            percent={server.ramPercent}
-                            detail={`${formatGb(server.ramUsedGb)} / ${formatGb(server.ramTotalGb)} GB`}
-                          />
-                          <ResourceRow
-                            icon={<HardDrive className="h-3 w-3 text-violet-400" />}
-                            label="Disk"
-                            percent={server.diskPercent}
-                            detail={`${formatGb(server.diskUsedGb)} / ${formatGb(server.diskTotalGb)} GB`}
-                          />
-                        </div>
-                      ) : !server.statusKnown ? (
-                        <div className="flex flex-col items-center justify-center rounded-lg border border-subtle bg-elevated/30 px-4 py-6 text-center">
-                          <Clock className="h-5 w-5 text-muted" />
-                          <p className="mt-1.5 text-xs font-medium text-secondary">
-                            No metrics yet
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-muted">
-                            Press Refresh to measure over SSH
-                          </p>
-                        </div>
+                        </span>
                       ) : (
-                        <div className="flex flex-col items-center justify-center rounded-lg border border-rose-500/20 bg-rose-500/5 px-4 py-6 text-center">
-                          <WifiOff className="h-5 w-5 text-rose-400" />
-                          <p className="mt-1.5 text-xs font-medium text-rose-300">
-                            Offline / Unreachable
-                          </p>
-                          {server.errorMessage && (
-                            <p
-                              title={server.errorMessage}
-                              className="mt-0.5 max-w-full truncate text-[11px] text-muted"
-                            >
-                              {server.errorMessage}
-                            </p>
-                          )}
-                        </div>
+                        <span className="mt-2 block text-xs text-muted">
+                          {status === "offline" ? "SSH unreachable" : "No metrics yet"}
+                        </span>
                       )}
-                    </div>
+                    </button>
 
-                    {/* Card Footer */}
-                    <div className="flex items-center justify-between border-t border-subtle/80 pt-3">
-                      <div className="flex items-center gap-3 text-xs text-secondary">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-subtle/80 pt-2">
+                      <div className="flex items-center gap-2 text-xs text-secondary tabular-nums">
                         <span className="inline-flex items-center gap-1">
-                          <Code2 className="h-3.5 w-3.5 text-muted" />
-                          <span className="font-medium text-primary tabular-nums">
-                            {server.appsCount}
-                          </span>{" "}
+                          <Code2 className="size-3.5 text-muted" aria-hidden="true" />
+                          <span className="font-medium text-primary">{server.appsCount}</span>
                           {server.appsCount === 1 ? "App" : "Apps"}
                         </span>
-                        <span className="text-muted">·</span>
+                        <span className="text-muted" aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
-                          <Layers className="h-3.5 w-3.5 text-muted" />
-                          <span className="font-medium text-primary tabular-nums">
-                            {server.servicesCount}
-                          </span>{" "}
+                          <Layers className="size-3.5 text-muted" aria-hidden="true" />
+                          <span className="font-medium text-primary">{server.servicesCount}</span>
                           {server.servicesCount === 1 ? "Service" : "Services"}
                         </span>
                       </div>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenTerminal(server.id);
-                          }}
-                          title="Open Web Terminal"
-                          aria-label={`Open Web Terminal for ${server.name}`}
-                          className="rounded-lg border border-subtle bg-elevated/60 p-1.5 text-secondary transition hover:border-strong hover:bg-elevated hover:text-indigo-300 cursor-pointer"
-                        >
-                          <Terminal className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenHardening(server.id);
-                          }}
-                          title="Server Setup & Health"
-                          aria-label={`Open Server Setup & Health for ${server.name}`}
-                          className="rounded-lg border border-subtle bg-elevated/60 p-1.5 text-secondary transition hover:border-strong hover:bg-elevated hover:text-emerald-300 cursor-pointer"
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                        </button>
+                      <div className="relative">
+                        <ServerQuickActions
+                          server={server}
+                          onOpenTerminal={onOpenTerminal}
+                          onOpenHardening={onOpenHardening}
+                        />
                       </div>
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )}
