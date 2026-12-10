@@ -345,10 +345,11 @@ export function OverviewPage({
             type="button"
             onClick={() => void fetchOverview("all")}
             disabled={refreshing}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated/80 px-3 py-1.5 text-xs font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
+            title="Refresh all servers"
+            aria-label="Refresh all servers"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
-            Refresh
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
           </button>
 
           <button

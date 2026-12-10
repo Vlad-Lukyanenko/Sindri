@@ -354,12 +354,11 @@ export function ServerMetricsBar({
           type="button"
           onClick={() => void fetchMetrics(true)}
           disabled={refreshing}
-          title="Refresh CPU, memory & disk metrics"
-          aria-label="Refresh CPU, memory & disk metrics"
-          className="inline-flex items-center gap-1.5 rounded-md border border-strong bg-elevated px-2 py-1 text-[11px] font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+          title="Refresh system metrics"
+          aria-label="Refresh system metrics"
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-strong bg-elevated text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
         >
-          <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-          Refresh
+          <RefreshCw className={`h-3 w-3 shrink-0 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
         </button>
       </div>
     </div>

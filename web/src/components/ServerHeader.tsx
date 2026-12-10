@@ -200,10 +200,11 @@ export function ServerHeader({
             type="button"
             onClick={onRefresh}
             disabled={refreshing}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-strong bg-elevated px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+            title="Refresh server status & containers"
+            aria-label="Refresh server status & containers"
+            className="inline-flex min-h-[34px] min-w-[34px] shrink-0 items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            Refresh
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
           </button>
 
           <button
@@ -460,12 +461,14 @@ export function ServerHeader({
           )}
 
           <button
+            type="button"
             onClick={onRefresh}
             disabled={refreshing}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+            title="Refresh server status & containers"
+            aria-label="Refresh server status & containers"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-strong bg-elevated p-1.5 text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            Refresh
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? "animate-spin text-accent-text" : ""}`} />
           </button>
 
           <button

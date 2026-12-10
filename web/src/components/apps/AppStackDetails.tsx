@@ -47,11 +47,11 @@ function StackContainerChips({
 function RefreshStackButton({
   checking,
   onRefresh,
-  title,
+  title = "Refresh stack status",
 }: {
   checking: boolean;
   onRefresh: () => void;
-  title: string;
+  title?: string;
 }) {
   return (
     <button
@@ -59,10 +59,10 @@ function RefreshStackButton({
       disabled={checking}
       onClick={onRefresh}
       title={title}
-      className="inline-flex shrink-0 items-center gap-1 rounded border border-strong bg-card px-1.5 py-0.5 text-[11px] text-secondary transition hover:border-accent/50 hover:text-primary disabled:opacity-50 cursor-pointer"
+      aria-label={title}
+      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-strong bg-card text-secondary transition hover:border-accent/50 hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
     >
-      <RefreshCw className={`h-3 w-3 text-accent-text ${checking ? "animate-spin" : ""}`} />
-      Refresh
+      <RefreshCw className={`h-3 w-3 shrink-0 text-accent-text ${checking ? "animate-spin" : ""}`} />
     </button>
   );
 }
@@ -120,7 +120,7 @@ export function NextcloudDetails({
             containers={meta.containers}
           />
           {onRefresh && (
-            <RefreshStackButton checking={checking} onRefresh={onRefresh} title="Refresh stack health" />
+            <RefreshStackButton checking={checking} onRefresh={onRefresh} />
           )}
         </div>
       )}
@@ -153,7 +153,7 @@ export function MattermostDetails({
             containers={meta.containers}
           />
           {onRefresh && (
-            <RefreshStackButton checking={checking} onRefresh={onRefresh} title="Refresh stack health" />
+            <RefreshStackButton checking={checking} onRefresh={onRefresh} />
           )}
         </div>
       )}
@@ -233,7 +233,7 @@ export function MatrixDetails({
             })}
           </div>
           {onRefresh && (
-            <RefreshStackButton checking={checking} onRefresh={onRefresh} title="Refresh container health" />
+            <RefreshStackButton checking={checking} onRefresh={onRefresh} />
           )}
         </div>
       )}
