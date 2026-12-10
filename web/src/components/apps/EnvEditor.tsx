@@ -72,7 +72,7 @@ export function EnvEditor({
               type="button"
               onClick={() => setAllEnvRevealed(!allEnvRevealed)}
               title={allEnvRevealed ? "Mask all values" : "Reveal all values"}
-              className="inline-flex items-center gap-1 rounded-md border border-strong bg-card px-2 py-1 text-[11px] font-medium text-secondary transition hover:text-primary cursor-pointer"
+              className="inline-flex min-w-[5.5rem] items-center justify-center gap-1 rounded-md border border-strong bg-card px-2 py-1 text-[11px] font-medium text-secondary transition hover:text-primary cursor-pointer"
             >
               {allEnvRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               {allEnvRevealed ? "Hide All" : "Show All"}
@@ -82,7 +82,7 @@ export function EnvEditor({
             <button
               type="button"
               onClick={() => void onToggleLink()}
-              className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition hover:bg-accent-hover/20 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent-text transition hover:bg-accent-hover/20 cursor-pointer"
             >
               <Link2 className="h-3 w-3" />
               + Link Service
@@ -92,7 +92,7 @@ export function EnvEditor({
       </div>
 
       {linkSuccess && (
-        <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+        <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-success/30 bg-success/10 px-3 py-1.5 text-xs text-success">
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span>{linkSuccess}</span>
         </div>
@@ -132,13 +132,13 @@ export function EnvEditor({
                     aria-label="Variable value"
                     className="min-w-0 flex-1 rounded-md border border-strong bg-input px-2 py-1.5 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none"
                   />
-                  <div className="flex shrink-0 items-center gap-0.5">
+                  <div className="flex shrink-0 items-center gap-0.5 w-20 justify-end">
                     <button
                       type="button"
                       onClick={() => updateEnvRow(row.id, { revealed: !row.revealed })}
                       title={row.revealed ? "Hide value" : "Show value"}
                       aria-label={row.revealed ? "Hide value" : "Show value"}
-                      className="rounded p-1 text-secondary transition hover:bg-elevated hover:text-primary cursor-pointer"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition hover:bg-elevated hover:text-primary cursor-pointer"
                     >
                       {row.revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
@@ -147,7 +147,7 @@ export function EnvEditor({
                       onClick={() => void handleCopyEnvValue(row)}
                       title={copiedRowId === row.id ? "Copied" : "Copy value"}
                       aria-label="Copy value"
-                      className={`rounded p-1 transition hover:bg-elevated cursor-pointer ${
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded transition hover:bg-elevated cursor-pointer ${
                         copiedRowId === row.id ? "text-success" : "text-secondary hover:text-primary"
                       }`}
                     >
@@ -162,7 +162,7 @@ export function EnvEditor({
                       onClick={() => removeEnvRow(row.id)}
                       title="Remove variable"
                       aria-label="Remove variable"
-                      className="rounded p-1 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition hover:bg-danger/20 hover:text-danger cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -184,7 +184,7 @@ export function EnvEditor({
                     onClick={() => removeEnvRow(row.id)}
                     title="Remove line"
                     aria-label="Remove line"
-                    className="rounded p-1 text-secondary transition hover:bg-rose-500/20 hover:text-rose-400 cursor-pointer"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition hover:bg-danger/20 hover:text-danger cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
