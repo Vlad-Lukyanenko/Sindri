@@ -8,6 +8,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { ApiError, authApi } from "../api";
+import { AuthCard } from "./AuthCard";
 import type { AuthConfig, AuthSession, AuthStatus } from "../types";
 
 interface GoogleCredentialResponse {
@@ -131,56 +132,6 @@ function resolveView(
     return registrationAllowed ? "register" : "login";
   }
   return "login";
-}
-
-function SindriLabLogo() {
-  return (
-    <div className="mb-6 flex flex-col items-center text-center">
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 32 32"
-        fill="none"
-        className="mb-3 h-12 w-12"
-        aria-label="SindriLab logo"
-      >
-        <rect width="32" height="32" rx="8" fill="#0F172A" />
-        <rect
-          x="0.75"
-          y="0.75"
-          width="30.5"
-          height="30.5"
-          rx="7.25"
-          stroke="#334155"
-          strokeWidth="1.5"
-        />
-        <path d="M16 5.5L18.2 8.8L16 12.1L13.8 8.8L16 5.5Z" fill="#F59E0B" />
-        <path
-          d="M6.5 14.5H25.5L22.5 18.5H19.5L21.5 24.5H10.5L12.5 18.5H9.5L6.5 14.5Z"
-          fill="url(#sindri_auth_grad)"
-        />
-        <defs>
-          <linearGradient
-            id="sindri_auth_grad"
-            x1="6.5"
-            y1="14.5"
-            x2="25.5"
-            y2="24.5"
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop stopColor="#6366F1" />
-            <stop offset="1" stopColor="#3B82F6" />
-          </linearGradient>
-        </defs>
-      </svg>
-      <h1 className="flex items-center justify-center gap-2 text-xl font-semibold tracking-tight text-primary">
-        <span>Sindri</span>
-        <span className="rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-xs font-semibold uppercase leading-none tracking-wider text-accent-text">
-          Lab
-        </span>
-      </h1>
-      <p className="mt-1 text-xs text-secondary">Infrastructure Forge</p>
-    </div>
-  );
 }
 
 interface GoogleSignInSectionProps {
@@ -395,65 +346,61 @@ export function AuthScreen({
       : null;
 
   return (
-    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-app px-4 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-primary">
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-card/95 p-7 shadow-2xl backdrop-blur-sm">
-        <SindriLabLogo />
+    <AuthCard>
+      {view === "login" && (
+        <LoginView
+          registrationAllowed={authStatus.registrationAllowed}
+          googleClientId={googleClientId}
+          flashMessage={loginFlash}
+          onClearFlash={() => setLoginFlash(null)}
+          onNavigate={onNavigate}
+          onAuthenticated={onAuthenticated}
+        />
+      )}
 
-        {view === "login" && (
-          <LoginView
-            registrationAllowed={authStatus.registrationAllowed}
-            googleClientId={googleClientId}
-            flashMessage={loginFlash}
-            onClearFlash={() => setLoginFlash(null)}
-            onNavigate={onNavigate}
-            onAuthenticated={onAuthenticated}
-          />
-        )}
+      {view === "register" && (
+        <RegisterView
+          registrationAllowed={authStatus.registrationAllowed}
+          googleClientId={googleClientId}
+          registeredEmail={registeredEmail}
+          onRegistered={(email) => setRegisteredEmail(email)}
+          onBackToLogin={() => {
+            setRegisteredEmail(null);
+            onNavigate("/login");
+          }}
+          onNavigate={onNavigate}
+          onAuthenticated={onAuthenticated}
+          onRefreshStatus={onRefreshStatus}
+        />
+      )}
 
-        {view === "register" && (
-          <RegisterView
-            registrationAllowed={authStatus.registrationAllowed}
-            googleClientId={googleClientId}
-            registeredEmail={registeredEmail}
-            onRegistered={(email) => setRegisteredEmail(email)}
-            onBackToLogin={() => {
-              setRegisteredEmail(null);
-              onNavigate("/login");
-            }}
-            onNavigate={onNavigate}
-            onAuthenticated={onAuthenticated}
-            onRefreshStatus={onRefreshStatus}
-          />
-        )}
+      {view === "verify-email" && (
+        <VerifyEmailView
+          token={tokenParam}
+          onNavigate={(path) => {
+            setLoginFlash(null);
+            onNavigate(path);
+          }}
+        />
+      )}
 
-        {view === "verify-email" && (
-          <VerifyEmailView
-            token={tokenParam}
-            onNavigate={(path) => {
-              setLoginFlash(null);
-              onNavigate(path);
-            }}
-          />
-        )}
+      {view === "forgot-password" && (
+        <ForgotPasswordView onNavigate={onNavigate} />
+      )}
 
-        {view === "forgot-password" && (
-          <ForgotPasswordView onNavigate={onNavigate} />
-        )}
-
-        {view === "reset-password" && (
-          <ResetPasswordView
-            token={tokenParam}
-            onSuccess={() => {
-              setLoginFlash(
-                "Your password has been reset. You can now sign in."
-              );
-              onNavigate("/login");
-            }}
-            onNavigate={onNavigate}
-          />
-        )}
-      </div>
-    </div>
+      {view === "reset-password" && (
+        <ResetPasswordView
+          token={tokenParam}
+          onSuccess={() => {
+            setLoginFlash(
+              "Your password has been reset. You can now sign in."
+            );
+            onNavigate("/login");
+          }}
+          onNavigate={onNavigate}
+        />
+      )}
+    </AuthCard>
   );
 }
 

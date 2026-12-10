@@ -18,7 +18,8 @@ public sealed record SystemSettingsSnapshot(
     bool GoogleClientIdFromEnv,
     bool AdminEmailsFromEnv,
     bool HasGoogleClientSecret,
-    bool GoogleClientSecretFromEnv);
+    bool GoogleClientSecretFromEnv,
+    bool? AllowRegistration);
 
 /// <summary>
 /// Reads and persists the global SystemSettings row, resolving SQLite → environment
@@ -48,8 +49,12 @@ public sealed class SystemSettingsService(
             GoogleClientIdFromEnv: dbClientId is null && envClientId is not null,
             AdminEmailsFromEnv: dbAdminEmails is null && envAdminEmails is not null,
             HasGoogleClientSecret: dbClientSecret is not null || envClientSecret is not null,
-            GoogleClientSecretFromEnv: dbClientSecret is null && envClientSecret is not null);
+            GoogleClientSecretFromEnv: dbClientSecret is null && envClientSecret is not null,
+            AllowRegistration: row?.AllowRegistration);
     }
+
+    public bool IsRegistrationAllowed(SystemSettingsSnapshot settings) =>
+        settings.AllowRegistration ?? configuration.GetValue("Auth:AllowRegistration", true);
 
     /// <summary>
     /// Returns the effective Google OAuth Client ID and the decrypted Client Secret,

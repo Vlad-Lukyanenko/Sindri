@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddSingleton<AppStackInspector>();
 
         services.AddScoped<SystemSettingsService>();
+        services.AddScoped<InitialSetupStore>();
         services.AddScoped<BackupStorageService>();
         services.AddScoped<GoogleDriveOAuthService>();
 

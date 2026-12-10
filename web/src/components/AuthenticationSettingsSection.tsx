@@ -14,6 +14,7 @@ export function AuthenticationSettingsSection() {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [allowRegistration, setAllowRegistration] = useState(false);
 
   const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState("");
@@ -33,6 +34,7 @@ export function AuthenticationSettingsSection() {
   const [copiedOrigin, setCopiedOrigin] = useState(false);
 
   const applySettingsToForm = useCallback((settings: SystemSettings) => {
+    setAllowRegistration(settings.allowRegistration);
     setGoogleAuthEnabled(settings.googleAuthEnabled);
     setGoogleClientId(settings.googleClientId ?? "");
     setAdminEmails(settings.adminEmails ?? "");
@@ -93,6 +95,7 @@ export function AuthenticationSettingsSection() {
     setSaving(true);
     try {
       const updated = await adminApi.updateSettings({
+        allowRegistration,
         googleAuthEnabled,
         googleClientId: trimmedClientId || null,
         adminEmails: adminEmails.trim() || null,
@@ -145,6 +148,15 @@ export function AuthenticationSettingsSection() {
 
   return (
     <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+      <label className="flex items-center gap-2 rounded-xl border border-subtle bg-app/50 p-3.5 text-xs font-semibold text-primary cursor-pointer">
+        <input type="checkbox" className="accent-accent" checked={allowRegistration}
+          onChange={(event) => {
+            setAllowRegistration(event.target.checked);
+            setSaveFeedback(null);
+          }} />
+        Allow public user registration
+      </label>
+
       {/* Master switch */}
       <div
         className={`flex items-start justify-between gap-4 rounded-xl border p-3.5 transition ${

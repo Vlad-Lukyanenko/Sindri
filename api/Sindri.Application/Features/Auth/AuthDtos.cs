@@ -38,6 +38,13 @@ public sealed record UserPreferencesDto(string Theme);
 
 public sealed record RegisterRequest(string Email, string Password);
 
+public sealed record InitialSetupRequest(
+    string Email,
+    string Password,
+    bool AllowRegistration = false,
+    string? GoogleClientId = null,
+    string? Theme = null);
+
 public sealed record VerifyEmailRequest(string Token);
 
 public sealed record EmailOnlyRequest(string Email);

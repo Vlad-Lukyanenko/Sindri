@@ -4,6 +4,7 @@ import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, d
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import { useInstalledApps } from "./hooks/useInstalledApps";
 import { AuthScreen } from "./components/AuthScreen";
+import { SetupWizard } from "./components/SetupWizard";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
 import { DocsPage } from "./components/DocsPage";
@@ -69,6 +70,8 @@ interface ContainerShellTarget {
 export default function App() {
   const confirm = useConfirm();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const authStatusRequest = useRef(0);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -143,22 +146,34 @@ export default function App() {
   }, []);
 
   const refreshAuthStatus = useCallback(async () => {
+    const requestId = ++authStatusRequest.current;
     setAuthError(null);
     try {
+      const setup = await authApi.setupStatus();
+      if (requestId !== authStatusRequest.current) return;
+      if (setup.needsSetup) {
+        setAuthStatus(null);
+        setNeedsSetup(true);
+        return;
+      }
+
       const status = await authApi.status();
+      if (requestId !== authStatusRequest.current) return;
       setAuthStatus(status);
+      setNeedsSetup(false);
       if (status.isAuthenticated && isValidThemeId(status.theme)) {
         const applied = applyTheme(status.theme, true);
         setTheme(applied);
       }
     } catch (err) {
+      if (requestId !== authStatusRequest.current) return;
       setAuthError(
         err instanceof Error
           ? err.message
           : "Unable to connect to the SindriLab API."
       );
     } finally {
-      setAuthLoading(false);
+      if (requestId === authStatusRequest.current) setAuthLoading(false);
     }
   }, []);
 
@@ -205,6 +220,15 @@ export default function App() {
   }, [navigate]);
 
   const isAuthenticated = authStatus?.isAuthenticated === true;
+  const isSetupRoute = route.kind === "auth" && route.pathname === "/setup";
+
+  useEffect(() => {
+    if (needsSetup && locationState.pathname !== "/setup") {
+      navigate("/setup", true);
+    } else if (needsSetup === false && isSetupRoute && !isAuthenticated) {
+      navigate("/login", true);
+    }
+  }, [needsSetup, isSetupRoute, isAuthenticated, locationState.pathname, navigate]);
 
   const selectedServerId = route.kind === "server" ? route.serverId : null;
   const selectedServerIdRef = useRef(selectedServerId);
@@ -449,6 +473,7 @@ export default function App() {
   const handleAuthenticated = useCallback(
     (session: AuthSession) => {
       setServersLoaded(false);
+      setNeedsSetup(false);
       if (isValidThemeId(session.theme)) {
         const applied = applyTheme(session.theme, true);
         setTheme(applied);
@@ -1135,6 +1160,15 @@ export default function App() {
           <span>Loading SindriLab...</span>
         </div>
       </div>
+    );
+  }
+
+  if (needsSetup) {
+    return (
+      <SetupWizard
+        onCompleted={handleAuthenticated}
+        onRefreshStatus={refreshAuthStatus}
+      />
     );
   }
 

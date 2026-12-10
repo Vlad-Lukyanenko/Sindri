@@ -32,6 +32,7 @@ public static class AuditTargetTypes
 public static class AuditActions
 {
     // Authentication
+    public const string AuthInitialSetup = "auth.initial_setup";
     public const string AuthLogin = "auth.login";
     public const string AuthGoogleLogin = "auth.google_login";
     public const string AuthGoogleLink = "auth.google_link";

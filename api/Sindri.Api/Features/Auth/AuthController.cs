@@ -23,6 +23,7 @@ public class AuthController(
     IAuditService audit,
     IConfiguration configuration,
     SystemSettingsService systemSettings,
+    InitialSetupHandler initialSetup,
     GoogleTokenValidator googleTokenValidator,
     ILogger<AuthController> logger) : ControllerBase
 {
@@ -39,6 +40,44 @@ public class AuthController(
     private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromHours(1);
 
     [AllowAnonymous]
+    [HttpGet("setup-status")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> SetupStatus(CancellationToken ct) =>
+        Ok(new { needsSetup = await initialSetup.NeedsSetupAsync(ct) });
+
+    [AllowAnonymous]
+    [HttpPost("setup")]
+    public async Task<ActionResult<AuthSessionDto>> Setup(
+        [FromBody] InitialSetupRequest request,
+        CancellationToken ct)
+    {
+        var email = NormalizeEmail(request.Email);
+        if (!IsValidEmail(email))
+        {
+            return BadRequest(new { error = "Please enter a valid email address." });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < MinPasswordLength)
+        {
+            return BadRequest(new { error = $"Password must be at least {MinPasswordLength} characters long." });
+        }
+
+        var user = await initialSetup.ExecuteAsync(
+            request, email, NormalizeTheme(request.Theme), passwordHasher.HashPassword, ct);
+        if (user is null)
+        {
+            return Conflict(new
+            {
+                code = "SETUP_ALREADY_COMPLETED",
+                message = "Initial setup has already been completed."
+            });
+        }
+
+        await SignInUserAsync(user);
+        return Ok(new AuthSessionDto(user.Email, user.Role, user.AvatarUrl, user.Theme));
+    }
+
+    [AllowAnonymous]
     [HttpGet("config")]
     public async Task<ActionResult<AuthConfigDto>> Config(CancellationToken ct)
     {
@@ -52,8 +91,8 @@ public class AuthController(
     [HttpGet("status")]
     public async Task<ActionResult<AuthStatusDto>> Status(CancellationToken ct)
     {
-        var hasUsers = await db.Users.AnyAsync(ct);
-        var registrationAllowed = IsRegistrationAllowed();
+        var hasUsers = !await initialSetup.NeedsSetupAsync(ct);
+        var registrationAllowed = hasUsers && systemSettings.IsRegistrationAllowed(await GetSettingsAsync(ct));
 
         var isAuthenticated = false;
         string? email = null;
@@ -125,7 +164,12 @@ public class AuthController(
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken ct)
     {
-        if (!IsRegistrationAllowed())
+        if (await initialSetup.NeedsSetupAsync(ct))
+        {
+            return SetupRequired();
+        }
+
+        if (!systemSettings.IsRegistrationAllowed(await GetSettingsAsync(ct)))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "Registration is disabled." });
         }
@@ -358,6 +402,11 @@ public class AuthController(
         [FromBody] GoogleLoginRequest request,
         CancellationToken ct)
     {
+        if (await initialSetup.NeedsSetupAsync(ct))
+        {
+            return SetupRequired();
+        }
+
         var authSettings = await GetSettingsAsync(ct);
         var googleClientId = authSettings.GoogleClientId;
         var adminEmails = AdminEmailConfig.ParseList(authSettings.AdminEmails);
@@ -490,6 +539,11 @@ public class AuthController(
             else
             {
                 // 3. Provision a new Google-authenticated user
+                if (authSettings.AllowRegistration == false)
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = "Registration is disabled." });
+                }
+
                 var assignedRole = IsAdminEmailIn(adminEmails, normalizedEmail) ? UserRoles.Admin : UserRoles.User;
                 user = new AppUser
                 {
@@ -705,8 +759,12 @@ public class AuthController(
     private static bool IsAdminEmailIn(HashSet<string> adminEmails, string? email) =>
         !string.IsNullOrWhiteSpace(email) && adminEmails.Contains(email.Trim().ToLowerInvariant());
 
-    private bool IsRegistrationAllowed() =>
-        configuration.GetValue("Auth:AllowRegistration", true);
+    private ObjectResult SetupRequired() =>
+        StatusCode(StatusCodes.Status403Forbidden, new
+        {
+            code = "SETUP_REQUIRED",
+            error = "Complete initial setup at /api/auth/setup before registering."
+        });
 
     private static string NormalizeRole(string? role) =>
         string.Equals(role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase)

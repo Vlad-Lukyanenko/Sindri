@@ -64,6 +64,7 @@ export interface UserPreferences {
 }
 
 export interface SystemSettings {
+  allowRegistration: boolean;
   googleAuthEnabled: boolean;
   googleClientId: string | null;
   adminEmails: string | null;
@@ -74,6 +75,7 @@ export interface SystemSettings {
 }
 
 export interface UpdateSystemSettingsRequest {
+  allowRegistration?: boolean;
   googleAuthEnabled: boolean;
   googleClientId: string | null;
   adminEmails: string | null;

@@ -205,6 +205,19 @@ async function streamOperation<T extends { step: string }>(
 }
 
 export const authApi = {
+  setupStatus: () =>
+    request<{ needsSetup: boolean }>("/api/auth/setup-status", { cache: "no-store" }),
+  setup: (data: {
+    email: string;
+    password: string;
+    allowRegistration: boolean;
+    googleClientId?: string;
+    theme: ThemeId;
+  }) =>
+    request<AuthSession>("/api/auth/setup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
   config: async (): Promise<AuthConfig> => {
     const raw = await request<Partial<AuthConfig>>("/api/auth/config", {
       cache: "no-store",

@@ -13,14 +13,16 @@ public sealed record SystemSettingsDto(
     bool GoogleClientIdFromEnv,
     bool AdminEmailsFromEnv,
     bool HasGoogleClientSecret,
-    bool GoogleClientSecretFromEnv);
+    bool GoogleClientSecretFromEnv,
+    bool AllowRegistration);
 
 public sealed record UpdateSystemSettingsRequest(
     bool GoogleAuthEnabled,
     string? GoogleClientId = null,
     string? AdminEmails = null,
     string? GoogleClientSecret = null,
-    bool ClearGoogleClientSecret = false);
+    bool ClearGoogleClientSecret = false,
+    bool? AllowRegistration = null);
 
 [Authorize]
 [ApiController]
@@ -91,7 +93,9 @@ public class AdminSettingsController(
             && adminUsers[0].Id == userId
             && !adminSet.Contains(currentUser.Email);
 
-        if (remainingAdmins == 0 || soleAdminRemovingSelf)
+        var currentSettings = await systemSettings.GetSnapshotAsync(ct);
+        var adminEmailsChanged = !AdminEmailConfig.ParseList(currentSettings.AdminEmails).SetEquals(adminSet);
+        if (adminEmailsChanged && (remainingAdmins == 0 || soleAdminRemovingSelf))
         {
             return BadRequest(new
             {
@@ -104,6 +108,10 @@ public class AdminSettingsController(
         row.GoogleAuthEnabled = request.GoogleAuthEnabled;
         row.GoogleClientId = clientId;
         row.AdminEmails = adminEmails;
+        if (request.AllowRegistration.HasValue)
+        {
+            row.AllowRegistration = request.AllowRegistration;
+        }
 
         var secretAuditNote = "GoogleClientSecret=unchanged";
         if (request.ClearGoogleClientSecret)
@@ -136,9 +144,9 @@ public class AdminSettingsController(
     private ObjectResult Forbidden() =>
         StatusCode(StatusCodes.Status403Forbidden, new { error = "This action requires the Admin role." });
 
-    private static SystemSettingsDto ToDto(SystemSettingsSnapshot s) =>
+    private SystemSettingsDto ToDto(SystemSettingsSnapshot s) =>
         new(s.GoogleAuthEnabled, s.GoogleClientId, s.AdminEmails, s.GoogleClientIdFromEnv, s.AdminEmailsFromEnv,
-            s.HasGoogleClientSecret, s.GoogleClientSecretFromEnv);
+            s.HasGoogleClientSecret, s.GoogleClientSecretFromEnv, systemSettings.IsRegistrationAllowed(s));
 
     private static string? NormalizeAdminEmails(string? raw)
     {

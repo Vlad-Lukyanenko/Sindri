@@ -10,6 +10,9 @@ public class SystemSettings
 
     public int Id { get; set; } = SingletonId;
 
+    /// <summary>Public signup preference, or null to keep the existing configuration.</summary>
+    public bool? AllowRegistration { get; set; }
+
     /// <summary>Master switch for Google Sign-In. No environment fallback.</summary>
     public bool GoogleAuthEnabled { get; set; }
 

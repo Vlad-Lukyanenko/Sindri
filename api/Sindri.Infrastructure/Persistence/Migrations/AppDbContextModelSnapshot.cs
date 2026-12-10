@@ -683,6 +683,9 @@ namespace Sindri.Infrastructure.Persistence
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool?>("AllowRegistration")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("GoogleAuthEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

@@ -4,6 +4,7 @@ using Sindri.Application.Common;
 using Sindri.Application.Features.Alerts;
 using Sindri.Application.Features.Apps;
 using Sindri.Application.Features.Audit;
+using Sindri.Application.Features.Auth;
 using Sindri.Application.Features.Backups;
 using Sindri.Application.Features.Servers;
 using Sindri.Application.Features.Services;
@@ -27,6 +28,7 @@ public static class DependencyInjection
         // Audit feature.
         services.AddScoped<AuditService>();
         services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
+        services.AddScoped<InitialSetupHandler>();
 
         // Apps feature.
         services.AddScoped<SyncAppStatusHandler>();

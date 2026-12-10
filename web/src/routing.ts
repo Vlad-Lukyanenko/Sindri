@@ -10,6 +10,7 @@ const VALID_SERVER_TABS = new Set<ServerTab>([
 ]);
 
 const AUTH_PATHS = new Set([
+  "/setup",
   "/login",
   "/register",
   "/verify-email",
