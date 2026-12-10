@@ -14,6 +14,7 @@ WORKDIR /src
 
 COPY api/Sindri.sln ./
 COPY api/Sindri.Core/Sindri.Core.csproj ./Sindri.Core/
+COPY api/Sindri.Infrastructure/Sindri.Infrastructure.csproj ./Sindri.Infrastructure/
 COPY api/Sindri.Api/Sindri.Api.csproj ./Sindri.Api/
 RUN dotnet restore Sindri.sln
 

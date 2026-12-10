@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using DevOpsTools.Api.Data;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Alerts;

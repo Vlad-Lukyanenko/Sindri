@@ -1,5 +1,4 @@
 using DevOpsTools.Api.Features.Audit;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

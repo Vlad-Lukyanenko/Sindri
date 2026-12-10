@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sindri.Core", "Sindri.Core\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sindri.Api", "Sindri.Api\Sindri.Api.csproj", "{1FC67210-EBB8-4054-B3C1-03AE01B775E2}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sindri.Infrastructure", "Sindri.Infrastructure\Sindri.Infrastructure.csproj", "{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -41,6 +43,18 @@ Global
 		{1FC67210-EBB8-4054-B3C1-03AE01B775E2}.Release|x64.Build.0 = Release|Any CPU
 		{1FC67210-EBB8-4054-B3C1-03AE01B775E2}.Release|x86.ActiveCfg = Release|Any CPU
 		{1FC67210-EBB8-4054-B3C1-03AE01B775E2}.Release|x86.Build.0 = Release|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Debug|x64.Build.0 = Debug|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Debug|x86.Build.0 = Debug|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Release|x64.ActiveCfg = Release|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Release|x64.Build.0 = Release|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Release|x86.ActiveCfg = Release|Any CPU
+		{3E4D7A2B-9C1F-4A6E-B3D5-8C2D7F9E1A4B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

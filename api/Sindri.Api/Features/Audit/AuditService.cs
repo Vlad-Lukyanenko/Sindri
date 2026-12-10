@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using DevOpsTools.Api.Data;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DevOpsTools.Api.Features.Audit;

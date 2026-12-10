@@ -1,16 +1,12 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
-using DevOpsTools.Api.Infrastructure.Email;
-using DevOpsTools.Api.Infrastructure.Security;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +23,7 @@ public partial class ServersController(
     SecretProtector secretProtector,
     SshClientService ssh,
     HostGuardService hostGuard,
+    SshKeyBootstrapService bootstrap,
     ServerSyncService syncService,
     ServerSetupService setup,
     MonitoringControlService monitoringControl,

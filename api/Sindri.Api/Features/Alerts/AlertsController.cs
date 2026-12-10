@@ -1,4 +1,3 @@
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

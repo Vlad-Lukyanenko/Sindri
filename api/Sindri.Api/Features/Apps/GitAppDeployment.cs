@@ -1,9 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Containers;
-using DevOpsTools.Api.Infrastructure.Security;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Apps;

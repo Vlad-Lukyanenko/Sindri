@@ -1,5 +1,4 @@
 using System.Text.Json;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
 using Microsoft.AspNetCore.Authorization;

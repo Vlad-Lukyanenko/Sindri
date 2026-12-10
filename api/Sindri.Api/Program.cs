@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
@@ -10,15 +9,12 @@ using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Features.Services;
 using DevOpsTools.Api.Hubs;
-using DevOpsTools.Api.Infrastructure.Email;
-using DevOpsTools.Api.Infrastructure.Security;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
+using Sindri.Infrastructure;
 
 LoadDotEnvIfPresent(Directory.GetCurrentDirectory());
 LoadDotEnvIfPresent(Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..")));
@@ -62,22 +58,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite($"Data Source={dbPath}"));
+var connectionString = $"Data Source={dbPath}";
+builder.Services.AddInfrastructure(builder.Configuration, connectionString, keysDir);
 
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(keysDir))
-    .SetApplicationName("DevOpsTools");
-
-builder.Services.AddSingleton<SecretProtector>();
-builder.Services.AddSingleton<ISecretProtector>(sp => sp.GetRequiredService<SecretProtector>());
 builder.Services.AddSingleton<PasswordHasher<AppUser>>();
-builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
-builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
-builder.Services.AddSingleton<SshClientService>();
-builder.Services.AddSingleton<ISshRunner>(sp => sp.GetRequiredService<SshClientService>());
-builder.Services.AddSingleton<HostGuardService>();
-builder.Services.AddSingleton<DockerCommandService>();
 builder.Services.AddScoped<ServerSyncService>();
 builder.Services.AddScoped<ServerSetupService>();
 builder.Services.AddScoped<ServerProvisioningService>();
@@ -90,20 +74,6 @@ builder.Services.AddSingleton<IServiceLinkProvider, RabbitMqServiceLinkProvider>
 builder.Services.AddSingleton<IServiceLinkProvider, MinioServiceLinkProvider>();
 builder.Services.AddSingleton<IServiceLinkProvider, SeqServiceLinkProvider>();
 builder.Services.AddMemoryCache();
-builder.Services.AddHttpClient();
-builder.Services.AddHttpClient(HostGuardService.HttpClientName, client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(3);
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("SindriLab/1.0");
-});
-builder.Services.AddHttpClient<DnsVerificationService>(client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(4);
-    client.DefaultRequestHeaders.Accept.ParseAdd("application/dns-json");
-}).ConfigurePrimaryHttpMessageHandler(DnsVerificationService.CreateHandler);
-builder.Services.AddHttpClient(nameof(AppImageRegistry), client => client.Timeout = TimeSpan.FromSeconds(10))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddSingleton<TelegramNotificationService>();
 builder.Services.AddSingleton<MonitoringControlService>();
 builder.Services.AddHostedService<ServerMonitoringBackgroundService>();
 builder.Services.AddSingleton<AppDeploymentLock>();
@@ -114,12 +84,8 @@ builder.Services.AddHostedService<AppUpdateBackgroundService>();
 builder.Services.AddScoped<AppStatusService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditService, AuditService>();
-builder.Services.AddScoped<SystemSettingsService>();
 
 // Backup / restore system
-builder.Services.AddSingleton<AppStackInspector>();
-builder.Services.AddScoped<BackupStorageService>();
-builder.Services.AddScoped<GoogleDriveOAuthService>();
 builder.Services.AddScoped<BlueprintService>();
 builder.Services.AddScoped<BackupAlertService>();
 builder.Services.AddScoped<AppBackupService>();
@@ -127,11 +93,6 @@ builder.Services.AddScoped<AppBackupRestoreService>();
 builder.Services.AddSingleton<FullBackupJobRegistry>();
 builder.Services.AddScoped<FullBackupService>();
 builder.Services.AddHostedService<BackupBackgroundService>();
-builder.Services.AddHttpClient(HttpClientNames.GoogleOAuth, client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(10);
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("SindriLab/1.0");
-});
 
 builder.Services.AddControllers();
 builder.Services.AddSignalR();

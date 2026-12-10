@@ -1,5 +1,4 @@
 using System.Net;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Alerts;
 using Microsoft.EntityFrameworkCore;
 

@@ -1,4 +1,3 @@
-using DevOpsTools.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Backups;

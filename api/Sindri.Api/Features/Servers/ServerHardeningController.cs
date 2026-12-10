@@ -1,9 +1,6 @@
 using System.Globalization;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
-using DevOpsTools.Api.Infrastructure.Security;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

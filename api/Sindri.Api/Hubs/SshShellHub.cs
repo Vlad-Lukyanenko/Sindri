@@ -1,27 +1,23 @@
 using System.Collections.Concurrent;
 using System.Text;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
-using DevOpsTools.Api.Infrastructure.Security;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
-using Renci.SshNet;
 
 namespace DevOpsTools.Api.Hubs;
 
 [Authorize]
 public class SshShellHub(
     AppDbContext db,
-    SshClientService ssh,
+    SshShellService shell,
     HostGuardService hostGuard,
     IHubContext<SshShellHub> hubContext,
     IAuditService audit) : Hub
 {
-    private static readonly ConcurrentDictionary<string, ShellSession> Sessions = new();
+    private static readonly ConcurrentDictionary<string, SshShellSession> Sessions = new();
 
     public async Task StartShell(Guid serverId, uint cols, uint rows, string? containerName = null)
     {
@@ -62,26 +58,17 @@ public class SshShellHub(
         var safeCols = Math.Max(20u, cols);
         var safeRows = Math.Max(5u, rows);
 
-        SshClient? client = null;
-        ShellStream? stream = null;
-        var cts = new CancellationTokenSource();
+        SshShellSession? session = null;
 
         try
         {
-            client = ssh.CreateClient(server);
-            await client.ConnectAsync(cts.Token);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(client, isAdmin, cts.Token);
-
-            stream = client.CreateShellStream("xterm-256color", safeCols, safeRows, 0, 0, 4096);
+            session = await shell.OpenAsync(server, isAdmin, safeCols, safeRows, Context.ConnectionAborted);
 
             if (containerName is not null)
             {
                 var command = DockerCommandService.BuildContainerShellCommand(server, containerName);
-                stream.Write(command + "\n");
-                stream.Flush();
+                session.Write(command + "\n");
             }
-
-            var session = new ShellSession(client, stream, cts);
 
             if (!Sessions.TryAdd(connectionId, session))
             {
@@ -104,20 +91,12 @@ public class SshShellHub(
         }
         catch (HostGuardException ex)
         {
-            cts.Dispose();
-            try { stream?.Dispose(); } catch { /* ignore */ }
-            try { if (client?.IsConnected == true) client.Disconnect(); } catch { /* ignore */ }
-            try { client?.Dispose(); } catch { /* ignore */ }
-
+            session?.Dispose();
             await Clients.Caller.SendAsync("ShellClosed", ex.Message);
         }
         catch (Exception ex)
         {
-            cts.Dispose();
-            try { stream?.Dispose(); } catch { /* ignore */ }
-            try { if (client?.IsConnected == true) client.Disconnect(); } catch { /* ignore */ }
-            try { client?.Dispose(); } catch { /* ignore */ }
-
+            session?.Dispose();
             await Clients.Caller.SendAsync("ShellClosed", $"SSH connection failed: {ex.Message}");
         }
     }
@@ -175,7 +154,7 @@ public class SshShellHub(
         return base.OnDisconnectedAsync(exception);
     }
 
-    private async Task ReadLoopAsync(string connectionId, ShellSession session)
+    private async Task ReadLoopAsync(string connectionId, SshShellSession session)
     {
         var buffer = new byte[4096];
         var charBuffer = new char[4096];
@@ -184,9 +163,9 @@ public class SshShellHub(
 
         try
         {
-            while (!session.Cts.IsCancellationRequested)
+            while (!session.IsCancellationRequested)
             {
-                var bytesRead = await session.Stream.ReadAsync(buffer.AsMemory(0, buffer.Length), session.Cts.Token);
+                var bytesRead = await session.ReadAsync(buffer.AsMemory(0, buffer.Length), session.Token);
                 if (bytesRead == 0)
                 {
                     closeReason = "Remote shell exited.";
@@ -237,46 +216,6 @@ public class SshShellHub(
         if (Sessions.TryRemove(connectionId, out var session))
         {
             session.Dispose();
-        }
-    }
-
-    private sealed class ShellSession(SshClient client, ShellStream stream, CancellationTokenSource cts) : IDisposable
-    {
-        private readonly object _writeLock = new();
-        private int _disposed;
-
-        public SshClient Client { get; } = client;
-        public ShellStream Stream { get; } = stream;
-        public CancellationTokenSource Cts { get; } = cts;
-
-        public void Write(string data)
-        {
-            lock (_writeLock)
-            {
-                if (Volatile.Read(ref _disposed) != 0) return;
-                Stream.Write(data);
-                Stream.Flush();
-            }
-        }
-
-        public void Resize(uint cols, uint rows)
-        {
-            lock (_writeLock)
-            {
-                if (Volatile.Read(ref _disposed) != 0) return;
-                Stream.ChangeWindowSize(cols, rows, 0, 0);
-            }
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-
-            try { Cts.Cancel(); } catch { /* ignore */ }
-            try { Stream.Dispose(); } catch { /* ignore */ }
-            try { if (Client.IsConnected) Client.Disconnect(); } catch { /* ignore */ }
-            try { Client.Dispose(); } catch { /* ignore */ }
-            try { Cts.Dispose(); } catch { /* ignore */ }
         }
     }
 }

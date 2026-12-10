@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using DevOpsTools.Api.Data;
 
 namespace DevOpsTools.Api.Features.Alerts;
 

@@ -10,18 +10,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Google.Apis.Auth" Version="1.79.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
-    <PackageReference Include="YamlDotNet" Version="18.1.1" />
-    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Sindri.Core\Sindri.Core.csproj" />
+    <ProjectReference Include="..\Sindri.Infrastructure\Sindri.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

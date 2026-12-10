@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Overview;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;

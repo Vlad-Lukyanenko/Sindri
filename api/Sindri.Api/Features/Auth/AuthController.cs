@@ -2,11 +2,8 @@ using System.Net.Mail;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Audit;
-using DevOpsTools.Api.Infrastructure.Email;
-using Google.Apis.Auth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -26,6 +23,7 @@ public class AuthController(
     IAuditService audit,
     IConfiguration configuration,
     SystemSettingsService systemSettings,
+    GoogleTokenValidator googleTokenValidator,
     ILogger<AuthController> logger) : ControllerBase
 {
     private const int MinPasswordLength = 8;
@@ -374,16 +372,12 @@ public class AuthController(
             return BadRequest(new { error = "Google credential token is required." });
         }
 
-        GoogleJsonWebSignature.Payload payload;
+        GoogleIdentity payload;
         try
         {
-            var settings = new GoogleJsonWebSignature.ValidationSettings
-            {
-                Audience = [googleClientId]
-            };
-            payload = await GoogleJsonWebSignature.ValidateAsync(rawToken, settings);
+            payload = await googleTokenValidator.ValidateAsync(rawToken, googleClientId, ct);
         }
-        catch (InvalidJwtException ex)
+        catch (InvalidGoogleTokenException ex)
         {
             logger.LogWarning(ex, "Rejected invalid or expired Google ID token.");
             return Unauthorized(new { error = "Invalid or expired Google credential." });
@@ -396,12 +390,12 @@ public class AuthController(
                 new { error = "Could not verify Google token right now. Please try again." });
         }
 
-        if (payload.EmailVerified != true)
+        if (!payload.EmailVerified)
         {
             return Unauthorized(new { error = "Google account email address is not verified." });
         }
 
-        var googleSub = (payload.Subject ?? string.Empty).Trim();
+        var googleSub = string.IsNullOrWhiteSpace(payload.Subject) ? string.Empty : payload.Subject.Trim();
         var normalizedEmail = NormalizeEmail(payload.Email);
         if (string.IsNullOrEmpty(googleSub) || !IsValidEmail(normalizedEmail))
         {

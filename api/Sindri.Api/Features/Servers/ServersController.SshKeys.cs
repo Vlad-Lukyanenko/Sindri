@@ -1,12 +1,8 @@
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Overview;
-using DevOpsTools.Api.Infrastructure.Security;
-using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Renci.SshNet;
 
 namespace DevOpsTools.Api.Features.Servers;
 
@@ -68,37 +64,14 @@ public partial class ServersController
         // Connect by password and install the public key (idempotent).
         try
         {
-            var passwordAuth = new PasswordAuthenticationMethod(username, request.TemporaryPassword);
-            var kbdAuth = new KeyboardInteractiveAuthenticationMethod(username);
-            kbdAuth.AuthenticationPrompt += (_, e) =>
-            {
-                foreach (var prompt in e.Prompts)
-                {
-                    prompt.Response = request.TemporaryPassword;
-                }
-            };
-            var info = new Renci.SshNet.ConnectionInfo(host, port, username, passwordAuth, kbdAuth)
-            {
-                Timeout = TimeSpan.FromSeconds(15)
-            };
-
-            using var client = new SshClient(info);
-            await client.ConnectAsync(ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(client, isAdmin, ct);
-
-            // Public key line is base64 + sanitized comment only, so it is safe inside single quotes.
-            var pubLine = keyInfo.PublicKey;
-            var command =
-                "umask 077 && mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && " +
-                $"(grep -qxF '{pubLine}' ~/.ssh/authorized_keys || echo '{pubLine}' >> ~/.ssh/authorized_keys) && " +
-                "chmod 600 ~/.ssh/authorized_keys";
-            using var cmd = client.CreateCommand(command);
-            await Task.Run(() => cmd.Execute(), ct).WaitAsync(ct);
-            if ((cmd.ExitStatus ?? -1) != 0)
-            {
-                await LogBootstrapFailureAsync(name, target);
-                return BadRequest(new { error = "Failed to install the public key on the server." });
-            }
+            await bootstrap.InstallPublicKeyAsync(
+                host,
+                port,
+                username,
+                request.TemporaryPassword,
+                keyInfo.PublicKey,
+                isAdmin,
+                ct);
         }
         catch (HostGuardException ex)
         {
@@ -108,13 +81,20 @@ public partial class ServersController
         {
             throw;
         }
-        catch (Exception ex)
+        catch (SshBootstrapAuthenticationException ex)
         {
             await LogBootstrapFailureAsync(name, target);
-            var message = ex is Renci.SshNet.Common.SshAuthenticationException
-                ? "Authentication failed. Check the username and temporary password."
-                : "Could not connect to the server over SSH. Check host and port.";
-            return BadRequest(new { error = message });
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (SshBootstrapInstallationException)
+        {
+            await LogBootstrapFailureAsync(name, target);
+            return BadRequest(new { error = "Failed to install the public key on the server." });
+        }
+        catch (Exception)
+        {
+            await LogBootstrapFailureAsync(name, target);
+            return BadRequest(new { error = "Could not connect to the server over SSH. Check host and port." });
         }
 
         // Verify login with the new private key before persisting anything.

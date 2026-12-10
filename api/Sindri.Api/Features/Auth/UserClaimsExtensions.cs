@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using DevOpsTools.Api.Data;
 
 namespace DevOpsTools.Api.Features.Auth;
 

@@ -1,4 +1,3 @@
-using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Apps;
 using Microsoft.EntityFrameworkCore;
