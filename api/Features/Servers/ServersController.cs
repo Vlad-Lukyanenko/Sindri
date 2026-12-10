@@ -426,7 +426,7 @@ public partial class ServersController(
     }
 
     [HttpGet("{id:guid}/metrics")]
-    public async Task<ActionResult<ServerMetricsDto>> GetMetrics(Guid id, CancellationToken ct)
+    public async Task<ActionResult<ServerMetricsResponse>> GetMetrics(Guid id, [FromQuery] bool force = false, CancellationToken ct = default)
     {
         var server = await db.Servers.FindAsync([id], ct);
         if (server is null)
@@ -434,15 +434,50 @@ public partial class ServersController(
             return NotFound(new { error = "Server not found." });
         }
 
+        if (!force && !server.AutoMetricsEnabled)
+        {
+            ServerMetricsDto? cached = null;
+            if (!string.IsNullOrEmpty(server.MetricsSnapshotJson))
+            {
+                try
+                {
+                    cached = System.Text.Json.JsonSerializer.Deserialize<ServerMetricsDto>(server.MetricsSnapshotJson);
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // Corrupt snapshot: treat as not measured yet.
+                }
+            }
+
+            return Ok(new ServerMetricsResponse(cached, false, server.MetricsUpdatedAt));
+        }
+
         try
         {
             var collected = await ServerMetricsCollector.CollectAsync(ssh, server, ct);
-            return Ok(collected.Metrics);
+            server.MetricsSnapshotJson = System.Text.Json.JsonSerializer.Serialize(collected.Metrics);
+            server.MetricsUpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Ok(new ServerMetricsResponse(collected.Metrics, server.AutoMetricsEnabled, server.MetricsUpdatedAt));
         }
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
+    }
+
+    [HttpPatch("{id:guid}/metrics-settings")]
+    public async Task<ActionResult<ServerDto>> UpdateMetricsSettings(Guid id, [FromBody] UpdateMetricsSettingsRequest request, CancellationToken ct)
+    {
+        var server = await db.Servers.FindAsync([id], ct);
+        if (server is null)
+        {
+            return NotFound(new { error = "Server not found." });
+        }
+
+        server.AutoMetricsEnabled = request.AutoMetricsEnabled;
+        await db.SaveChangesAsync(ct);
+        return Ok(ServerDto.FromEntity(server));
     }
 
     [HttpPost("{id:guid}/docker/prune")]

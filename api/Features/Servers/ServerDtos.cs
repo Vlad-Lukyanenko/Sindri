@@ -102,6 +102,13 @@ public record ServerMetricsDto(
     DateTimeOffset CollectedAt,
     long? DiskAvailableBytes = null);
 
+public record ServerMetricsResponse(
+    ServerMetricsDto? Metrics,
+    bool AutoMetricsEnabled,
+    DateTime? MetricsUpdatedAt);
+
+public record UpdateMetricsSettingsRequest(bool AutoMetricsEnabled);
+
 public record DockerPruneResultDto(
     long ReclaimedBytes,
     string Details);

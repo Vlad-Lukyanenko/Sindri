@@ -31,6 +31,14 @@ public class Server
 
     public bool IsMonitoringEnabled { get; set; } = false;
 
+    /// <summary>Auto-collect metrics (SSH) when the server page is opened and polled.</summary>
+    public bool AutoMetricsEnabled { get; set; } = true;
+
+    /// <summary>Last metrics snapshot (JSON of ServerMetricsDto), served from cache when auto metrics are off.</summary>
+    public string? MetricsSnapshotJson { get; set; }
+
+    public DateTime? MetricsUpdatedAt { get; set; }
+
     [MaxLength(255)]
     public string? OsInfo { get; set; }
 

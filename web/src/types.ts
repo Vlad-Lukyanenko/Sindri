@@ -218,6 +218,12 @@ export interface ServerMetrics {
   collectedAt: string;
 }
 
+export interface ServerMetricsResponse {
+  metrics: ServerMetrics | null;
+  autoMetricsEnabled: boolean;
+  metricsUpdatedAt: string | null;
+}
+
 export interface DockerPruneResult {
   reclaimedBytes: number;
   details: string;

@@ -53,6 +53,11 @@ function formatUptime(totalSeconds: number): string {
   return `${minutes}m`;
 }
 
+function parseUtc(value: string | null): string | null {
+  if (!value) return null;
+  return /(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`;
+}
+
 function getBarColor(percent: number): string {
   if (percent > 85) return "bg-red-500";
   if (percent >= 70) return "bg-amber-400";
@@ -73,6 +78,9 @@ export function ServerMetricsBar({
   onToggleMobileCollapsed,
 }: ServerMetricsBarProps) {
   const [metrics, setMetrics] = useState<ServerMetrics | null>(null);
+  const [autoEnabled, setAutoEnabled] = useState<boolean | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [togglingAuto, setTogglingAuto] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,9 +100,11 @@ export function ServerMetricsBar({
       if (isManual) setRefreshing(true);
 
       try {
-        const data = await serversApi.getMetrics(serverId);
+        const data = await serversApi.getMetrics(serverId, isManual);
         if (activeServerRef.current !== serverId) return;
-        setMetrics(data);
+        setMetrics(data.metrics);
+        setAutoEnabled(data.autoMetricsEnabled);
+        setUpdatedAt(data.metrics?.collectedAt ?? parseUtc(data.metricsUpdatedAt));
         setError(null);
       } catch (err) {
         if (activeServerRef.current !== serverId) return;
@@ -190,6 +200,8 @@ export function ServerMetricsBar({
   useEffect(() => {
     activeServerRef.current = serverId;
     setMetrics(null);
+    setAutoEnabled(null);
+    setUpdatedAt(null);
     setError(null);
     setInitialLoading(true);
     setConfirmPruneOpen(false);
@@ -201,7 +213,19 @@ export function ServerMetricsBar({
     }
     inFlightRef.current = false;
 
+    // Server decides: with auto-refresh off it returns the cached snapshot without SSH.
     void fetchMetrics(false);
+
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+    };
+  }, [serverId, fetchMetrics]);
+
+  useEffect(() => {
+    if (autoEnabled !== true) return;
 
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -219,12 +243,26 @@ export function ServerMetricsBar({
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (noticeTimerRef.current !== null) {
-        window.clearTimeout(noticeTimerRef.current);
-        noticeTimerRef.current = null;
-      }
     };
-  }, [serverId, fetchMetrics]);
+  }, [autoEnabled, fetchMetrics]);
+
+  const handleToggleAuto = useCallback(async () => {
+    if (autoEnabled === null || togglingAuto) return;
+    const next = !autoEnabled;
+    const targetServerId = serverId;
+    setTogglingAuto(true);
+    try {
+      await serversApi.updateMetricsSettings(targetServerId, next);
+      if (activeServerRef.current !== targetServerId) return;
+      setAutoEnabled(next);
+      if (next) await fetchMetrics(true);
+    } catch (err) {
+      if (activeServerRef.current !== targetServerId) return;
+      setError(err instanceof Error ? err.message : "Failed to update auto-refresh");
+    } finally {
+      if (activeServerRef.current === targetServerId) setTogglingAuto(false);
+    }
+  }, [autoEnabled, togglingAuto, serverId, fetchMetrics]);
 
   useEffect(() => {
     if (refreshTrigger > 0) {
@@ -269,9 +307,83 @@ export function ServerMetricsBar({
     );
   }
 
+  const controlsPanel = (
+    <div
+      className={`${
+        mobileCollapsed ? "hidden lg:flex" : "flex"
+      } mb-2 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 lg:mb-2.5`}
+    >
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+        System Metrics
+      </span>
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+        {error && metrics && (
+          <span
+            title={error}
+            className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
+          >
+            Stale
+          </span>
+        )}
+        <span className="text-[11px] tabular-nums text-muted">
+          {updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : "Not measured yet"}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autoEnabled === true}
+          onClick={() => void handleToggleAuto()}
+          disabled={autoEnabled === null || togglingAuto}
+          title="Automatically poll metrics every 10 seconds while this page is open"
+          className="inline-flex items-center gap-1.5 text-[11px] font-medium text-secondary transition hover:text-primary disabled:opacity-50 cursor-pointer"
+        >
+          <span
+            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition ${
+              autoEnabled ? "bg-accent" : "bg-elevated ring-1 ring-strong"
+            }`}
+          >
+            <span
+              className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${
+                autoEnabled ? "translate-x-3.5" : "translate-x-0.5"
+              }`}
+            />
+          </span>
+          Auto-refresh
+        </button>
+        <button
+          type="button"
+          onClick={() => void fetchMetrics(true)}
+          disabled={refreshing}
+          title="Refresh CPU, memory & disk metrics"
+          aria-label="Refresh CPU, memory & disk metrics"
+          className="inline-flex items-center gap-1.5 rounded-md border border-strong bg-elevated px-2 py-1 text-[11px] font-medium text-secondary transition hover:bg-card-hover hover:text-primary disabled:opacity-50 cursor-pointer"
+        >
+          <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
+      </div>
+    </div>
+  );
+
+  if (!metrics && !error) {
+    return (
+      <div
+        className={`shrink-0 border-b border-subtle bg-card/30 px-4 sm:px-6 lg:py-3.5 ${
+          mobileCollapsed ? "py-2" : "py-2.5"
+        }`}
+      >
+        {controlsPanel}
+        <p className="text-xs text-muted">
+          No cached metrics yet. Press Refresh to measure this VM.
+        </p>
+      </div>
+    );
+  }
+
   if (!metrics && error) {
     return (
-      <div className="flex shrink-0 items-center justify-between border-b border-subtle bg-card/30 px-4 py-2.5 sm:px-6">
+      <div className="shrink-0 border-b border-subtle bg-card/30 px-4 py-2.5 sm:px-6">
+        {controlsPanel}
         <span
           title={error}
           className="inline-flex items-center gap-1.5 rounded-full bg-elevated/90 px-2.5 py-1 text-xs text-secondary ring-1 ring-strong"
@@ -279,15 +391,6 @@ export function ServerMetricsBar({
           <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
           Metrics unavailable
         </span>
-        <button
-          onClick={() => void fetchMetrics(true)}
-          disabled={refreshing}
-          title="Retry fetching metrics"
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-secondary hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-          Retry
-        </button>
       </div>
     );
   }
@@ -349,6 +452,7 @@ export function ServerMetricsBar({
         </button>
       )}
 
+      {controlsPanel}
       <div
         className={`${
           mobileCollapsed ? "hidden lg:grid" : "grid"
@@ -502,30 +606,9 @@ export function ServerMetricsBar({
               <Clock className="h-3.5 w-3.5 text-emerald-400" />
               Uptime
             </span>
-            <div className="flex items-center gap-1.5">
-              {error && (
-                <span
-                  title={error}
-                  className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
-                >
-                  Stale
-                </span>
-              )}
-              <button
-                onClick={() => void fetchMetrics(true)}
-                disabled={refreshing}
-                title="Refresh metrics now"
-                className="rounded p-0.5 text-secondary transition hover:bg-elevated hover:text-primary disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-              </button>
-            </div>
           </div>
           <div className="mt-0.5 truncate text-sm font-semibold tabular-nums text-primary lg:mt-1 lg:text-lg">
             {formatUptime(metrics.uptimeSeconds)}
-          </div>
-          <div className="mt-1 truncate text-[10px] text-muted lg:mt-1.5 lg:text-[11px]">
-            Updated {new Date(metrics.collectedAt).toLocaleTimeString()}
           </div>
         </div>
       </div>

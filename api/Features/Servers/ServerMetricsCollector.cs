@@ -12,15 +12,16 @@ public static class ServerMetricsCollector
 {
     private const string MetricsCommand = """
         export LC_ALL=C
-        read -r _ u1 n1 s1 i1 w1 q1 sq1 st1 _ < /proc/stat
         sleep 0.2
+        read -r _ u1 n1 s1 i1 w1 q1 sq1 st1 _ < /proc/stat
+        sleep 0.5
         read -r _ u2 n2 s2 i2 w2 q2 sq2 st2 _ < /proc/stat
         t1=$((u1+n1+s1+i1+w1+q1+sq1+st1))
         t2=$((u2+n2+s2+i2+w2+q2+sq2+st2))
         dt=$((t2-t1))
         di=$(( (i2+w2) - (i1+w1) ))
         if [ "$dt" -gt 0 ]; then
-          cpu=$(awk -v dt="$dt" -v di="$di" 'BEGIN { printf "%.1f", (dt - di) * 100 / dt }')
+          cpu=$(LC_ALL=C awk -v dt="$dt" -v di="$di" 'BEGIN { printf "%.1f", ((dt - di) / dt) * 100.0 }')
         else
           cpu="0.0"
         fi

@@ -39,7 +39,7 @@ import type {
   Server,
   ServerHardeningAudit,
   ServerInitEvent,
-  ServerMetrics,
+  ServerMetricsResponse,
   ServerSyncResult,
   ServiceConfig,
   ServiceConnectionInfo,
@@ -267,8 +267,13 @@ export const serversApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  getMetrics: (id: string) =>
-    request<ServerMetrics>(`/api/servers/${id}/metrics`),
+  getMetrics: (id: string, force = false) =>
+    request<ServerMetricsResponse>(`/api/servers/${id}/metrics?force=${force}`),
+  updateMetricsSettings: (id: string, autoMetricsEnabled: boolean) =>
+    request<Server>(`/api/servers/${id}/metrics-settings`, {
+      method: "PATCH",
+      body: JSON.stringify({ autoMetricsEnabled }),
+    }),
   pruneDocker: (id: string) =>
     request<DockerPruneResult>(`/api/servers/${id}/docker/prune`, {
       method: "POST",

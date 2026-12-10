@@ -397,6 +397,11 @@ namespace DevOpsTools.Api.Migrations
                     b.Property<string>("Architecture")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("AutoMetricsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("CaddyEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -426,6 +431,12 @@ namespace DevOpsTools.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
+
+                    b.Property<string>("MetricsSnapshotJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("MetricsUpdatedAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()

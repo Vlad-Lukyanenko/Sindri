@@ -28,6 +28,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.DockerInstalled).HasDefaultValue(false);
             entity.Property(s => s.CaddyEnabled).HasDefaultValue(false);
             entity.Property(s => s.IsMonitoringEnabled).HasDefaultValue(false);
+            entity.Property(s => s.AutoMetricsEnabled).HasDefaultValue(true);
             entity.Property(s => s.OsInfo).HasMaxLength(255);
             entity.Property(s => s.PanelDomain).HasMaxLength(255);
             entity.Property(s => s.PanelRepoUrl).HasMaxLength(500);
