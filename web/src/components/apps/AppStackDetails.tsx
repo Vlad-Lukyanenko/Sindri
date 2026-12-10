@@ -9,14 +9,18 @@ import {
 } from "lucide-react";
 import type { MattermostMetadata, MatrixMetadata, NextcloudMetadata } from "../../types";
 
+type OpenContainerLogs = (containerName: string, serviceLabel?: string) => void;
+
 function StackContainerChips({
   runningContainers,
   totalContainers,
   containers,
+  onOpenContainerLogs,
 }: {
   runningContainers: number;
   totalContainers: number;
   containers: { role: string; containerName: string; state: string; status: string }[];
+  onOpenContainerLogs?: OpenContainerLogs;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -26,18 +30,20 @@ function StackContainerChips({
       {containers.map((c) => {
         const isUp = c.state.toLowerCase() === "running";
         return (
-          <span
+          <button
             key={c.role}
-            title={`${c.containerName}: ${c.status}`}
-            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+            type="button"
+            onClick={() => onOpenContainerLogs?.(c.containerName, c.role)}
+            title={`View logs for ${c.role}`}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] transition cursor-pointer ${
               isUp
-                ? "border-accent/40 bg-accent/15 text-accent-text"
-                : "border-strong bg-card text-muted"
+                ? "border-accent/40 bg-accent/15 text-accent-text hover:border-accent/60 hover:bg-accent/25"
+                : "border-strong bg-card text-muted hover:text-secondary"
             }`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${isUp ? "bg-accent-text" : "bg-muted"}`} />
             {c.role}
-          </span>
+          </button>
         );
       })}
     </div>
@@ -73,12 +79,14 @@ export function NextcloudDetails({
   onCopy,
   checking,
   onRefresh,
+  onOpenContainerLogs,
 }: {
   meta: NextcloudMetadata;
   copiedUrl: string | null;
   onCopy: (url: string) => void;
   checking: boolean;
   onRefresh?: () => void;
+  onOpenContainerLogs?: OpenContainerLogs;
 }) {
   return (
     <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
@@ -118,6 +126,7 @@ export function NextcloudDetails({
             runningContainers={meta.runningContainers}
             totalContainers={meta.totalContainers}
             containers={meta.containers}
+            onOpenContainerLogs={onOpenContainerLogs}
           />
           {onRefresh && (
             <RefreshStackButton checking={checking} onRefresh={onRefresh} />
@@ -132,10 +141,12 @@ export function MattermostDetails({
   meta,
   checking,
   onRefresh,
+  onOpenContainerLogs,
 }: {
   meta: MattermostMetadata;
   checking: boolean;
   onRefresh?: () => void;
+  onOpenContainerLogs?: OpenContainerLogs;
 }) {
   return (
     <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
@@ -151,6 +162,7 @@ export function MattermostDetails({
             runningContainers={meta.runningContainers}
             totalContainers={meta.totalContainers}
             containers={meta.containers}
+            onOpenContainerLogs={onOpenContainerLogs}
           />
           {onRefresh && (
             <RefreshStackButton checking={checking} onRefresh={onRefresh} />
@@ -167,12 +179,14 @@ export function MatrixDetails({
   onCopy,
   checking,
   onRefresh,
+  onOpenContainerLogs,
 }: {
   meta: MatrixMetadata;
   copiedUrl: string | null;
   onCopy: (url: string) => void;
   checking: boolean;
   onRefresh?: () => void;
+  onOpenContainerLogs?: OpenContainerLogs;
 }) {
   return (
     <div className="space-y-2 rounded-lg border border-subtle bg-elevated/60 p-2.5 text-xs">
@@ -217,18 +231,20 @@ export function MatrixDetails({
                 c.state.toLowerCase() === "running" &&
                 !c.status.toLowerCase().includes("unhealthy");
               return (
-                <span
+                <button
                   key={c.role}
-                  title={`${c.containerName}: ${c.status}`}
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                  type="button"
+                  onClick={() => onOpenContainerLogs?.(c.containerName, c.role)}
+                  title={`View logs for ${c.role}`}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] transition cursor-pointer ${
                     isUp
-                      ? "border-accent/40 bg-accent/15 text-accent-text"
-                      : "border-strong bg-card text-muted"
+                      ? "border-accent/40 bg-accent/15 text-accent-text hover:border-accent/60 hover:bg-accent/25"
+                      : "border-strong bg-card text-muted hover:text-secondary"
                   }`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${isUp ? "bg-accent-text" : "bg-muted"}`} />
                   {c.role}
-                </span>
+                </button>
               );
             })}
           </div>

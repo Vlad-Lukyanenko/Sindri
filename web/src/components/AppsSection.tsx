@@ -37,6 +37,7 @@ interface AppsSectionProps {
   onRollbackApp: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
   onOpenStackLogs: (app: WebApp) => void;
+  onOpenContainerLogs: (containerName: string, serviceLabel?: string) => void;
   onOpenHistory: (app: WebApp) => void;
   onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
@@ -87,6 +88,7 @@ export function AppsSection({
   onRollbackApp,
   onOpenLogs,
   onOpenStackLogs,
+  onOpenContainerLogs,
   onOpenHistory,
   onOpenShell,
   onOpenMatrixUsers,
@@ -262,6 +264,7 @@ export function AppsSection({
                 onOpenHistory={onOpenHistory}
                 onOpenLogs={onOpenLogs}
                 onOpenStackLogs={onOpenStackLogs}
+                onOpenContainerLogs={onOpenContainerLogs}
                 onOpenShell={onOpenShell}
                 onOpenMatrixUsers={onOpenMatrixUsers}
                 onOpenDocs={onOpenDocs}

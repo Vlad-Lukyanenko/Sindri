@@ -1089,6 +1089,19 @@ export default function App() {
     });
   };
 
+  const handleOpenContainerLogs = (containerName: string, serviceLabel?: string) => {
+    if (!selectedServer || !containerName) return;
+    const label = serviceLabel || containerName;
+    setTerminalSession({
+      mode: "container-logs",
+      serverId: selectedServer.id,
+      containerId: containerName,
+      logName: label,
+      title: `Logs — ${label}`,
+      subtitle: `${selectedServer.name} • container ${containerName}`,
+    });
+  };
+
   const handleOpenContainerShell = (container: ContainerItem, appName?: string) => {
     if (!selectedServer) return;
 
@@ -1452,6 +1465,7 @@ export default function App() {
                   onRollbackApp={startAppRollback}
                   onOpenLogs={handleOpenAppLogs}
                   onOpenStackLogs={handleOpenStackLogs}
+                  onOpenContainerLogs={handleOpenContainerLogs}
                   onOpenShell={(app, container) =>
                     handleOpenContainerShell(container, app.name)
                   }

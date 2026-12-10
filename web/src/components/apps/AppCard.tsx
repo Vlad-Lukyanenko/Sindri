@@ -36,6 +36,7 @@ interface AppCardProps {
   onOpenHistory: (app: WebApp) => void;
   onOpenLogs: (app: WebApp) => void;
   onOpenStackLogs: (app: WebApp) => void;
+  onOpenContainerLogs: (containerName: string, serviceLabel?: string) => void;
   onOpenShell: (app: WebApp, container: ContainerItem) => void;
   onOpenMatrixUsers?: (app: WebApp) => void;
   onOpenDocs: (docId: string) => void;
@@ -66,6 +67,7 @@ export function AppCard({
   onOpenHistory,
   onOpenLogs,
   onOpenStackLogs,
+  onOpenContainerLogs,
   onOpenShell,
   onOpenMatrixUsers,
   onOpenDocs,
@@ -116,6 +118,7 @@ export function AppCard({
             onCopy={handleCopyUrl}
             checking={checkingAdGuardStatus}
             onRefresh={onRefresh}
+            onOpenContainerLogs={onOpenContainerLogs}
           />
         )}
 
@@ -124,6 +127,7 @@ export function AppCard({
             meta={model.mattermostMeta}
             checking={checkingAdGuardStatus}
             onRefresh={onRefresh}
+            onOpenContainerLogs={onOpenContainerLogs}
           />
         )}
 
@@ -145,6 +149,7 @@ export function AppCard({
             onCopy={handleCopyUrl}
             checking={checkingAdGuardStatus}
             onRefresh={onRefresh}
+            onOpenContainerLogs={onOpenContainerLogs}
           />
         )}
 
