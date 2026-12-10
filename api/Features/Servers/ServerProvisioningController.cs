@@ -2,11 +2,14 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Overview;
+using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace DevOpsTools.Api.Features.Servers;
@@ -15,7 +18,12 @@ namespace DevOpsTools.Api.Features.Servers;
 [ApiController]
 [Route("api/servers/{id:guid}/init")]
 public class ServerProvisioningController(
-    AppDbContext db, ServerProvisioningService provisioning, SshClientService ssh, IMemoryCache cache, IAuditService audit) : ControllerBase
+    AppDbContext db,
+    ServerProvisioningService provisioning,
+    SshClientService ssh,
+    HostGuardService hostGuard,
+    IMemoryCache cache,
+    IAuditService audit) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
     private static readonly ConcurrentDictionary<Guid, byte> ActiveServers = new();
@@ -23,15 +31,31 @@ public class ServerProvisioningController(
     [HttpPost]
     public async Task<IActionResult> Init(Guid id, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == id && s.OwnerUserId == userId, ct);
+        if (server is null)
+            return NotFound(new { error = "Server not found." });
+
+        var isAdmin = User.IsAdmin();
+        try
+        {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (HostResolutionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+
         if (!ActiveServers.TryAdd(id, 0))
             return Conflict(new { error = "Server setup is already in progress." });
 
         try
         {
-            var server = await db.Servers.FindAsync([id], ct);
-            if (server is null)
-                return NotFound(new { error = "Server not found." });
-
             // Re-check the OS live so a stale or missing value cannot bypass the gate.
             try
             {
@@ -81,7 +105,7 @@ public class ServerProvisioningController(
         }
         finally
         {
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, userId);
             ActiveServers.TryRemove(id, out _);
         }
     }

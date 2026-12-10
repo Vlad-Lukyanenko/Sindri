@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Features.Servers;
@@ -28,10 +29,15 @@ public class AppsController(
     AppDeploymentLock deploymentLock,
     IAuditService audit) : ControllerBase
 {
+    private Guid CurrentUserId => User.GetRequiredUserId();
+
+    private Task<Server?> FindOwnedServerAsync(Guid serverId, CancellationToken ct) =>
+        db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == CurrentUserId, ct);
+
     [HttpGet]
     public async Task<ActionResult<List<WebAppSummaryDto>>> List(Guid serverId, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -85,9 +91,10 @@ public class AppsController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<WebAppDetailDto>> GetById(Guid serverId, Guid appId, CancellationToken ct)
     {
+        var userId = CurrentUserId;
         var app = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
 
         if (app is null)
         {
@@ -162,7 +169,9 @@ public class AppsController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetOpenClawToken(Guid serverId, Guid appId, CancellationToken ct)
     {
-        var app = await db.WebApps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+        var userId = CurrentUserId;
+        var app = await db.WebApps.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
         if (app is null || !OpenClawCatalog.Matches(app))
             return NotFound(new { error = "OpenClaw application not found." });
 
@@ -176,7 +185,9 @@ public class AppsController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetPicoSharePassphrase(Guid serverId, Guid appId, CancellationToken ct)
     {
-        var app = await db.WebApps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+        var userId = CurrentUserId;
+        var app = await db.WebApps.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
         if (app is null || !IsCatalogApp(app) || app.TemplateId != AppCatalogRegistry.PicoShareTemplateId)
             return NotFound(new { error = "PicoShare application not found." });
 
@@ -190,8 +201,9 @@ public class AppsController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetForgejoAdminPassword(Guid serverId, Guid appId, CancellationToken ct)
     {
+        var userId = CurrentUserId;
         var app = await db.WebApps.AsNoTracking().Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
         if (app is null || !IsCatalogApp(app) || app.TemplateId != DeveloperToolsCatalog.ForgejoId ||
             !WebAppValidators.IsValidName(app.Name))
         {
@@ -215,7 +227,7 @@ public class AppsController(
         [FromBody] CreateWebAppRequest request,
         CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -304,7 +316,7 @@ public class AppsController(
         [FromBody] InstallCatalogAppRequest request,
         CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -564,7 +576,7 @@ public class AppsController(
                 FinishedAt = DateTime.UtcNow
             });
             await db.SaveChangesAsync(CancellationToken.None);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
         }
 
         try
@@ -1075,7 +1087,7 @@ public class AppsController(
                 FinishedAt = finishedAt
             });
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             await audit.LogAsync(new AuditEvent(
                 AuditCategories.App,
@@ -1117,6 +1129,12 @@ public class AppsController(
         [FromBody] UpdateWebAppRequest request,
         CancellationToken ct)
     {
+        var userId = CurrentUserId;
+        if (!await db.WebApps.AnyAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct))
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
         using var operation = deploymentLock.TryAcquire(appId);
         if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
         {
@@ -1124,7 +1142,7 @@ public class AppsController(
         }
 
         var app = await db.WebApps
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
 
         if (app is null)
         {
@@ -1214,6 +1232,12 @@ public class AppsController(
         [FromBody] UpdateWebAppRequest request,
         CancellationToken ct)
     {
+        var userId = CurrentUserId;
+        if (!await db.WebApps.AnyAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct))
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
         using var operation = deploymentLock.TryAcquire(appId);
         if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
         {
@@ -1222,7 +1246,7 @@ public class AppsController(
 
         var app = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
 
         if (app is null)
         {
@@ -1305,7 +1329,7 @@ public class AppsController(
         {
             var deployment = DeploymentsController.QueueDeployment(db, app, "Configuration update queued.");
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             await audit.LogAsync(new AuditEvent(
                 AuditCategories.Config,
@@ -1619,9 +1643,10 @@ public class AppsController(
         Guid appId,
         CancellationToken ct)
     {
+        var userId = CurrentUserId;
         var adGuardApp = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
 
         if (adGuardApp is null)
         {
@@ -1704,7 +1729,7 @@ public class AppsController(
             }
 
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             var adGuardMeta = new AdGuardMetadataDto(
                 SetupUrl: $"http://{AppComposeGenerator.AdGuardVpnStaticIp}:3000",
@@ -1736,9 +1761,10 @@ public class AppsController(
         Guid appId,
         CancellationToken ct)
     {
+        var userId = CurrentUserId;
         var adGuardApp = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
 
         if (adGuardApp is null)
         {
@@ -1833,7 +1859,7 @@ public class AppsController(
             }
 
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             var adGuardMeta = new AdGuardMetadataDto(
                 SetupUrl: $"http://{AppComposeGenerator.AdGuardVpnStaticIp}:3000",
@@ -1866,6 +1892,12 @@ public class AppsController(
         [FromQuery] bool removeVolumes = true,
         CancellationToken ct = default)
     {
+        var userId = CurrentUserId;
+        if (!await db.WebApps.AnyAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct))
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
         using var operation = deploymentLock.TryAcquire(appId);
         if (operation is null || await deploymentLock.HasActiveDeploymentAsync(db, appId, ct))
         {
@@ -1874,7 +1906,7 @@ public class AppsController(
 
         var app = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
 
         if (app is null)
         {
@@ -2031,7 +2063,7 @@ public class AppsController(
                 }
 
                 await db.SaveChangesAsync(ct);
-                cache.Remove(OverviewController.CacheKey);
+                OverviewController.InvalidateCache(cache, CurrentUserId);
 
                 await audit.LogAsync(new AuditEvent(
                     AuditCategories.App,
@@ -2074,7 +2106,7 @@ public class AppsController(
                 await RemoveUpdateStatusAsync(app, ct);
                 db.WebApps.Remove(app);
                 await db.SaveChangesAsync(ct);
-                cache.Remove(OverviewController.CacheKey);
+                OverviewController.InvalidateCache(cache, CurrentUserId);
 
                 await audit.LogAsync(new AuditEvent(
                     AuditCategories.App,
@@ -2106,7 +2138,7 @@ public class AppsController(
             await RemoveUpdateStatusAsync(app, ct);
             db.WebApps.Remove(app);
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             await audit.LogAsync(new AuditEvent(
                 AuditCategories.App,
@@ -2148,7 +2180,7 @@ public class AppsController(
         [FromQuery] Guid? appId = null,
         CancellationToken ct = default)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -2225,7 +2257,7 @@ public class AppsController(
         [FromQuery] Guid? appId = null,
         CancellationToken ct = default)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -2322,7 +2354,7 @@ public class AppsController(
                 FinishedAt = finishedAt
             });
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             return Ok(updatedConfig);
         }
@@ -2459,7 +2491,7 @@ public class AppsController(
         [FromQuery] Guid? appId = null,
         CancellationToken ct = default)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -2621,7 +2653,7 @@ public class AppsController(
                     FinishedAt = finishedAt
                 });
                 await db.SaveChangesAsync(ct);
-                cache.Remove(OverviewController.CacheKey);
+                OverviewController.InvalidateCache(cache, CurrentUserId);
 
                 return Ok(new MatrixCallsStatusDto(
                     true,
@@ -2690,7 +2722,7 @@ public class AppsController(
                     FinishedAt = finishedAt
                 });
                 await db.SaveChangesAsync(ct);
-                cache.Remove(OverviewController.CacheKey);
+                OverviewController.InvalidateCache(cache, CurrentUserId);
 
                 return Ok(new MatrixCallsStatusDto(
                     false,
@@ -3292,7 +3324,7 @@ public class AppsController(
         [FromQuery] Guid? appId = null,
         CancellationToken ct = default)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var server = await FindOwnedServerAsync(serverId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -3379,7 +3411,7 @@ public class AppsController(
                 FinishedAt = finishedAt
             });
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, CurrentUserId);
 
             return StatusCode(
                 StatusCodes.Status201Created,

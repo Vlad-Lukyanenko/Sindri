@@ -2,6 +2,7 @@ using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
@@ -39,7 +40,8 @@ public class ServicesController(
     [HttpGet("api/servers/{serverId:guid}/services")]
     public async Task<ActionResult<List<DeployedServiceDto>>> ListByServer(Guid serverId, CancellationToken ct)
     {
-        var serverExists = await db.Servers.AnyAsync(s => s.Id == serverId, ct);
+        var userId = User.GetRequiredUserId();
+        var serverExists = await db.Servers.AnyAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
         if (!serverExists)
         {
             return NotFound(new { error = "Server not found." });
@@ -59,8 +61,9 @@ public class ServicesController(
         Guid serviceId,
         CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
         var service = await db.DeployedServices
-            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId && s.Server.OwnerUserId == userId, ct);
 
         if (service is null)
         {
@@ -87,7 +90,8 @@ public class ServicesController(
     [HttpGet("api/servers/{serverId:guid}/services/link-presets")]
     public async Task<ActionResult<List<ServiceLinkPresetDto>>> GetLinkPresets(Guid serverId, CancellationToken ct)
     {
-        var serverExists = await db.Servers.AnyAsync(s => s.Id == serverId, ct);
+        var userId = User.GetRequiredUserId();
+        var serverExists = await db.Servers.AnyAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
         if (!serverExists)
         {
             return NotFound(new { error = "Server not found." });
@@ -143,10 +147,11 @@ public class ServicesController(
         CancellationToken ct)
     {
         request ??= new LinkServiceRequest();
+        var userId = User.GetRequiredUserId();
 
         var service = await db.DeployedServices
             .Include(s => s.Server)
-            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId && s.Server.OwnerUserId == userId, ct);
 
         if (service is null)
         {
@@ -257,9 +262,10 @@ public class ServicesController(
         Guid serviceId,
         CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
         var service = await db.DeployedServices
             .Include(s => s.Server)
-            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId && s.Server.OwnerUserId == userId, ct);
         if (service is null)
             return NotFound(new { error = "Deployed service not found." });
         if (!InstanceNameValidator.IsValid(service.InstanceName))
@@ -289,13 +295,19 @@ public class ServicesController(
         [FromBody] UpdateServiceConfigRequest request,
         CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        var ownsService = await db.DeployedServices
+            .AnyAsync(s => s.Id == serviceId && s.ServerId == serverId && s.Server.OwnerUserId == userId, ct);
+        if (!ownsService)
+            return NotFound(new { error = "Deployed service not found." });
+
         using var operation = deploymentLock.TryAcquire(serviceId);
         if (operation is null)
             return Conflict(new { error = "Another operation is in progress for this service." });
 
         var service = await db.DeployedServices
             .Include(s => s.Server)
-            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId && s.Server.OwnerUserId == userId, ct);
         if (service is null)
             return NotFound(new { error = "Deployed service not found." });
         if (!InstanceNameValidator.IsValid(service.InstanceName))
@@ -390,9 +402,10 @@ public class ServicesController(
         [FromQuery] bool removeVolumes = false,
         CancellationToken ct = default)
     {
+        var userId = User.GetRequiredUserId();
         var service = await db.DeployedServices
             .Include(s => s.Server)
-            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(s => s.Id == serviceId && s.ServerId == serverId && s.Server.OwnerUserId == userId, ct);
 
         if (service is null)
         {

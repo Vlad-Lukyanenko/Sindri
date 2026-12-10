@@ -1,7 +1,8 @@
 import type { ThemeId } from "./themes/themes";
 
-export type AuditCategory = "App" | "Config" | "Firewall" | "Server";
+export type AuditCategory = "Auth" | "App" | "Config" | "Firewall" | "Server";
 export type AuditStatus = "Success" | "Failed";
+export type UserRole = "Admin" | "User";
 
 export interface AuditLogEntry {
   id: string;
@@ -36,9 +37,23 @@ export interface AuditLogQuery {
   pageSize?: number;
 }
 
+export interface AuthConfig {
+  googleEnabled: boolean;
+  googleClientId: string | null;
+}
+
+export interface AuthSession {
+  email: string;
+  role: UserRole;
+  avatarUrl?: string | null;
+  theme?: ThemeId | null;
+}
+
 export interface AuthStatus {
   isAuthenticated: boolean;
   email: string | null;
+  role?: UserRole | null;
+  avatarUrl?: string | null;
   registrationAllowed: boolean;
   hasUsers: boolean;
   theme?: ThemeId | null;

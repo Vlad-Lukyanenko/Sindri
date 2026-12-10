@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Apps;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Services;
 using DevOpsTools.Api.Infrastructure.Security;
@@ -18,17 +19,54 @@ public class TerminalHub(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
+    HostGuardService hostGuard,
     DockerCommandService docker,
     AppDeploymentLock deploymentLock) : Hub
 {
+    private Task<Server?> FindOwnedServerAsync(Guid serverId, CancellationToken ct)
+    {
+        var userId = Context.User.GetRequiredUserId();
+        return db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
+    }
+
+    private async Task<string?> CheckHostGuardErrorAsync(Server server, CancellationToken ct)
+    {
+        var isAdmin = Context.User.IsAdmin();
+        if (isAdmin)
+        {
+            return null;
+        }
+
+        try
+        {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            return null;
+        }
+        catch (HostGuardException ex)
+        {
+            return ex.Message;
+        }
+        catch (HostResolutionException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     public async IAsyncEnumerable<TerminalChunk> StreamDockerInstall(
         Guid serverId,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var server = await db.Servers.FindAsync([serverId], cancellationToken);
+        var server = await FindOwnedServerAsync(serverId, cancellationToken);
         if (server is null)
         {
             yield return new TerminalChunk("stderr", "Server not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        if (await CheckHostGuardErrorAsync(server, cancellationToken) is { } guardErr)
+        {
+            yield return new TerminalChunk("stderr", guardErr, DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
             yield break;
         }
 
@@ -162,10 +200,16 @@ public class TerminalHub(
         bool wipeData = true,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var server = await db.Servers.FindAsync([serverId], cancellationToken);
+        var server = await FindOwnedServerAsync(serverId, cancellationToken);
         if (server is null)
         {
             yield return new TerminalChunk("stderr", "Server not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        if (await CheckHostGuardErrorAsync(server, cancellationToken) is { } guardErr)
+        {
+            yield return new TerminalChunk("stderr", guardErr, DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
             yield break;
         }
 
@@ -294,10 +338,16 @@ public class TerminalHub(
             yield break;
         }
 
-        var server = await db.Servers.FindAsync([serverId], cancellationToken);
+        var server = await FindOwnedServerAsync(serverId, cancellationToken);
         if (server is null)
         {
             yield return new TerminalChunk("stderr", "Server not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        if (await CheckHostGuardErrorAsync(server, cancellationToken) is { } guardErr)
+        {
+            yield return new TerminalChunk("stderr", guardErr, DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
             yield break;
         }
 
@@ -372,10 +422,16 @@ public class TerminalHub(
             yield break;
         }
 
-        var server = await db.Servers.FindAsync([serverId], cancellationToken);
+        var server = await FindOwnedServerAsync(serverId, cancellationToken);
         if (server is null)
         {
             yield return new TerminalChunk("stderr", "Server not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
+            yield break;
+        }
+
+        if (await CheckHostGuardErrorAsync(server, cancellationToken) is { } guardErr)
+        {
+            yield return new TerminalChunk("stderr", guardErr, DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1);
             yield break;
         }
 
@@ -599,6 +655,16 @@ public class TerminalHub(
         Guid appId,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        var userId = Context.User.GetRequiredUserId();
+        var ownsApp = await db.WebApps.AnyAsync(
+            a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId,
+            cancellationToken);
+        if (!ownsApp)
+        {
+            yield return new TerminalChunk("stderr", "Application not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
+            yield break;
+        }
+
         using var operation = deploymentLock.TryAcquire(appId);
         if (operation is null)
         {
@@ -609,11 +675,17 @@ public class TerminalHub(
 
         var app = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, cancellationToken);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, cancellationToken);
 
         if (app is null)
         {
             yield return new TerminalChunk("stderr", "Application not found.", DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
+            yield break;
+        }
+
+        if (await CheckHostGuardErrorAsync(app.Server, cancellationToken) is { } guardErr)
+        {
+            yield return new TerminalChunk("stderr", guardErr, DateTimeOffset.UtcNow, IsCompleted: true, ExitCode: -1, AppDeployed: false);
             yield break;
         }
 

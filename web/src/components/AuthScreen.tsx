@@ -8,14 +8,100 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { ApiError, authApi } from "../api";
-import type { AuthStatus } from "../types";
+import type { AuthConfig, AuthSession, AuthStatus } from "../types";
+
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleButtonConfiguration {
+  type?: "standard" | "icon";
+  theme?: "outline" | "filled_blue" | "filled_black";
+  size?: "large" | "medium" | "small";
+  text?: "signin_with" | "signup_with" | "continue_with" | "signin";
+  shape?: "rectangular" | "pill" | "circle" | "square";
+  logo_alignment?: "left" | "center";
+  width?: number;
+}
+
+interface GoogleAccountsId {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: GoogleCredentialResponse) => void;
+    auto_select?: boolean;
+    cancel_on_tap_outside?: boolean;
+  }) => void;
+  renderButton: (
+    parent: HTMLElement,
+    options: GoogleButtonConfiguration
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleAccountsId;
+      };
+    };
+  }
+}
+
+const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
+let gisScriptPromise: Promise<void> | null = null;
+
+function loadGoogleIdentityScript(): Promise<void> {
+  if (typeof window !== "undefined" && window.google?.accounts?.id) {
+    return Promise.resolve();
+  }
+
+  if (gisScriptPromise) {
+    return gisScriptPromise;
+  }
+
+  gisScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${GIS_SCRIPT_SRC}"]`
+    );
+    if (existing) {
+      if (window.google?.accounts?.id) {
+        resolve();
+        return;
+      }
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener(
+        "error",
+        () => {
+          gisScriptPromise = null;
+          reject(new Error("Failed to load Google Sign-In script."));
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = GIS_SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisScriptPromise = null;
+      script.remove();
+      reject(new Error("Failed to load Google Sign-In script."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisScriptPromise;
+}
 
 interface AuthScreenProps {
   authStatus: AuthStatus;
   pathname: string;
   search: string;
   onNavigate: (path: string, replace?: boolean) => void;
-  onAuthenticated: (email: string) => void;
+  onAuthenticated: (session: AuthSession) => void;
   onRefreshStatus: () => Promise<void>;
 }
 
@@ -94,6 +180,163 @@ function SindriLabLogo() {
   );
 }
 
+interface GoogleSignInSectionProps {
+  clientId: string;
+  disabled?: boolean;
+  onSuccess: (session: AuthSession) => void;
+  onError: (message: string) => void;
+  onBusyChange?: (busy: boolean) => void;
+}
+
+function GoogleSignInSection({
+  clientId,
+  disabled = false,
+  onSuccess,
+  onError,
+  onBusyChange,
+}: GoogleSignInSectionProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const buttonHostRef = useRef<HTMLDivElement | null>(null);
+  const [sdkReady, setSdkReady] = useState(false);
+  const [sdkError, setSdkError] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [buttonWidth, setButtonWidth] = useState<number>(360);
+
+  const handlersRef = useRef({ onSuccess, onError, onBusyChange });
+  handlersRef.current = { onSuccess, onError, onBusyChange };
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      const measured = Math.floor(el.getBoundingClientRect().width);
+      if (measured > 0) {
+        setButtonWidth(Math.max(200, Math.min(400, measured)));
+      }
+    };
+
+    updateWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSdkError(false);
+
+    loadGoogleIdentityScript()
+      .then(() => {
+        if (!cancelled) {
+          setSdkReady(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSdkError(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!sdkReady || !buttonHostRef.current) return;
+    const googleId = window.google?.accounts?.id;
+    if (!googleId) return;
+
+    googleId.initialize({
+      client_id: clientId,
+      callback: (response: GoogleCredentialResponse) => {
+        const idToken = response.credential?.trim();
+        if (!idToken) {
+          handlersRef.current.onError(
+            "Google did not return an authentication token."
+          );
+          return;
+        }
+
+        setSubmitting(true);
+        handlersRef.current.onBusyChange?.(true);
+        authApi
+          .googleLogin(idToken)
+          .then((session) => {
+            handlersRef.current.onSuccess(session);
+          })
+          .catch((err: unknown) => {
+            handlersRef.current.onError(
+              err instanceof Error
+                ? err.message
+                : "Google Sign-In failed. Please try again."
+            );
+          })
+          .finally(() => {
+            setSubmitting(false);
+            handlersRef.current.onBusyChange?.(false);
+          });
+      },
+    });
+
+    const isLight = document.documentElement.dataset.theme === "light";
+    buttonHostRef.current.innerHTML = "";
+    googleId.renderButton(buttonHostRef.current, {
+      type: "standard",
+      theme: isLight ? "outline" : "filled_black",
+      size: "large",
+      text: "continue_with",
+      shape: "rectangular",
+      logo_alignment: "left",
+      width: buttonWidth,
+    });
+  }, [sdkReady, clientId, buttonWidth]);
+
+  const isBusy = submitting || disabled;
+
+  return (
+    <div className="mb-4">
+      <div ref={wrapperRef} className="relative w-full">
+        {sdkError ? (
+          <div className="rounded-lg border border-subtle bg-elevated/60 px-3 py-2.5 text-center text-xs text-secondary">
+            Google Sign-In widget could not load (check content blockers) — use
+            email below.
+          </div>
+        ) : (
+          <div className="relative flex min-h-[42px] w-full items-center justify-center">
+            {!sdkReady && (
+              <div className="flex h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-strong bg-elevated px-4 text-xs font-medium text-secondary">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-text" />
+                <span>Continue with Google</span>
+              </div>
+            )}
+            <div
+              ref={buttonHostRef}
+              className={`flex w-full justify-center overflow-hidden rounded-lg ${
+                !sdkReady ? "hidden" : ""
+              } ${isBusy ? "pointer-events-none opacity-50" : ""}`}
+            />
+            {submitting && (
+              <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg border border-strong bg-card/90 text-xs font-medium text-primary">
+                <Loader2 className="h-4 w-4 animate-spin text-accent-text" />
+                <span>Signing in with Google...</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 flex items-center gap-3">
+        <div className="h-px flex-1 bg-subtle" />
+        <span className="text-xs text-muted">or continue with email</span>
+        <div className="h-px flex-1 bg-subtle" />
+      </div>
+    </div>
+  );
+}
+
 export function AuthScreen({
   authStatus,
   pathname,
@@ -108,6 +351,26 @@ export function AuthScreen({
 
   const [loginFlash, setLoginFlash] = useState<string | null>(null);
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    authApi
+      .config()
+      .then((cfg) => {
+        if (!cancelled) {
+          setAuthConfig(cfg);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAuthConfig({ googleEnabled: false, googleClientId: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (registeredEmail) return;
@@ -121,16 +384,20 @@ export function AuthScreen({
     ? "register"
     : resolveView(cleanPath, authStatus.registrationAllowed);
 
+  const googleClientId =
+    authConfig?.googleEnabled && authConfig.googleClientId
+      ? authConfig.googleClientId
+      : null;
+
   return (
     <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-app px-4 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-primary">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.12),transparent_55%)]" />
-
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-card/90 p-7 shadow-2xl backdrop-blur-sm">
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-card/95 p-7 shadow-2xl backdrop-blur-sm">
         <SindriLabLogo />
 
         {view === "login" && (
           <LoginView
             registrationAllowed={authStatus.registrationAllowed}
+            googleClientId={googleClientId}
             flashMessage={loginFlash}
             onClearFlash={() => setLoginFlash(null)}
             onNavigate={onNavigate}
@@ -141,6 +408,7 @@ export function AuthScreen({
         {view === "register" && (
           <RegisterView
             registrationAllowed={authStatus.registrationAllowed}
+            googleClientId={googleClientId}
             registeredEmail={registeredEmail}
             onRegistered={(email) => setRegisteredEmail(email)}
             onBackToLogin={() => {
@@ -148,6 +416,7 @@ export function AuthScreen({
               onNavigate("/login");
             }}
             onNavigate={onNavigate}
+            onAuthenticated={onAuthenticated}
             onRefreshStatus={onRefreshStatus}
           />
         )}
@@ -170,7 +439,9 @@ export function AuthScreen({
           <ResetPasswordView
             token={tokenParam}
             onSuccess={() => {
-              setLoginFlash("Your password has been reset. You can now sign in.");
+              setLoginFlash(
+                "Your password has been reset. You can now sign in."
+              );
               onNavigate("/login");
             }}
             onNavigate={onNavigate}
@@ -183,14 +454,16 @@ export function AuthScreen({
 
 interface LoginViewProps {
   registrationAllowed: boolean;
+  googleClientId: string | null;
   flashMessage: string | null;
   onClearFlash: () => void;
   onNavigate: (path: string) => void;
-  onAuthenticated: (email: string) => void;
+  onAuthenticated: (session: AuthSession) => void;
 }
 
 function LoginView({
   registrationAllowed,
+  googleClientId,
   flashMessage,
   onClearFlash,
   onNavigate,
@@ -199,6 +472,7 @@ function LoginView({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emailNotConfirmed, setEmailNotConfirmed] = useState(false);
   const [resending, setResending] = useState(false);
@@ -213,8 +487,8 @@ function LoginView({
     setSubmitting(true);
 
     try {
-      const res = await authApi.login(email.trim(), password);
-      onAuthenticated(res.email);
+      const session = await authApi.login(email.trim(), password);
+      onAuthenticated(session);
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_NOT_CONFIRMED") {
         setEmailNotConfirmed(true);
@@ -241,6 +515,8 @@ function LoginView({
     }
   };
 
+  const busy = submitting || googleBusy;
+
   return (
     <div>
       <h2 className="mb-1 text-center text-base font-semibold text-primary">
@@ -251,26 +527,27 @@ function LoginView({
       </p>
 
       {flashMessage && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-success/30 bg-success/10 p-3 text-xs text-success">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
           <span>{flashMessage}</span>
         </div>
       )}
 
       {emailNotConfirmed ? (
-        <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+        <div className="mb-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
           <div className="flex items-start gap-2">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <div className="flex-1">
-              <p className="font-medium text-amber-300">Email not confirmed</p>
-              <p className="mt-0.5 text-amber-200/80">
-                {error || "Please verify your email address before signing in."}
+              <p className="font-medium text-warning">Email not confirmed</p>
+              <p className="mt-0.5 text-secondary">
+                {error ||
+                  "Please verify your email address before signing in."}
               </p>
               <button
                 type="button"
                 onClick={() => void handleResend()}
                 disabled={resending}
-                className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/20 px-2.5 py-1 text-xs font-medium text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50 cursor-pointer"
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning transition hover:bg-warning/25 disabled:opacity-50 cursor-pointer"
               >
                 {resending ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -280,18 +557,38 @@ function LoginView({
                 Resend email
               </button>
               {resendSuccess && (
-                <p className="mt-2 text-emerald-300">{resendSuccess}</p>
+                <p className="mt-2 text-success">{resendSuccess}</p>
               )}
             </div>
           </div>
         </div>
       ) : (
         error && (
-          <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
             <span>{error}</span>
           </div>
         )
+      )}
+
+      {googleClientId && (
+        <GoogleSignInSection
+          clientId={googleClientId}
+          disabled={submitting}
+          onBusyChange={(b) => {
+            setGoogleBusy(b);
+            if (b) {
+              setError(null);
+              setEmailNotConfirmed(false);
+              onClearFlash();
+            }
+          }}
+          onSuccess={onAuthenticated}
+          onError={(msg) => {
+            setEmailNotConfirmed(false);
+            setError(msg);
+          }}
+        />
       )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
@@ -318,7 +615,7 @@ function LoginView({
             <button
               type="button"
               onClick={() => onNavigate("/forgot-password")}
-              className="text-xs font-medium text-accent-text transition hover:text-indigo-300 cursor-pointer"
+              className="text-xs font-medium text-accent-text transition hover:underline cursor-pointer"
             >
               Forgot password?
             </button>
@@ -336,8 +633,8 @@ function LoginView({
 
         <button
           type="submit"
-          disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
+          disabled={busy}
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Sign In
@@ -348,7 +645,8 @@ function LoginView({
         <button
           type="button"
           onClick={() => onNavigate("/register")}
-          className="mt-3 flex w-full items-center justify-center rounded-lg border border-strong bg-elevated/80 px-4 py-2.5 text-sm font-medium text-primary transition hover:border-strong hover:bg-elevated cursor-pointer"
+          disabled={busy}
+          className="mt-3 flex w-full items-center justify-center rounded-lg border border-strong bg-elevated/80 px-4 py-2.5 text-sm font-medium text-primary transition hover:border-strong hover:bg-elevated disabled:opacity-50 cursor-pointer"
         >
           Create account
         </button>
@@ -359,25 +657,30 @@ function LoginView({
 
 interface RegisterViewProps {
   registrationAllowed: boolean;
+  googleClientId: string | null;
   registeredEmail: string | null;
   onRegistered: (email: string) => void;
   onBackToLogin: () => void;
   onNavigate: (path: string) => void;
+  onAuthenticated: (session: AuthSession) => void;
   onRefreshStatus: () => Promise<void>;
 }
 
 function RegisterView({
   registrationAllowed,
+  googleClientId,
   registeredEmail,
   onRegistered,
   onBackToLogin,
   onNavigate,
+  onAuthenticated,
   onRefreshStatus,
 }: RegisterViewProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (registeredEmail) {
@@ -397,7 +700,7 @@ function RegisterView({
         <button
           type="button"
           onClick={onBackToLogin}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover cursor-pointer"
         >
           Back to Sign In
         </button>
@@ -436,6 +739,8 @@ function RegisterView({
     }
   };
 
+  const busy = submitting || googleBusy;
+
   return (
     <div>
       <h2 className="mb-1 text-center text-base font-semibold text-primary">
@@ -446,10 +751,23 @@ function RegisterView({
       </p>
 
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
           <span>{error}</span>
         </div>
+      )}
+
+      {googleClientId && (
+        <GoogleSignInSection
+          clientId={googleClientId}
+          disabled={submitting}
+          onBusyChange={(b) => {
+            setGoogleBusy(b);
+            if (b) setError(null);
+          }}
+          onSuccess={onAuthenticated}
+          onError={(msg) => setError(msg)}
+        />
       )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
@@ -502,8 +820,8 @@ function RegisterView({
 
         <button
           type="submit"
-          disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
+          disabled={busy}
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover active:bg-accent disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Create account
@@ -515,7 +833,7 @@ function RegisterView({
         <button
           type="button"
           onClick={() => onNavigate("/login")}
-          className="font-medium text-accent-text transition hover:text-indigo-300 cursor-pointer"
+          className="font-medium text-accent-text transition hover:underline cursor-pointer"
         >
           Sign in
         </button>
@@ -577,8 +895,8 @@ function VerifyEmailView({ token, onNavigate }: VerifyEmailViewProps) {
 
       {status === "success" && (
         <>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 ring-1 ring-emerald-500/30">
-            <CheckCircle2 className="h-6 w-6 text-emerald-400" />
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-success/15 ring-1 ring-success/30">
+            <CheckCircle2 className="h-6 w-6 text-success" />
           </div>
           <h2 className="text-base font-semibold text-primary">
             Email verified
@@ -587,7 +905,7 @@ function VerifyEmailView({ token, onNavigate }: VerifyEmailViewProps) {
           <button
             type="button"
             onClick={() => onNavigate("/login")}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover cursor-pointer"
           >
             Sign In
           </button>
@@ -596,8 +914,8 @@ function VerifyEmailView({ token, onNavigate }: VerifyEmailViewProps) {
 
       {status === "error" && (
         <>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/15 ring-1 ring-rose-500/30">
-            <AlertCircle className="h-6 w-6 text-rose-400" />
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-danger/15 ring-1 ring-danger/30">
+            <AlertCircle className="h-6 w-6 text-danger" />
           </div>
           <h2 className="text-base font-semibold text-primary">
             Verification failed
@@ -655,7 +973,7 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
         <button
           type="button"
           onClick={() => onNavigate("/login")}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover cursor-pointer"
+          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover cursor-pointer"
         >
           Back to Sign In
         </button>
@@ -673,8 +991,8 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       </p>
 
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
           <span>{error}</span>
         </div>
       )}
@@ -698,7 +1016,7 @@ function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
         <button
           type="submit"
           disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Send Reset Link
@@ -781,8 +1099,8 @@ function ResetPasswordView({
       </p>
 
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
           <span>{error}</span>
         </div>
       )}
@@ -823,7 +1141,7 @@ function ResetPasswordView({
         <button
           type="submit"
           disabled={submitting || !token}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           Reset Password

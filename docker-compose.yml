@@ -30,6 +30,9 @@ services:
       SINDRI_DB_PATH: /app/data/sindri.db
       App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-https://panel.sindrilab.com}
       Auth__AllowRegistration: ${SINDRI_ALLOW_REGISTRATION:-true}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      SINDRI_HOST_IP: ${SINDRI_HOST_IP:-}
       Smtp__Host: ${SMTP_HOST:-smtp-relay.brevo.com}
       Smtp__Port: ${SMTP_PORT:-587}
       Smtp__UseSsl: ${SMTP_USE_SSL:-true}
@@ -39,6 +42,7 @@ services:
       Smtp__FromName: ${SMTP_FROM_NAME:-SindriLab}
     volumes:
       - ./data:/app/data
+      - /etc/machine-id:/etc/host-machine-id:ro
     labels:
       sindri.protected: "true"
       # Auto-discovered if running SindriLab's caddy-docker-proxy on devopstools-net

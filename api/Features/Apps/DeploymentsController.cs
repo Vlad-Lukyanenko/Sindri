@@ -1,6 +1,7 @@
 using System.Text;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Hubs;
@@ -28,6 +29,15 @@ public class DeploymentsController(
     [HttpPost("api/servers/{serverId:guid}/apps/{appId:guid}/deployments")]
     public async Task<IActionResult> Start(Guid serverId, Guid appId, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        var ownsApp = await db.WebApps.AnyAsync(
+            a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId,
+            ct);
+        if (!ownsApp)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
         using var operation = deploymentLock.TryAcquire(appId);
         if (operation is null)
         {
@@ -36,7 +46,7 @@ public class DeploymentsController(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var app = await db.WebApps.Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId, ct);
+            .FirstOrDefaultAsync(a => a.Id == appId && a.ServerId == serverId && a.Server.OwnerUserId == userId, ct);
         if (app is null)
         {
             return NotFound(new { error = "Application not found." });
@@ -59,7 +69,7 @@ public class DeploymentsController(
         var deployment = QueueDeployment(db, app, "Deployment queued.");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        cache.Remove(OverviewController.CacheKey);
+        OverviewController.InvalidateCache(cache, userId);
 
         await audit.LogAsync(new AuditEvent(
             AuditCategories.App,
@@ -91,7 +101,8 @@ public class DeploymentsController(
     [HttpGet("api/apps/{appId:guid}/deployments")]
     public async Task<ActionResult<List<DeploymentSummaryDto>>> ListByApp(Guid appId, CancellationToken ct)
     {
-        var appExists = await db.WebApps.AnyAsync(a => a.Id == appId, ct);
+        var userId = User.GetRequiredUserId();
+        var appExists = await db.WebApps.AnyAsync(a => a.Id == appId && a.Server.OwnerUserId == userId, ct);
         if (!appExists)
         {
             return NotFound(new { error = "Application not found." });
@@ -130,9 +141,13 @@ public class DeploymentsController(
     [HttpGet("api/deployments/{id:guid}")]
     public async Task<ActionResult<DeploymentDetailDto>> GetById(Guid id, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
         var deployment = await db.DeploymentRecords
             .AsNoTracking()
-            .FirstOrDefaultAsync(d => d.Id == id, ct);
+            .Where(d => d.Id == id && (
+                (d.Server != null && d.Server.OwnerUserId == userId) ||
+                (d.WebApp != null && d.WebApp.Server.OwnerUserId == userId)))
+            .FirstOrDefaultAsync(ct);
 
         if (deployment is null)
         {
@@ -155,6 +170,13 @@ public class DeploymentsController(
     [HttpPost("api/apps/{id:guid}/rollback")]
     public async Task<ActionResult> Rollback(Guid id, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        var ownsApp = await db.WebApps.AnyAsync(a => a.Id == id && a.Server.OwnerUserId == userId, ct);
+        if (!ownsApp)
+        {
+            return NotFound(new { error = "Application not found." });
+        }
+
         using var operation = deploymentLock.TryAcquire(id);
         if (operation is null)
         {
@@ -163,7 +185,7 @@ public class DeploymentsController(
 
         var app = await db.WebApps
             .Include(a => a.Server)
-            .FirstOrDefaultAsync(a => a.Id == id, ct);
+            .FirstOrDefaultAsync(a => a.Id == id && a.Server.OwnerUserId == userId, ct);
 
         if (app is null)
         {
@@ -234,7 +256,7 @@ public class DeploymentsController(
             }
             logBuffer.Append(text);
             var chunk = new TerminalChunk(stream, text, DateTimeOffset.UtcNow, isCompleted, exitCode, AppDeployed: appDeployed);
-            await hubContext.Clients.All.SendAsync("RollbackProgress", app.Id, chunk, CancellationToken.None);
+            await hubContext.Clients.User(userId.ToString()).SendAsync("RollbackProgress", app.Id, chunk, CancellationToken.None);
         }
 
         async Task TrimHistoryAsync()

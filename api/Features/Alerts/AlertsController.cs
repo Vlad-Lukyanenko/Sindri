@@ -1,4 +1,5 @@
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,8 @@ public class AlertsController(
     [HttpGet("settings")]
     public async Task<ActionResult<AlertSettingsDto>> GetSettings(CancellationToken ct)
     {
-        var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, ct);
+        var userId = User.GetRequiredUserId();
+        var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, userId, ct);
         return Ok(ToDto(settings));
     }
 
@@ -25,6 +27,7 @@ public class AlertsController(
         [FromBody] UpdateAlertSettingsRequest request,
         CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
         string? normalizedDeadManUrl = null;
         if (!string.IsNullOrWhiteSpace(request.DeadManSwitchUrl))
         {
@@ -38,7 +41,7 @@ public class AlertsController(
             normalizedDeadManUrl = candidate;
         }
 
-        var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, ct);
+        var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, userId, ct);
 
         if (request.ClearTelegramBotToken)
         {
@@ -70,7 +73,15 @@ public class AlertsController(
 
         if (!settings.IsEnabled)
         {
-            monitoringControl.ClearAllStates();
+            var ownedServerIds = await db.Servers
+                .AsNoTracking()
+                .Where(s => s.OwnerUserId == userId)
+                .Select(s => s.Id)
+                .ToListAsync(ct);
+            foreach (var srvId in ownedServerIds)
+            {
+                monitoringControl.ClearServerState(srvId);
+            }
         }
 
         monitoringControl.WakeUp();
@@ -83,7 +94,8 @@ public class AlertsController(
         [FromBody] SendTestAlertRequest? request,
         CancellationToken ct)
     {
-        var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, ct);
+        var userId = User.GetRequiredUserId();
+        var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, userId, ct);
 
         var botToken = !string.IsNullOrWhiteSpace(request?.TelegramBotToken)
             ? request.TelegramBotToken.Trim()
@@ -124,12 +136,13 @@ public class AlertsController(
         [FromQuery] int limit = 50,
         CancellationToken ct = default)
     {
+        var userId = User.GetRequiredUserId();
         var safeLimit = Math.Clamp(limit, 1, 200);
 
         var query = db.ActiveIncidents
             .AsNoTracking()
             .Include(i => i.Server)
-            .AsQueryable();
+            .Where(i => i.Server.OwnerUserId == userId);
 
         if (activeOnly)
         {

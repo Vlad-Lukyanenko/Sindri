@@ -3,6 +3,7 @@ namespace DevOpsTools.Api.Features.Audit;
 /// <summary>Stable category values stored on <see cref="Data.AuditLog.Category"/>.</summary>
 public static class AuditCategories
 {
+    public const string Auth = "Auth";
     public const string App = "App";
     public const string Config = "Config";
     public const string Firewall = "Firewall";
@@ -19,6 +20,7 @@ public static class AuditStatuses
 /// <summary>Stable target-type values stored on <see cref="Data.AuditLog.TargetType"/>.</summary>
 public static class AuditTargetTypes
 {
+    public const string User = "User";
     public const string Application = "Application";
     public const string Service = "Service";
     public const string Container = "Container";
@@ -33,6 +35,12 @@ public static class AuditTargetTypes
 /// </summary>
 public static class AuditActions
 {
+    // Authentication
+    public const string AuthLogin = "auth.login";
+    public const string AuthGoogleLogin = "auth.google_login";
+    public const string AuthGoogleLink = "auth.google_link";
+    public const string AuthGoogleRegister = "auth.google_register";
+
     // Applications
     public const string AppCreate = "app.create";
     public const string AppInstall = "app.install";

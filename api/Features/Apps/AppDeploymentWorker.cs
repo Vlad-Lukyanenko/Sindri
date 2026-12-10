@@ -64,7 +64,7 @@ internal sealed class AppDeploymentWorker(
                 }
                 finally
                 {
-                    cache.Remove(OverviewController.CacheKey);
+                    OverviewController.InvalidateCache(cache, app.Server.OwnerUserId);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

@@ -4,7 +4,11 @@ namespace DevOpsTools.Api.Data;
 
 public class AlertSettings
 {
-    public int Id { get; set; } = 1;
+    public int Id { get; set; }
+
+    public Guid? OwnerUserId { get; set; }
+
+    public AppUser? OwnerUser { get; set; }
 
     public bool IsEnabled { get; set; } = false;
 

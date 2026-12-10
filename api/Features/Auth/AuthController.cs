@@ -3,7 +3,9 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Infrastructure.Email;
+using Google.Apis.Auth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -20,6 +22,7 @@ public class AuthController(
     AppDbContext db,
     PasswordHasher<AppUser> passwordHasher,
     IEmailSender emailSender,
+    IAuditService audit,
     IConfiguration configuration,
     ILogger<AuthController> logger) : ControllerBase
 {
@@ -36,6 +39,15 @@ public class AuthController(
     private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromHours(1);
 
     [AllowAnonymous]
+    [HttpGet("config")]
+    public ActionResult<AuthConfigDto> Config()
+    {
+        var clientId = GetGoogleClientId();
+        var enabled = !string.IsNullOrWhiteSpace(clientId);
+        return Ok(new AuthConfigDto(enabled, enabled ? clientId : null));
+    }
+
+    [AllowAnonymous]
     [HttpGet("status")]
     public async Task<ActionResult<AuthStatusDto>> Status(CancellationToken ct)
     {
@@ -45,18 +57,21 @@ public class AuthController(
         var isAuthenticated = false;
         string? email = null;
         string? theme = null;
+        string? role = null;
+        string? avatarUrl = null;
 
         if (User.Identity?.IsAuthenticated == true)
         {
-            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (Guid.TryParse(userIdClaim, out var userId))
+            if (User.TryGetUserId(out var userId))
             {
                 var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
                 if (user is not null && user.IsEmailConfirmed)
                 {
                     isAuthenticated = true;
                     email = user.Email;
-                    theme = AllowedThemes.Contains(user.Theme) ? user.Theme : DefaultTheme;
+                    theme = NormalizeTheme(user.Theme);
+                    role = NormalizeRole(user.Role);
+                    avatarUrl = user.AvatarUrl;
                 }
                 else
                 {
@@ -69,7 +84,40 @@ public class AuthController(
             }
         }
 
-        return Ok(new AuthStatusDto(isAuthenticated, email, registrationAllowed, hasUsers, theme));
+        return Ok(new AuthStatusDto(
+            isAuthenticated,
+            email,
+            registrationAllowed,
+            hasUsers,
+            theme,
+            role,
+            avatarUrl));
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<AuthMeDto>> Me(CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized(new { error = "Invalid session." });
+        }
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null || !user.IsEmailConfirmed)
+        {
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Unauthorized(new { error = "User not found." });
+        }
+
+        return Ok(new AuthMeDto(
+            user.Id,
+            user.Email,
+            NormalizeRole(user.Role),
+            user.AvatarUrl,
+            NormalizeTheme(user.Theme),
+            !string.IsNullOrEmpty(user.PasswordHash),
+            !string.IsNullOrEmpty(user.GoogleSub)));
     }
 
     [AllowAnonymous]
@@ -103,6 +151,7 @@ public class AuthController(
             Id = Guid.NewGuid(),
             Email = normalizedEmail,
             IsEmailConfirmed = false,
+            Role = IsAdminEmail(normalizedEmail) ? UserRoles.Admin : UserRoles.User,
             CreatedAt = DateTime.UtcNow
         };
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
@@ -156,6 +205,10 @@ public class AuthController(
 
         authToken.UsedAt = now;
         authToken.User.IsEmailConfirmed = true;
+        if (IsAdminEmail(authToken.User.Email))
+        {
+            authToken.User.Role = UserRoles.Admin;
+        }
 
         var otherUnused = await db.AuthTokens
             .Where(t => t.UserId == authToken.UserId &&
@@ -222,7 +275,7 @@ public class AuthController(
 
     [AllowAnonymous]
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
+    public async Task<ActionResult<AuthSessionDto>> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
         var normalizedEmail = NormalizeEmail(request.Email);
         if (string.IsNullOrEmpty(normalizedEmail) || string.IsNullOrEmpty(request.Password))
@@ -231,7 +284,7 @@ public class AuthController(
         }
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
-        if (user is null)
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
         {
             return Unauthorized(new { error = "Invalid email or password." });
         }
@@ -242,14 +295,20 @@ public class AuthController(
             return Unauthorized(new { error = "Invalid email or password." });
         }
 
+        var userChanged = false;
         if (verifyResult == PasswordVerificationResult.SuccessRehashNeeded)
         {
             user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
-            await db.SaveChangesAsync(ct);
+            userChanged = true;
         }
 
         if (!user.IsEmailConfirmed)
         {
+            if (userChanged)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
             return StatusCode(
                 StatusCodes.Status403Forbidden,
                 new
@@ -259,31 +318,215 @@ public class AuthController(
                 });
         }
 
-        var claims = new List<Claim>
+        if (IsAdminEmail(user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
         {
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Email, user.Email),
-            new(ClaimTypes.Name, user.Email)
-        };
+            user.Role = UserRoles.Admin;
+            userChanged = true;
+        }
 
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-        var principal = new ClaimsPrincipal(identity);
-        var authProperties = new AuthenticationProperties
+        if (userChanged)
         {
-            IsPersistent = true,
-            IssuedUtc = DateTimeOffset.UtcNow
-        };
+            await db.SaveChangesAsync(ct);
+        }
 
-        await HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            principal,
-            authProperties);
+        await SignInUserAsync(user);
 
-        return Ok(new
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Auth,
+            AuditActions.AuthLogin,
+            AuditTargetTypes.User,
+            user.Id.ToString(),
+            user.Email,
+            $"Signed in with email and password ({NormalizeRole(user.Role)})",
+            UserId: user.Id,
+            UserEmail: user.Email));
+
+        return Ok(new AuthSessionDto(
+            user.Email,
+            NormalizeRole(user.Role),
+            user.AvatarUrl,
+            NormalizeTheme(user.Theme)));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("google")]
+    public async Task<ActionResult<AuthSessionDto>> GoogleLogin(
+        [FromBody] GoogleLoginRequest request,
+        CancellationToken ct)
+    {
+        var googleClientId = GetGoogleClientId();
+        if (string.IsNullOrWhiteSpace(googleClientId))
         {
-            email = user.Email,
-            theme = AllowedThemes.Contains(user.Theme) ? user.Theme : DefaultTheme
-        });
+            return BadRequest(new { error = "Google Sign-In is not configured on this server." });
+        }
+
+        var rawToken = (request.IdToken ?? request.Credential ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(rawToken))
+        {
+            return BadRequest(new { error = "Google credential token is required." });
+        }
+
+        GoogleJsonWebSignature.Payload payload;
+        try
+        {
+            var settings = new GoogleJsonWebSignature.ValidationSettings
+            {
+                Audience = [googleClientId]
+            };
+            payload = await GoogleJsonWebSignature.ValidateAsync(rawToken, settings);
+        }
+        catch (InvalidJwtException ex)
+        {
+            logger.LogWarning(ex, "Rejected invalid or expired Google ID token.");
+            return Unauthorized(new { error = "Invalid or expired Google credential." });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Failed to validate Google ID token.");
+            return StatusCode(
+                StatusCodes.Status502BadGateway,
+                new { error = "Could not verify Google token right now. Please try again." });
+        }
+
+        if (payload.EmailVerified != true)
+        {
+            return Unauthorized(new { error = "Google account email address is not verified." });
+        }
+
+        var googleSub = (payload.Subject ?? string.Empty).Trim();
+        var normalizedEmail = NormalizeEmail(payload.Email);
+        if (string.IsNullOrEmpty(googleSub) || !IsValidEmail(normalizedEmail))
+        {
+            return BadRequest(new { error = "Google token is missing a valid subject or email address." });
+        }
+
+        var pictureUrl = string.IsNullOrWhiteSpace(payload.Picture) ? null : payload.Picture.Trim();
+        if (pictureUrl is { Length: > 1000 })
+        {
+            pictureUrl = null;
+        }
+
+        string auditAction;
+        string auditDetails;
+
+        // 1. Look up by immutable Google Subject ("sub")
+        var user = await db.Users.FirstOrDefaultAsync(u => u.GoogleSub == googleSub, ct);
+        if (user is not null)
+        {
+            var updated = false;
+            if (!user.IsEmailConfirmed)
+            {
+                user.IsEmailConfirmed = true;
+                updated = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(user.AvatarUrl) && !string.IsNullOrWhiteSpace(pictureUrl))
+            {
+                user.AvatarUrl = pictureUrl;
+                updated = true;
+            }
+
+            if (IsAdminEmail(user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
+            {
+                user.Role = UserRoles.Admin;
+                updated = true;
+            }
+
+            if (updated)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
+            auditAction = AuditActions.AuthGoogleLogin;
+            auditDetails = $"Signed in with Google ({NormalizeRole(user.Role)})";
+        }
+        else
+        {
+            // 2. Look up existing user by normalized Email for automatic Account Linking
+            user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
+            if (user is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(user.GoogleSub)
+                    && !string.Equals(user.GoogleSub, googleSub, StringComparison.Ordinal))
+                {
+                    return Unauthorized(new { error = "This email is already linked to a different Google account." });
+                }
+
+                // Prevent pre-account takeover if someone pre-registered an unconfirmed account with a password.
+                // Confirmed accounts preserve their existing PasswordHash for hybrid password + Google login.
+                if (!user.IsEmailConfirmed)
+                {
+                    user.PasswordHash = null;
+                    user.IsEmailConfirmed = true;
+
+                    var now = DateTime.UtcNow;
+                    var unusedTokens = await db.AuthTokens
+                        .Where(t => t.UserId == user.Id && t.UsedAt == null)
+                        .ToListAsync(ct);
+                    foreach (var t in unusedTokens)
+                    {
+                        t.UsedAt = now;
+                    }
+                }
+
+                user.GoogleSub = googleSub;
+                if (string.IsNullOrWhiteSpace(user.AvatarUrl) && !string.IsNullOrWhiteSpace(pictureUrl))
+                {
+                    user.AvatarUrl = pictureUrl;
+                }
+
+                if (IsAdminEmail(normalizedEmail))
+                {
+                    user.Role = UserRoles.Admin;
+                }
+
+                await db.SaveChangesAsync(ct);
+
+                auditAction = AuditActions.AuthGoogleLink;
+                auditDetails = $"Linked Google account to existing user ({NormalizeRole(user.Role)})";
+            }
+            else
+            {
+                // 3. Provision a new Google-authenticated user
+                var assignedRole = IsAdminEmail(normalizedEmail) ? UserRoles.Admin : UserRoles.User;
+                user = new AppUser
+                {
+                    Id = Guid.NewGuid(),
+                    Email = normalizedEmail,
+                    PasswordHash = null,
+                    IsEmailConfirmed = true,
+                    Role = assignedRole,
+                    GoogleSub = googleSub,
+                    AvatarUrl = pictureUrl,
+                    Theme = DefaultTheme,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                db.Users.Add(user);
+                await db.SaveChangesAsync(ct);
+
+                auditAction = AuditActions.AuthGoogleRegister;
+                auditDetails = $"Created account via Google Sign-In ({assignedRole})";
+            }
+        }
+
+        await SignInUserAsync(user);
+
+        await audit.LogAsync(new AuditEvent(
+            AuditCategories.Auth,
+            auditAction,
+            AuditTargetTypes.User,
+            user.Id.ToString(),
+            user.Email,
+            auditDetails,
+            UserId: user.Id,
+            UserEmail: user.Email));
+
+        return Ok(new AuthSessionDto(
+            user.Email,
+            NormalizeRole(user.Role),
+            user.AvatarUrl,
+            NormalizeTheme(user.Theme)));
     }
 
     [Authorize]
@@ -301,8 +544,7 @@ public class AuthController(
             });
         }
 
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdClaim, out var userId))
+        if (!User.TryGetUserId(out var userId))
         {
             return Unauthorized(new { error = "Invalid session." });
         }
@@ -404,6 +646,7 @@ public class AuthController(
 
         authToken.UsedAt = now;
         authToken.User.PasswordHash = passwordHasher.HashPassword(authToken.User, request.NewPassword);
+        authToken.User.IsEmailConfirmed = true;
 
         var otherUnused = await db.AuthTokens
             .Where(t => t.UserId == authToken.UserId &&
@@ -421,8 +664,53 @@ public class AuthController(
         return Ok(new { message = "Your password has been reset. You can now sign in." });
     }
 
+    private async Task SignInUserAsync(AppUser user)
+    {
+        var role = NormalizeRole(user.Role);
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Email, user.Email),
+            new(ClaimTypes.Name, user.Email),
+            new(ClaimTypes.Role, role),
+            new("role", role)
+        };
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = new ClaimsPrincipal(identity);
+        var authProperties = new AuthenticationProperties
+        {
+            IsPersistent = true,
+            IssuedUtc = DateTimeOffset.UtcNow
+        };
+
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            principal,
+            authProperties);
+
+        HttpContext.User = principal;
+    }
+
+    private string? GetGoogleClientId()
+    {
+        var raw = configuration["GOOGLE_CLIENT_ID"] ?? configuration["Auth:GoogleClientId"];
+        return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+    }
+
+    private bool IsAdminEmail(string normalizedEmail) =>
+        AdminEmailConfig.IsAdminEmail(configuration, normalizedEmail);
+
     private bool IsRegistrationAllowed() =>
         configuration.GetValue("Auth:AllowRegistration", true);
+
+    private static string NormalizeRole(string? role) =>
+        string.Equals(role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase)
+            ? UserRoles.Admin
+            : UserRoles.User;
+
+    private static string NormalizeTheme(string? theme) =>
+        theme is not null && AllowedThemes.Contains(theme) ? theme : DefaultTheme;
 
     private string BuildPublicUrl(string path, string rawToken)
     {

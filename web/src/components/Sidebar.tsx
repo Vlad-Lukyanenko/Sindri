@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { THEMES, type ThemeId } from "../themes/themes";
-import type { Server } from "../types";
+import type { Server, UserRole } from "../types";
 
 const DRAG_THRESHOLD_PX = 4;
 
@@ -28,6 +28,7 @@ interface SidebarProps {
   activeView: "overview" | "docs" | "audit" | "server";
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
+  userRole?: UserRole | null;
   loggingOut?: boolean;
   currentTheme: ThemeId;
   mobileOpen: boolean;
@@ -49,6 +50,7 @@ export function Sidebar({
   activeView,
   onlineStatus,
   userEmail,
+  userRole,
   loggingOut,
   currentTheme,
   mobileOpen,
@@ -566,12 +568,19 @@ export function Sidebar({
       >
         <div className="flex items-center justify-between gap-1.5">
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
-              Signed in
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
+                Signed in
+              </p>
+              {userRole === "Admin" && (
+                <span className="inline-flex items-center rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wider text-accent-text">
+                  Admin
+                </span>
+              )}
+            </div>
             <p
               title={userEmail}
-              className="truncate text-xs font-medium text-primary"
+              className="mt-0.5 truncate text-xs font-medium text-primary"
             >
               {userEmail}
             </p>

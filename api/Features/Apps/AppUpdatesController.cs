@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Overview;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
@@ -26,7 +27,8 @@ public class AppUpdatesController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<List<AppUpdateStatus>>> List(Guid serverId, CancellationToken ct)
     {
-        if (!await db.Servers.AnyAsync(server => server.Id == serverId, ct))
+        var userId = User.GetRequiredUserId();
+        if (!await db.Servers.AnyAsync(server => server.Id == serverId && server.OwnerUserId == userId, ct))
             return NotFound(new { error = "Server not found." });
 
         return Ok(await updates.ListAsync(serverId, ct));
@@ -35,7 +37,8 @@ public class AppUpdatesController(
     [HttpPost("check-updates")]
     public async Task<ActionResult<List<AppUpdateStatus>>> Check(Guid serverId, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var userId = User.GetRequiredUserId();
+        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
         if (server is null)
             return NotFound(new { error = "Server not found." });
 
@@ -48,8 +51,9 @@ public class AppUpdatesController(
         if (!WebAppValidators.IsValidName(appName))
             return BadRequest(new { error = "Invalid application name." });
 
+        var userId = User.GetRequiredUserId();
         var app = await db.WebApps.AsNoTracking().Include(item => item.Server)
-            .SingleOrDefaultAsync(item => item.ServerId == serverId && item.Name == appName, ct);
+            .SingleOrDefaultAsync(item => item.ServerId == serverId && item.Name == appName && item.Server.OwnerUserId == userId, ct);
         if (app is null)
             return NotFound(new { error = "Application not found." });
 
@@ -91,7 +95,7 @@ public class AppUpdatesController(
                 // A disconnected client can reload the cached status after the operation finishes.
             }
         });
-        cache.Remove(OverviewController.CacheKey);
+        OverviewController.InvalidateCache(cache, userId);
 
         if (updateCompleted)
         {

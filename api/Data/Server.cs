@@ -6,6 +6,10 @@ public class Server
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    public Guid OwnerUserId { get; set; }
+
+    public AppUser OwnerUser { get; set; } = null!;
+
     [Required]
     [MaxLength(120)]
     public string Name { get; set; } = string.Empty;

@@ -2,10 +2,13 @@ using System.Collections.Concurrent;
 using System.Text;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
+using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using Renci.SshNet;
 
 namespace DevOpsTools.Api.Hubs;
@@ -14,6 +17,7 @@ namespace DevOpsTools.Api.Hubs;
 public class SshShellHub(
     AppDbContext db,
     SshClientService ssh,
+    HostGuardService hostGuard,
     IHubContext<SshShellHub> hubContext,
     IAuditService audit) : Hub
 {
@@ -26,13 +30,32 @@ public class SshShellHub(
             throw new HubException("Invalid container name.");
         }
 
+        var userId = Context.User.GetRequiredUserId();
+        var isAdmin = Context.User.IsAdmin();
         var connectionId = Context.ConnectionId;
         CleanupSession(connectionId);
 
-        var server = await db.Servers.FindAsync(serverId);
+        var server = await db.Servers.FirstOrDefaultAsync(
+            s => s.Id == serverId && s.OwnerUserId == userId,
+            Context.ConnectionAborted);
         if (server is null)
         {
             await Clients.Caller.SendAsync("ShellClosed", "Server not found.");
+            return;
+        }
+
+        try
+        {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, Context.ConnectionAborted);
+        }
+        catch (HostGuardException ex)
+        {
+            await Clients.Caller.SendAsync("ShellClosed", ex.Message);
+            return;
+        }
+        catch (HostResolutionException ex)
+        {
+            await Clients.Caller.SendAsync("ShellClosed", ex.Message);
             return;
         }
 
@@ -47,6 +70,7 @@ public class SshShellHub(
         {
             client = ssh.CreateClient(server);
             await client.ConnectAsync(cts.Token);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(client, isAdmin, cts.Token);
 
             stream = client.CreateShellStream("xterm-256color", safeCols, safeRows, 0, 0, 4096);
 
@@ -77,6 +101,15 @@ public class SshShellHub(
             }
 
             _ = Task.Run(() => ReadLoopAsync(connectionId, session), CancellationToken.None);
+        }
+        catch (HostGuardException ex)
+        {
+            cts.Dispose();
+            try { stream?.Dispose(); } catch { /* ignore */ }
+            try { if (client?.IsConnected == true) client.Disconnect(); } catch { /* ignore */ }
+            try { client?.Dispose(); } catch { /* ignore */ }
+
+            await Clients.Caller.SendAsync("ShellClosed", ex.Message);
         }
         catch (Exception ex)
         {

@@ -1,4 +1,5 @@
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -42,10 +43,13 @@ public class AuditController(AppDbContext db) : ControllerBase
         [FromQuery] int pageSize = 25,
         CancellationToken ct = default)
     {
+        var userId = User.GetRequiredUserId();
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        IQueryable<AuditLog> query = db.AuditLogs.AsNoTracking();
+        IQueryable<AuditLog> query = db.AuditLogs
+            .AsNoTracking()
+            .Where(a => a.OwnerUserId == userId);
 
         if (!string.IsNullOrWhiteSpace(category))
         {

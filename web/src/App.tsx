@@ -39,6 +39,7 @@ import {
   type ThemeId,
 } from "./themes/themes";
 import type {
+  AuthSession,
   AuthStatus,
   CatalogAppTemplate,
   CatalogService,
@@ -174,10 +175,12 @@ export default function App() {
       setServersLoaded(false);
       setAuthStatus((prev) =>
         prev
-          ? { ...prev, isAuthenticated: false, email: null }
+          ? { ...prev, isAuthenticated: false, email: null, role: null, avatarUrl: null }
           : {
               isAuthenticated: false,
               email: null,
+              role: null,
+              avatarUrl: null,
               registrationAllowed: true,
               hasUsers: true,
             }
@@ -433,11 +436,18 @@ export default function App() {
   ]);
 
   const handleAuthenticated = useCallback(
-    (email: string) => {
+    (session: AuthSession) => {
       setServersLoaded(false);
+      if (isValidThemeId(session.theme)) {
+        const applied = applyTheme(session.theme, true);
+        setTheme(applied);
+      }
       setAuthStatus((prev) => ({
         isAuthenticated: true,
-        email,
+        email: session.email,
+        role: session.role,
+        avatarUrl: session.avatarUrl ?? null,
+        theme: isValidThemeId(session.theme) ? session.theme : prev?.theme ?? null,
         registrationAllowed: prev?.registrationAllowed ?? true,
         hasUsers: true,
       }));
@@ -538,8 +548,10 @@ export default function App() {
     // Best-effort OS check so the compatibility badge is shown right after adding the VM.
     try {
       await serversApi.testConnection(created.id);
-    } catch {
-      // The user can run Test Connection manually.
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        showToast(err.message, "error");
+      }
     }
     await loadServers();
     navigate(buildServerPath(created.id, "applications"));
@@ -1152,6 +1164,7 @@ export default function App() {
         }
         onlineStatus={onlineStatus}
         userEmail={authStatus.email ?? ""}
+        userRole={authStatus.role ?? null}
         loggingOut={loggingOut}
         currentTheme={theme}
         mobileOpen={mobileNavOpen}
@@ -1717,6 +1730,7 @@ export default function App() {
         <SettingsModal
           currentTheme={theme}
           userEmail={authStatus.email ?? ""}
+          userRole={authStatus.role ?? null}
           monitoredServersCount={servers.filter((s) => s.isMonitoringEnabled).length}
           totalServersCount={servers.length}
           savingTheme={savingTheme}

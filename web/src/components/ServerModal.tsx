@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { X, Upload, KeyRound, BookOpen, Bell, Info, PlugZap, Loader2, Sparkles, ShieldAlert } from "lucide-react";
 import { serversApi, sshKeysApi } from "../api";
 import { PrivateKeyField, PublicKeyField, sshKeyFileName } from "./SshKeyParts";
@@ -42,15 +42,22 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResponse | null>(null);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToTop = () => {
+    modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const handleTest = async () => {
     if (!server) return;
     setTesting(true);
     setTestResult(null);
+    setError(null);
     try {
       setTestResult(await serversApi.testConnection(server.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Connection test failed.");
+      scrollToTop();
     } finally {
       setTesting(false);
     }
@@ -149,6 +156,7 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save server.");
+      scrollToTop();
     } finally {
       setSaving(false);
     }
@@ -204,7 +212,10 @@ export function ServerModal({ server, onClose, onOpenDocs, onBootstrapped, onSav
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay-backdrop)] p-3 sm:p-4 backdrop-blur-xs">
-      <div className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl">
+      <div
+        ref={modalBodyRef}
+        className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-xl border border-subtle bg-card shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-accent-text" />

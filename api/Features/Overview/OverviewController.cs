@@ -1,5 +1,6 @@
 using System.Globalization;
 using DevOpsTools.Api.Data;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
@@ -17,7 +18,11 @@ public class OverviewController(
     SshClientService ssh,
     IMemoryCache cache) : ControllerBase
 {
-    internal const string CacheKey = "fleet_overview_v1";
+    internal static string GetCacheKey(Guid userId) => $"fleet_overview_v1:{userId:N}";
+
+    internal static void InvalidateCache(IMemoryCache cache, Guid userId) =>
+        cache.Remove(GetCacheKey(userId));
+
     private const double BytesPerGb = 1024.0 * 1024.0 * 1024.0;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan PerServerTimeout = TimeSpan.FromSeconds(5);
@@ -28,6 +33,9 @@ public class OverviewController(
         [FromQuery] string? refresh = null,
         CancellationToken ct = default)
     {
+        var userId = User.GetRequiredUserId();
+        var userCacheKey = GetCacheKey(userId);
+
         // none (default): SQLite cache only, no SSH. auto: SSH only for servers with AutoMetricsEnabled.
         // all: SSH for every server. "true" is accepted as a legacy alias of "all".
         var mode = refresh?.ToLowerInvariant() switch
@@ -37,30 +45,36 @@ public class OverviewController(
             _ => RefreshMode.None,
         };
 
-        if (mode == RefreshMode.Auto && cache.TryGetValue<OverviewResponseDto>(CacheKey, out var cached) && cached is not null)
+        if (mode == RefreshMode.Auto && cache.TryGetValue<OverviewResponseDto>(userCacheKey, out var cached) && cached is not null)
         {
             return Ok(cached);
         }
 
         var servers = await db.Servers
+            .Where(s => s.OwnerUserId == userId)
             .OrderBy(s => s.SortOrder)
             .ThenBy(s => s.Id)
             .ToListAsync(ct);
 
         var appCounts = await db.WebApps
             .AsNoTracking()
+            .Where(a => a.Server.OwnerUserId == userId)
             .GroupBy(a => a.ServerId)
             .Select(g => new { ServerId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.ServerId, x => x.Count, ct);
 
         var serviceCounts = await db.DeployedServices
             .AsNoTracking()
+            .Where(s => s.Server.OwnerUserId == userId)
             .GroupBy(s => s.ServerId)
             .Select(g => new { ServerId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.ServerId, x => x.Count, ct);
 
         var recordedActivities = await db.DeploymentRecords
             .AsNoTracking()
+            .Where(d =>
+                (d.Server != null && d.Server.OwnerUserId == userId) ||
+                (d.WebApp != null && d.WebApp.Server.OwnerUserId == userId))
             .OrderByDescending(d => d.StartedAt)
             .Take(6)
             .Select(d => new OverviewActivityDto(
@@ -85,7 +99,9 @@ public class OverviewController(
 
         var legacyCatalogActivities = await db.WebApps
             .AsNoTracking()
-            .Where(a => a.SourceType == "Catalog" && !db.DeploymentRecords.Any(d => d.WebAppId == a.Id))
+            .Where(a => a.Server.OwnerUserId == userId
+                && a.SourceType == "Catalog"
+                && !db.DeploymentRecords.Any(d => d.WebAppId == a.Id))
             .OrderByDescending(a => a.LastDeployedAt ?? a.CreatedAt)
             .Take(6)
             .Select(a => new OverviewActivityDto(
@@ -197,7 +213,7 @@ public class OverviewController(
 
         if (mode == RefreshMode.Auto)
         {
-            cache.Set(CacheKey, response, CacheDuration);
+            cache.Set(userCacheKey, response, CacheDuration);
         }
 
         return Ok(response);

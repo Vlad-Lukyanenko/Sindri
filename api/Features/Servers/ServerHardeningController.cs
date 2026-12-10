@@ -1,9 +1,12 @@
 using System.Globalization;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
+using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace DevOpsTools.Api.Features.Servers;
 
@@ -13,16 +16,30 @@ namespace DevOpsTools.Api.Features.Servers;
 public class ServerHardeningController(
     AppDbContext db,
     SshClientService ssh,
+    HostGuardService hostGuard,
     ServerSetupService setup,
     IAuditService auditService) : ControllerBase
 {
     private const long MinRecommendedSwapBytes = 512L * 1024 * 1024;
     private const long BytesPerGb = 1024L * 1024 * 1024;
 
+    private Task<Server?> FindOwnedServerAsync(Guid id, CancellationToken ct)
+    {
+        var userId = User.GetRequiredUserId();
+        return db.Servers.FirstOrDefaultAsync(s => s.Id == id && s.OwnerUserId == userId, ct);
+    }
+
+    private async Task EnsureHostAllowedAsync(Server server, CancellationToken ct)
+    {
+        var isAdmin = User.IsAdmin();
+        await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+        await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+    }
+
     [HttpGet("audit")]
     public async Task<ActionResult<ServerHardeningAuditDto>> Audit(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -30,8 +47,13 @@ public class ServerHardeningController(
 
         try
         {
+            await EnsureHostAllowedAsync(server, ct);
             var audit = await RunAuditAsync(server, ct);
             return Ok(audit);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (Exception ex)
         {
@@ -45,7 +67,7 @@ public class ServerHardeningController(
         [FromBody] CreateSwapRequest? request,
         CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -59,6 +81,7 @@ public class ServerHardeningController(
 
         try
         {
+            await EnsureHostAllowedAsync(server, ct);
             var result = await setup.ConfigureSwapAsync(server, sizeGb, automatic: false, ct);
             if (result.Skipped)
             {
@@ -80,6 +103,10 @@ public class ServerHardeningController(
                 result.Output,
                 audit));
         }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
@@ -89,7 +116,7 @@ public class ServerHardeningController(
     [HttpPost("ssh-disable-password")]
     public async Task<ActionResult<HardeningActionResultDto>> DisableSshPasswordAuth(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -107,6 +134,7 @@ public class ServerHardeningController(
 
         try
         {
+            await EnsureHostAllowedAsync(server, ct);
             const string keysCheckCmd = """
                 if [ -s "$HOME/.ssh/authorized_keys" ] && grep -qE '^[[:space:]]*[^#[:space:]]' "$HOME/.ssh/authorized_keys"; then
                   echo 1
@@ -159,6 +187,10 @@ public class ServerHardeningController(
                 CombineOutput(result),
                 audit));
         }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
@@ -168,7 +200,7 @@ public class ServerHardeningController(
     [HttpPost("ufw")]
     public async Task<ActionResult<HardeningActionResultDto>> EnableUfw(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -181,6 +213,7 @@ public class ServerHardeningController(
 
         try
         {
+            await EnsureHostAllowedAsync(server, ct);
             var result = await setup.EnableUfwAsync(server, ct);
 
             await auditService.LogAsync(new AuditEvent(
@@ -198,6 +231,10 @@ public class ServerHardeningController(
                 CombineOutput(result),
                 audit));
         }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
@@ -207,7 +244,7 @@ public class ServerHardeningController(
     [HttpPost("fail2ban")]
     public async Task<ActionResult<HardeningActionResultDto>> InstallFail2ban(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -217,6 +254,7 @@ public class ServerHardeningController(
 
         try
         {
+            await EnsureHostAllowedAsync(server, ct);
             var f2bCmd = $"""
                 export LC_ALL=C
                 set -e
@@ -245,6 +283,10 @@ public class ServerHardeningController(
                 "Fail2ban installed and active.",
                 CombineOutput(result),
                 audit));
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (Exception ex)
         {

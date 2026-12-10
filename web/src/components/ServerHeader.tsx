@@ -493,14 +493,14 @@ export function ServerHeader({
         <div
           className={`mt-4 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
             testResult.success
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-              : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+              ? "border-success/30 bg-success/10 text-success"
+              : "border-danger/40 bg-danger/10 text-danger"
           }`}
         >
           {testResult.success ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
           ) : (
-            <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <XCircle className="h-4 w-4 shrink-0 text-danger" />
           )}
           <span className="break-all">{testResult.message}</span>
         </div>

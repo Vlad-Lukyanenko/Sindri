@@ -1,6 +1,8 @@
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Overview;
+using DevOpsTools.Api.Infrastructure.Security;
 using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,11 +21,26 @@ public partial class ServersController
         [FromBody] BootstrapSshKeyRequest request,
         CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
+        var isAdmin = User.IsAdmin();
         var name = request.Name.Trim();
         var host = request.Host.Trim();
         var port = request.Port <= 0 ? 22 : request.Port;
         var username = string.IsNullOrWhiteSpace(request.Username) ? "root" : request.Username.Trim();
         var target = $"{username}@{host}:{port}";
+
+        try
+        {
+            await hostGuard.EnsureAllowedHostAsync(host, isAdmin, ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (HostResolutionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
 
         string privateKey;
         string? passphrase = null;
@@ -67,6 +84,7 @@ public partial class ServersController
 
             using var client = new SshClient(info);
             await client.ConnectAsync(ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(client, isAdmin, ct);
 
             // Public key line is base64 + sanitized comment only, so it is safe inside single quotes.
             var pubLine = keyInfo.PublicKey;
@@ -82,6 +100,10 @@ public partial class ServersController
                 return BadRequest(new { error = "Failed to install the public key on the server." });
             }
         }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (OperationCanceledException)
         {
             throw;
@@ -96,10 +118,13 @@ public partial class ServersController
         }
 
         // Verify login with the new private key before persisting anything.
-        var maxSortOrder = await db.Servers.MaxAsync(s => (int?)s.SortOrder, ct);
+        var maxSortOrder = await db.Servers
+            .Where(s => s.OwnerUserId == userId)
+            .MaxAsync(s => (int?)s.SortOrder, ct);
         var server = new Server
         {
             Id = Guid.NewGuid(),
+            OwnerUserId = userId,
             Name = name,
             Host = host,
             Port = port,
@@ -134,7 +159,7 @@ public partial class ServersController
 
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
-        cache.Remove(OverviewController.CacheKey);
+        OverviewController.InvalidateCache(cache, userId);
 
         await audit.LogAsync(new AuditEvent(
             AuditCategories.Server,
@@ -165,7 +190,7 @@ public partial class ServersController
         [FromQuery] bool includePrivate,
         CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });

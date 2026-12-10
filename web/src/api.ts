@@ -6,6 +6,8 @@ import type {
   AlertSettings,
   AuditLogPage,
   AuditLogQuery,
+  AuthConfig,
+  AuthSession,
   AuthStatus,
   CatalogAppTemplate,
   CatalogService,
@@ -154,6 +156,19 @@ async function streamOperation<T extends { step: string }>(
 }
 
 export const authApi = {
+  config: async (): Promise<AuthConfig> => {
+    const raw = await request<Partial<AuthConfig>>("/api/auth/config", {
+      cache: "no-store",
+    });
+    const clientId =
+      typeof raw.googleClientId === "string" && raw.googleClientId.trim()
+        ? raw.googleClientId.trim()
+        : null;
+    return {
+      googleEnabled: Boolean(raw.googleEnabled && clientId),
+      googleClientId: clientId,
+    };
+  },
   status: async (): Promise<AuthStatus> => {
     const raw = await request<Partial<AuthStatus>>("/api/auth/status", {
       cache: "no-store",
@@ -161,6 +176,8 @@ export const authApi = {
     return {
       isAuthenticated: Boolean(raw.isAuthenticated),
       email: typeof raw.email === "string" ? raw.email : null,
+      role: raw.role === "Admin" ? "Admin" : raw.role === "User" ? "User" : null,
+      avatarUrl: typeof raw.avatarUrl === "string" ? raw.avatarUrl : null,
       registrationAllowed: Boolean(raw.registrationAllowed),
       hasUsers: Boolean(raw.hasUsers),
       theme: isValidThemeId(raw.theme) ? raw.theme : null,
@@ -187,9 +204,14 @@ export const authApi = {
       body: JSON.stringify({ email }),
     }),
   login: (email: string, password: string) =>
-    request<{ email: string; theme?: ThemeId }>("/api/auth/login", {
+    request<AuthSession>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    }),
+  googleLogin: (idToken: string) =>
+    request<AuthSession>("/api/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ idToken }),
     }),
   logout: () =>
     request<{ message: string }>("/api/auth/logout", {

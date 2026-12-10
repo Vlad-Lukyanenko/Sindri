@@ -5,6 +5,7 @@ using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
 using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Overview;
 using DevOpsTools.Api.Infrastructure.Email;
@@ -25,6 +26,7 @@ public partial class ServersController(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
+    HostGuardService hostGuard,
     ServerSyncService syncService,
     ServerSetupService setup,
     MonitoringControlService monitoringControl,
@@ -32,10 +34,18 @@ public partial class ServersController(
     IMemoryCache cache,
     IAuditService audit) : ControllerBase
 {
+    private Task<Server?> FindOwnedServerAsync(Guid id, CancellationToken ct)
+    {
+        var userId = User.GetRequiredUserId();
+        return db.Servers.FirstOrDefaultAsync(s => s.Id == id && s.OwnerUserId == userId, ct);
+    }
+
     [HttpGet]
     public async Task<ActionResult<List<ServerDto>>> GetAll(CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
         var servers = await db.Servers
+            .Where(s => s.OwnerUserId == userId)
             .OrderBy(s => s.SortOrder)
             .ThenBy(s => s.Id)
             .ToListAsync(ct);
@@ -46,7 +56,7 @@ public partial class ServersController(
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ServerDto>> GetById(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -58,12 +68,31 @@ public partial class ServersController(
     [HttpPost]
     public async Task<ActionResult<ServerDto>> Create([FromBody] CreateServerRequest request, CancellationToken ct)
     {
-        var maxSortOrder = await db.Servers.MaxAsync(s => (int?)s.SortOrder, ct);
+        var userId = User.GetRequiredUserId();
+        var isAdmin = User.IsAdmin();
+
+        try
+        {
+            await hostGuard.EnsureAllowedHostAsync(request.Host, isAdmin, ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (HostResolutionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+
+        var maxSortOrder = await db.Servers
+            .Where(s => s.OwnerUserId == userId)
+            .MaxAsync(s => (int?)s.SortOrder, ct);
         var nextSortOrder = (maxSortOrder ?? -1) + 1;
 
         var server = new Server
         {
             Id = Guid.NewGuid(),
+            OwnerUserId = userId,
             Name = request.Name.Trim(),
             Host = request.Host.Trim(),
             Port = request.Port <= 0 ? 22 : request.Port,
@@ -76,9 +105,18 @@ public partial class ServersController(
             CreatedAt = DateTime.UtcNow
         };
 
+        try
+        {
+            await hostGuard.TryVerifyRemoteMachineIfReachableAsync(ssh, server, isAdmin, ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+
         db.Servers.Add(server);
         await db.SaveChangesAsync(ct);
-        cache.Remove(OverviewController.CacheKey);
+        OverviewController.InvalidateCache(cache, userId);
 
         await audit.LogAsync(new AuditEvent(
             AuditCategories.Server,
@@ -110,7 +148,11 @@ public partial class ServersController(
             return BadRequest(new { error = "Enter a valid domain (e.g. app.example.com)." });
         }
 
-        var host = await db.Servers.Where(server => server.Id == id).Select(server => server.Host).SingleOrDefaultAsync(ct);
+        var userId = User.GetRequiredUserId();
+        var host = await db.Servers
+            .Where(server => server.Id == id && server.OwnerUserId == userId)
+            .Select(server => server.Host)
+            .SingleOrDefaultAsync(ct);
         if (host is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -132,10 +174,11 @@ public partial class ServersController(
             return BadRequest(new { error = "orderedIds must not contain duplicate server IDs." });
         }
 
+        var userId = User.GetRequiredUserId();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
         var serversById = await db.Servers
-            .Where(s => request.OrderedIds.Contains(s.Id))
+            .Where(s => s.OwnerUserId == userId && request.OrderedIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, ct);
 
         for (var i = 0; i < request.OrderedIds.Count; i++)
@@ -149,7 +192,7 @@ public partial class ServersController(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        cache.Remove(OverviewController.CacheKey);
+        OverviewController.InvalidateCache(cache, userId);
 
         return Ok(new { success = true });
     }
@@ -157,10 +200,31 @@ public partial class ServersController(
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ServerDto>> Update(Guid id, [FromBody] UpdateServerRequest request, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
+        }
+
+        var isAdmin = User.IsAdmin();
+        var nextPort = request.Port <= 0 ? 22 : request.Port;
+        var hostOrPortChanged = !string.Equals(server.Host, request.Host.Trim(), StringComparison.OrdinalIgnoreCase)
+            || server.Port != nextPort;
+
+        if (!isAdmin)
+        {
+            try
+            {
+                await hostGuard.EnsureAllowedHostAsync(request.Host, isAdmin, ct);
+            }
+            catch (HostGuardException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+            }
+            catch (HostResolutionException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
         }
 
         var previousName = server.Name;
@@ -169,14 +233,14 @@ public partial class ServersController(
         var previousUsername = server.Username;
         var previousMonitoring = server.IsMonitoringEnabled;
 
-        if (!string.Equals(server.Host, request.Host.Trim(), StringComparison.OrdinalIgnoreCase) || server.Port != request.Port)
+        if (hostOrPortChanged)
         {
             server.Architecture = null;
         }
 
         server.Name = request.Name.Trim();
         server.Host = request.Host.Trim();
-        server.Port = request.Port <= 0 ? 22 : request.Port;
+        server.Port = nextPort;
         server.Username = request.Username.Trim();
 
         if (!string.IsNullOrWhiteSpace(request.PrivateKey))
@@ -193,6 +257,20 @@ public partial class ServersController(
             server.EncryptedPassphrase = secretProtector.Protect(request.Passphrase);
         }
 
+        if (!isAdmin && (hostOrPortChanged
+            || !string.Equals(previousUsername, server.Username, StringComparison.Ordinal)
+            || !string.IsNullOrWhiteSpace(request.PrivateKey)))
+        {
+            try
+            {
+                await hostGuard.TryVerifyRemoteMachineIfReachableAsync(ssh, server, isAdmin, ct);
+            }
+            catch (HostGuardException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+            }
+        }
+
         var wakeMonitoring = false;
         if (request.IsMonitoringEnabled.HasValue && server.IsMonitoringEnabled != request.IsMonitoringEnabled.Value)
         {
@@ -200,6 +278,7 @@ public partial class ServersController(
         }
 
         await db.SaveChangesAsync(ct);
+        OverviewController.InvalidateCache(cache, server.OwnerUserId);
 
         if (wakeMonitoring)
         {
@@ -233,7 +312,7 @@ public partial class ServersController(
         [FromBody] ToggleServerMonitoringRequest? request,
         CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -275,8 +354,9 @@ public partial class ServersController(
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        var userId = User.GetRequiredUserId();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == id && s.OwnerUserId == userId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -295,7 +375,7 @@ public partial class ServersController(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         monitoringControl.ClearServerState(id);
-        cache.Remove(OverviewController.CacheKey);
+        OverviewController.InvalidateCache(cache, userId);
 
         await audit.LogAsync(new AuditEvent(
             AuditCategories.Server,
@@ -311,14 +391,19 @@ public partial class ServersController(
     [HttpPost("{id:guid}/test")]
     public async Task<ActionResult<TestConnectionResponse>> TestConnection(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
         }
 
+        var isAdmin = User.IsAdmin();
+
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+
             var os = await ServerOs.DetectAsync(ssh, server, ct);
 
             var architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
@@ -372,6 +457,10 @@ public partial class ServersController(
                 server.Architecture,
                 server.OsCompatibility));
         }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return Ok(new TestConnectionResponse(false, ex.Message, server.OsInfo, server.DockerInstalled, server.CaddyEnabled, Architecture: server.Architecture, OsCompatibility: server.OsCompatibility));
@@ -381,18 +470,27 @@ public partial class ServersController(
     [HttpPost("{id:guid}/sync")]
     public async Task<ActionResult<ServerSyncResult>> SyncResources(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
         }
 
+        var isAdmin = User.IsAdmin();
+
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+
             server.Architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
             await db.SaveChangesAsync(ct);
             var result = await syncService.SyncServerResourcesAsync(id, ct);
             return Ok(result);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (Exception ex)
         {
@@ -403,7 +501,7 @@ public partial class ServersController(
     [HttpPost("{id:guid}/caddy/enable")]
     public async Task<ActionResult<ServerDto>> EnableCaddy(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -414,10 +512,17 @@ public partial class ServersController(
             return BadRequest(new { error = "Docker must be installed before enabling Caddy Auto-HTTPS." });
         }
 
+        var isAdmin = User.IsAdmin();
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             await setup.EnableCaddyAsync(server, ct);
             return Ok(ServerDto.FromEntity(server));
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (Exception ex)
         {
@@ -428,7 +533,7 @@ public partial class ServersController(
     [HttpGet("{id:guid}/metrics")]
     public async Task<ActionResult<ServerMetricsResponse>> GetMetrics(Guid id, [FromQuery] bool force = false, CancellationToken ct = default)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -452,13 +557,20 @@ public partial class ServersController(
             return Ok(new ServerMetricsResponse(cached, false, server.MetricsUpdatedAt));
         }
 
+        var isAdmin = User.IsAdmin();
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             var collected = await ServerMetricsCollector.CollectAsync(ssh, server, ct);
             server.MetricsSnapshotJson = System.Text.Json.JsonSerializer.Serialize(collected.Metrics);
             server.MetricsUpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
             return Ok(new ServerMetricsResponse(collected.Metrics, server.AutoMetricsEnabled, server.MetricsUpdatedAt));
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (Exception ex)
         {
@@ -469,7 +581,7 @@ public partial class ServersController(
     [HttpPatch("{id:guid}/metrics-settings")]
     public async Task<ActionResult<ServerDto>> UpdateMetricsSettings(Guid id, [FromBody] UpdateMetricsSettingsRequest request, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -483,7 +595,7 @@ public partial class ServersController(
     [HttpPost("{id:guid}/docker/prune")]
     public async Task<ActionResult<DockerPruneResultDto>> PruneDocker(Guid id, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
@@ -526,8 +638,11 @@ public partial class ServersController(
             echo "$FREE_AFTER"
             """;
 
+        var isAdmin = User.IsAdmin();
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             var result = await ssh.RunCommandAsync(server, pruneScript, ct);
             if (result.ExitCode != 0)
             {
@@ -546,6 +661,10 @@ public partial class ServersController(
 
             return Ok(new DockerPruneResultDto(reclaimedBytes, details));
         }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
@@ -558,10 +677,25 @@ public partial class ServersController(
         [FromBody] SelfHostPanelRequest request,
         CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([id], ct);
+        var server = await FindOwnedServerAsync(id, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
+        }
+
+        var isAdmin = User.IsAdmin();
+        try
+        {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (HostResolutionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
         }
 
         if (!server.DockerInstalled)
@@ -994,7 +1128,7 @@ public partial class ServersController(
                 FinishedAt = DateTime.UtcNow
             });
             await db.SaveChangesAsync(ct);
-            cache.Remove(OverviewController.CacheKey);
+            OverviewController.InvalidateCache(cache, server.OwnerUserId);
         }
         catch
         {

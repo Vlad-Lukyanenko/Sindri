@@ -15,7 +15,9 @@ public sealed record AuditEvent(
     string? TargetId = null,
     string? TargetName = null,
     string? Details = null,
-    string Status = AuditStatuses.Success);
+    string Status = AuditStatuses.Success,
+    Guid? UserId = null,
+    string? UserEmail = null);
 
 public interface IAuditService
 {
@@ -40,9 +42,20 @@ public sealed class AuditService(
             var principal = httpContext?.User;
 
             var userIdClaim = principal?.FindFirstValue(ClaimTypes.NameIdentifier);
-            Guid? userId = Guid.TryParse(userIdClaim, out var parsed) ? parsed : null;
+            Guid? userId = auditEvent.UserId
+                ?? (Guid.TryParse(userIdClaim, out var parsed) ? parsed : null);
 
-            var email = principal?.FindFirstValue(ClaimTypes.Email)
+            if (userId is null || userId == Guid.Empty)
+            {
+                logger.LogDebug(
+                    "Skipping audit event {Action} ({Category}) without an authenticated OwnerUserId.",
+                    auditEvent.Action,
+                    auditEvent.Category);
+                return;
+            }
+
+            var email = auditEvent.UserEmail
+                ?? principal?.FindFirstValue(ClaimTypes.Email)
                 ?? principal?.Identity?.Name;
 
             var ipAddress = httpContext?.Connection.RemoteIpAddress?.ToString();
@@ -50,6 +63,7 @@ public sealed class AuditService(
             var entry = new AuditLog
             {
                 Id = Guid.NewGuid(),
+                OwnerUserId = userId.Value,
                 CreatedAt = DateTime.UtcNow,
                 UserId = userId,
                 UserEmail = string.IsNullOrWhiteSpace(email) ? null : email,

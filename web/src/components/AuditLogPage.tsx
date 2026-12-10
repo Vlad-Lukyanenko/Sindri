@@ -30,6 +30,7 @@ const EMPTY_FILTERS: Filters = {
 
 const CATEGORY_OPTIONS = [
   { value: "", label: "All Categories" },
+  { value: "Auth", label: "Authentication" },
   { value: "App", label: "Apps & Services" },
   { value: "Config", label: "Config / .env" },
   { value: "Firewall", label: "Firewall (UFW)" },
@@ -50,8 +51,8 @@ function actionTone(action: string): ActionTone {
   const a = action.toLowerCase();
   if (/(delete|uninstall|remove|disable)/.test(a)) return "danger";
   if (/\bstop\b/.test(a)) return "warning";
-  if (/(create|install|enable)/.test(a)) return "success";
-  if (/(update|deploy|config|start|restart|env_update)/.test(a)) return "info";
+  if (/(create|install|enable|register)/.test(a)) return "success";
+  if (/(update|deploy|config|start|restart|env_update|login|link)/.test(a)) return "info";
   return "neutral";
 }
 

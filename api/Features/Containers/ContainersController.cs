@@ -1,5 +1,8 @@
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
+using DevOpsTools.Api.Features.Auth;
+using DevOpsTools.Api.Infrastructure.Security;
+using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,21 +15,31 @@ namespace DevOpsTools.Api.Features.Containers;
 public class ContainersController(
     AppDbContext db,
     DockerCommandService docker,
+    SshClientService ssh,
+    HostGuardService hostGuard,
     IAuditService audit) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ContainerDto>>> List(Guid serverId, CancellationToken ct)
     {
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var userId = User.GetRequiredUserId();
+        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
         }
 
+        var isAdmin = User.IsAdmin();
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             var containers = await docker.ListContainersAsync(server, ct);
             return Ok(containers);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (Exception ex)
         {
@@ -46,17 +59,25 @@ public class ContainersController(
             return BadRequest(new { error = "Invalid container ID." });
         }
 
-        var server = await db.Servers.FindAsync([serverId], ct);
+        var userId = User.GetRequiredUserId();
+        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
         if (server is null)
         {
             return NotFound(new { error = "Server not found." });
         }
 
+        var isAdmin = User.IsAdmin();
         try
         {
+            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
+            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             await docker.ExecuteActionAsync(server, containerId, actionName, ct);
             await LogContainerActionAsync(server, containerId, actionName);
             return Ok(new { success = true });
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
         }
         catch (ProtectedContainerException ex)
         {

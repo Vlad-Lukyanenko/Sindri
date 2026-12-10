@@ -81,6 +81,9 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("RamThresholdPercent")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -100,6 +103,9 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId")
+                        .IsUnique();
 
                     b.ToTable("AlertSettings");
                 });
@@ -151,11 +157,19 @@ namespace DevOpsTools.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AvatarUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Email")
                         .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GoogleSub")
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
@@ -165,8 +179,14 @@ namespace DevOpsTools.Api.Migrations
                         .HasDefaultValue(false);
 
                     b.Property<string>("PasswordHash")
-                        .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("User");
 
                     b.Property<string>("Theme")
                         .IsRequired()
@@ -179,6 +199,10 @@ namespace DevOpsTools.Api.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("GoogleSub")
+                        .IsUnique()
+                        .HasFilter("\"GoogleSub\" IS NOT NULL AND \"GoogleSub\" != ''");
 
                     b.ToTable("Users");
                 });
@@ -208,6 +232,9 @@ namespace DevOpsTools.Api.Migrations
 
                     b.Property<string>("IpAddress")
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OwnerUserId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Status")
@@ -242,6 +269,8 @@ namespace DevOpsTools.Api.Migrations
                     b.HasIndex("CreatedAt");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("OwnerUserId", "CreatedAt");
 
                     b.ToTable("AuditLogs");
                 });
@@ -451,6 +480,9 @@ namespace DevOpsTools.Api.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PanelBranch")
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
@@ -479,6 +511,8 @@ namespace DevOpsTools.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
 
                     b.ToTable("Servers");
                 });
@@ -609,6 +643,16 @@ namespace DevOpsTools.Api.Migrations
                     b.Navigation("Server");
                 });
 
+            modelBuilder.Entity("DevOpsTools.Api.Data.AlertSettings", b =>
+                {
+                    b.HasOne("DevOpsTools.Api.Data.AppUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("OwnerUser");
+                });
+
             modelBuilder.Entity("DevOpsTools.Api.Data.AppUpdateStatus", b =>
                 {
                     b.HasOne("DevOpsTools.Api.Data.Server", null)
@@ -616,6 +660,17 @@ namespace DevOpsTools.Api.Migrations
                         .HasForeignKey("ServerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("DevOpsTools.Api.Data.AuditLog", b =>
+                {
+                    b.HasOne("DevOpsTools.Api.Data.AppUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OwnerUser");
                 });
 
             modelBuilder.Entity("DevOpsTools.Api.Data.AuthToken", b =>
@@ -655,6 +710,17 @@ namespace DevOpsTools.Api.Migrations
                     b.Navigation("Server");
 
                     b.Navigation("WebApp");
+                });
+
+            modelBuilder.Entity("DevOpsTools.Api.Data.Server", b =>
+                {
+                    b.HasOne("DevOpsTools.Api.Data.AppUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OwnerUser");
                 });
 
             modelBuilder.Entity("DevOpsTools.Api.Data.WebApp", b =>

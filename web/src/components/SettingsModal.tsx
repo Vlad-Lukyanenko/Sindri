@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { alertsApi } from "../api";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
-import type { ActiveIncident, AlertSettings } from "../types";
+import type { ActiveIncident, AlertSettings, UserRole } from "../types";
 
 export type SettingsSectionId = "appearance" | "alerts" | "self-host";
 
@@ -58,6 +58,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 interface SettingsModalProps {
   currentTheme: ThemeId;
   userEmail: string;
+  userRole?: UserRole | null;
   initialSection?: SettingsSectionId;
   monitoredServersCount?: number;
   totalServersCount?: number;
@@ -117,6 +118,7 @@ function formatIncidentTimestamp(iso: string): string {
 export function SettingsModal({
   currentTheme,
   userEmail,
+  userRole,
   initialSection = "appearance",
   monitoredServersCount = 0,
   totalServersCount = 0,
@@ -370,7 +372,14 @@ export function SettingsModal({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-primary">Settings</h2>
-              <p className="text-xs text-muted">{userEmail}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs text-muted">{userEmail}</p>
+                {userRole === "Admin" && (
+                  <span className="inline-flex items-center rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wider text-accent-text">
+                    Admin
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 

@@ -129,20 +129,33 @@ public sealed class ServerMonitoringBackgroundService(
 
     public static async Task<AlertSettings> EnsureSettingsInitializedAsync(
         AppDbContext db,
+        Guid ownerUserId,
         CancellationToken ct = default)
     {
         var settings = await db.AlertSettings
-            .OrderBy(a => a.Id)
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync(a => a.OwnerUserId == ownerUserId, ct);
 
         if (settings is not null)
         {
             return settings;
         }
 
+        var legacy = await db.AlertSettings
+            .OrderBy(a => a.Id)
+            .FirstOrDefaultAsync(a => a.OwnerUserId == null, ct);
+
+        if (legacy is not null && await db.Users.AnyAsync(
+                u => u.Id == ownerUserId && u.Role == UserRoles.Admin,
+                ct))
+        {
+            legacy.OwnerUserId = ownerUserId;
+            await db.SaveChangesAsync(ct);
+            return legacy;
+        }
+
         settings = new AlertSettings
         {
-            Id = 1,
+            OwnerUserId = ownerUserId,
             IsEnabled = false,
             CheckIntervalSeconds = 60,
             DiskThresholdPercent = 85,
@@ -164,32 +177,43 @@ public sealed class ServerMonitoringBackgroundService(
 
             try
             {
-                AlertSettings settings;
+                List<AlertSettings> enabledSettings;
                 List<Server> monitoredServers;
 
                 using (var scope = scopeFactory.CreateScope())
                 {
                     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    settings = await EnsureSettingsInitializedAsync(db, stoppingToken);
-                    intervalSeconds = Math.Clamp(settings.CheckIntervalSeconds, 15, 3600);
+                    enabledSettings = await db.AlertSettings
+                        .AsNoTracking()
+                        .Where(a => a.IsEnabled && a.OwnerUserId != null)
+                        .ToListAsync(stoppingToken);
 
-                    if (!settings.IsEnabled)
+                    if (enabledSettings.Count == 0)
                     {
                         control.ClearAllStates();
                         await control.DelayOrWakeAsync(TimeSpan.FromSeconds(intervalSeconds), stoppingToken);
                         continue;
                     }
 
+                    intervalSeconds = Math.Clamp(
+                        enabledSettings.Min(s => s.CheckIntervalSeconds),
+                        15,
+                        3600);
+
+                    var enabledOwnerIds = enabledSettings
+                        .Select(s => s.OwnerUserId!.Value)
+                        .ToHashSet();
+
                     monitoredServers = await db.Servers
                         .AsNoTracking()
-                        .Where(s => s.IsMonitoringEnabled)
+                        .Where(s => s.IsMonitoringEnabled && enabledOwnerIds.Contains(s.OwnerUserId))
                         .ToListAsync(stoppingToken);
                 }
 
                 control.PruneStates(monitoredServers.Select(s => s.Id).ToHashSet());
 
-                var botToken = telegram.UnprotectTokenSafe(settings.TelegramBotToken);
-                var chatId = settings.TelegramChatId;
+                var settingsByOwner = enabledSettings
+                    .ToDictionary(s => s.OwnerUserId!.Value);
 
                 if (monitoredServers.Count > 0)
                 {
@@ -202,13 +226,23 @@ public sealed class ServerMonitoringBackgroundService(
                         },
                         async (server, ct) =>
                         {
-                            await CheckServerAsync(server, settings, botToken, chatId, ct);
+                            if (!settingsByOwner.TryGetValue(server.OwnerUserId, out var userSettings))
+                            {
+                                return;
+                            }
+
+                            var botToken = telegram.UnprotectTokenSafe(userSettings.TelegramBotToken);
+                            var chatId = userSettings.TelegramChatId;
+                            await CheckServerAsync(server, userSettings, botToken, chatId, ct);
                         });
                 }
 
-                if (!string.IsNullOrWhiteSpace(settings.DeadManSwitchUrl))
+                foreach (var userSettings in enabledSettings)
                 {
-                    await telegram.PingDeadManSwitchAsync(settings.DeadManSwitchUrl, stoppingToken);
+                    if (!string.IsNullOrWhiteSpace(userSettings.DeadManSwitchUrl))
+                    {
+                        await telegram.PingDeadManSwitchAsync(userSettings.DeadManSwitchUrl, stoppingToken);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

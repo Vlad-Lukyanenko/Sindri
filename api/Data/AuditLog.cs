@@ -11,6 +11,10 @@ public class AuditLog
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    public Guid OwnerUserId { get; set; }
+
+    public AppUser OwnerUser { get; set; } = null!;
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>Authenticated user who performed the action (if known).</summary>

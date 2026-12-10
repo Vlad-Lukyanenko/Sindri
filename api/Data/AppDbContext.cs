@@ -35,6 +35,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.PanelBranch).HasMaxLength(120);
             entity.Property(s => s.SortOrder).HasDefaultValue(0);
             entity.Property(s => s.CreatedAt).IsRequired();
+
+            entity.HasIndex(s => s.OwnerUserId);
+
+            entity.HasOne(s => s.OwnerUser)
+                .WithMany()
+                .HasForeignKey(s => s.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<DeployedService>(entity =>
@@ -124,12 +131,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             entity.HasKey(u => u.Id);
             entity.Property(u => u.Email).IsRequired().HasMaxLength(255);
-            entity.Property(u => u.PasswordHash).IsRequired();
+            entity.Property(u => u.PasswordHash);
             entity.Property(u => u.IsEmailConfirmed).HasDefaultValue(false);
+            entity.Property(u => u.Role).IsRequired().HasMaxLength(16).HasDefaultValue(UserRoles.User);
+            entity.Property(u => u.GoogleSub).HasMaxLength(255);
+            entity.Property(u => u.AvatarUrl).HasMaxLength(1000);
             entity.Property(u => u.Theme).IsRequired().HasMaxLength(32).HasDefaultValue("midnight");
             entity.Property(u => u.CreatedAt).IsRequired();
 
             entity.HasIndex(u => u.Email).IsUnique();
+            entity.HasIndex(u => u.GoogleSub)
+                .IsUnique()
+                .HasFilter("\"GoogleSub\" IS NOT NULL AND \"GoogleSub\" != ''");
         });
 
         modelBuilder.Entity<AuthToken>(entity =>
@@ -151,6 +164,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<AlertSettings>(entity =>
         {
             entity.HasKey(a => a.Id);
+            entity.Property(a => a.Id).ValueGeneratedOnAdd();
             entity.Property(a => a.IsEnabled).HasDefaultValue(false);
             entity.Property(a => a.TelegramBotToken).HasMaxLength(1000);
             entity.Property(a => a.TelegramChatId).HasMaxLength(120);
@@ -160,6 +174,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(a => a.CpuThresholdPercent).HasDefaultValue(90);
             entity.Property(a => a.RamThresholdPercent).HasDefaultValue(90);
             entity.Property(a => a.SustainedMinutes).HasDefaultValue(5);
+
+            entity.HasIndex(a => a.OwnerUserId).IsUnique();
+
+            entity.HasOne(a => a.OwnerUser)
+                .WithMany()
+                .HasForeignKey(a => a.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ActiveIncident>(entity =>
@@ -192,9 +213,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(a => a.Status).IsRequired().HasMaxLength(16);
             entity.Property(a => a.CreatedAt).IsRequired();
 
+            entity.HasIndex(a => new { a.OwnerUserId, a.CreatedAt });
             entity.HasIndex(a => a.CreatedAt);
             entity.HasIndex(a => a.Category);
             entity.HasIndex(a => a.Status);
+
+            entity.HasOne(a => a.OwnerUser)
+                .WithMany()
+                .HasForeignKey(a => a.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
