@@ -19,6 +19,7 @@ import {
   BellOff,
 } from "lucide-react";
 import type { Server, TestConnectionResponse } from "../types";
+import { OsCompatibilityBadge } from "./OsCompatibilityBadge";
 
 interface ServerHeaderProps {
   server: Server;
@@ -179,6 +180,7 @@ export function ServerHeader({
                 <span className="truncate">{server.osInfo}</span>
               </span>
             )}
+            <OsCompatibilityBadge value={server.osCompatibility} />
           </div>
         </div>
 

@@ -1,4 +1,4 @@
-import { KeyRound, ShieldCheck, Network, TerminalSquare } from "lucide-react";
+import { KeyRound, ShieldCheck, Network, TerminalSquare, Server } from "lucide-react";
 import { CodeBlock } from "../components/CodeBlock";
 
 const REQUIRED_PORTS = [
@@ -31,6 +31,41 @@ const REQUIRED_PORTS = [
 export function SshSetupDoc() {
   return (
     <div className="space-y-8">
+      {/* Supported platforms */}
+      <section className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Server className="h-4 w-4 text-accent-text" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Supported Platforms &amp; Requirements
+          </h3>
+        </div>
+        <div className="space-y-2 rounded-xl border border-accent/30 bg-accent/10 p-5 text-xs leading-relaxed text-secondary">
+          <ul className="list-disc space-y-1 pl-4">
+            <li>
+              <span className="font-medium text-primary">Operating system:</span> Ubuntu 22.04 LTS or
+              24.04 LTS. Other Ubuntu versions and Debian-based distributions are{" "}
+              <span className="font-medium text-warning">untested</span>: setup is allowed but not
+              guaranteed.
+            </li>
+            <li>
+              <span className="font-medium text-primary">Architecture:</span> x86_64 or ARM64.
+            </li>
+            <li>
+              <span className="font-medium text-primary">Access:</span> SSH key authentication as{" "}
+              <code className="font-mono text-primary">root</code> or a user with passwordless{" "}
+              <code className="font-mono text-primary">sudo</code>.
+            </li>
+            <li>
+              <span className="font-medium text-danger">Not supported:</span> Windows and non-Debian
+              Linux families (RHEL, CentOS, Fedora, Alpine, Arch, etc.). Base Setup is blocked on them
+              because it relies on <code className="font-mono text-primary">apt</code>,{" "}
+              <code className="font-mono text-primary">systemd</code>,{" "}
+              <code className="font-mono text-primary">ufw</code> and{" "}
+              <code className="font-mono text-primary">fail2ban</code>.
+            </li>
+          </ul>
+        </div>
+      </section>
       {/* Step 1: Generate ed25519 key */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
@@ -40,7 +75,7 @@ export function SshSetupDoc() {
           </h3>
         </div>
         <p className="text-sm leading-relaxed text-secondary">
-          SindriLab connects to your Ubuntu/Debian servers using SSH key authentication and encrypts private keys at rest. Generate a dedicated{" "}
+          SindriLab connects to your Ubuntu servers using SSH key authentication and encrypts private keys at rest. Generate a dedicated{" "}
           <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-primary">
             ed25519
           </code>{" "}

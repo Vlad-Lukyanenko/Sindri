@@ -57,6 +57,8 @@ export interface DnsVerificationResult {
   message: string;
 }
 
+export type OsCompatibility = "Supported" | "Untested" | "Unsupported";
+
 export interface Server {
   id: string;
   name: string;
@@ -69,6 +71,7 @@ export interface Server {
   isMonitoringEnabled: boolean;
   osInfo: string | null;
   architecture?: string | null;
+  osCompatibility?: OsCompatibility | null;
   panelDomain?: string | null;
   panelRepoUrl?: string | null;
   panelBranch?: string | null;
@@ -149,6 +152,7 @@ export interface TestConnectionResponse {
   message: string;
   osInfo: string | null;
   architecture?: string | null;
+  osCompatibility?: OsCompatibility | null;
   dockerInstalled: boolean;
   caddyEnabled: boolean;
   importedServicesCount?: number;

@@ -1,6 +1,13 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { X, Upload, KeyRound, BookOpen, Bell } from "lucide-react";
-import type { CreateServerRequest, Server, UpdateServerRequest } from "../types";
+import { X, Upload, KeyRound, BookOpen, Bell, Info, PlugZap, Loader2 } from "lucide-react";
+import { serversApi } from "../api";
+import { OsCompatibilityNotice } from "./OsCompatibilityBadge";
+import type {
+  CreateServerRequest,
+  Server,
+  TestConnectionResponse,
+  UpdateServerRequest,
+} from "../types";
 
 interface ServerModalProps {
   server?: Server | null;
@@ -24,6 +31,21 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestConnectionResponse | null>(null);
+
+  const handleTest = async () => {
+    if (!server) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      setTestResult(await serversApi.testConnection(server.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Connection test failed.");
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleKeyFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -105,6 +127,46 @@ export function ServerModal({ server, onClose, onOpenDocs, onSave }: ServerModal
           {error && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               {error}
+            </div>
+          )}
+
+          <div className="flex items-start gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-xs text-secondary">
+            <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-text" />
+            <span>
+              <span className="font-medium text-primary">System requirements:</span> Ubuntu{" "}
+              <span className="font-medium text-primary">22.04 / 24.04 LTS</span> (x86_64 / ARM64) with
+              SSH access as <code className="font-mono text-primary">root</code> or a user with{" "}
+              <code className="font-mono text-primary">sudo</code>. Windows and non-Debian Linux
+              distributions are not supported.
+            </span>
+          </div>
+
+          {isEdit && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => void handleTest()}
+                disabled={testing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-strong bg-elevated px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-card-hover disabled:opacity-50 cursor-pointer"
+              >
+                {testing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <PlugZap className="h-3.5 w-3.5" />
+                )}
+                {testing ? "Testing..." : "Test Connection"}
+              </button>
+              {testResult && !testResult.success && (
+                <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+                  {testResult.message}
+                </div>
+              )}
+              {testResult?.success && (
+                <OsCompatibilityNotice
+                  osInfo={testResult.osInfo}
+                  value={testResult.osCompatibility}
+                />
+              )}
             </div>
           )}
 

@@ -3,6 +3,7 @@ using System.Text.Json;
 using DevOpsTools.Api.Data;
 using DevOpsTools.Api.Features.Audit;
 using DevOpsTools.Api.Features.Overview;
+using DevOpsTools.Api.Infrastructure.Ssh;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -14,7 +15,7 @@ namespace DevOpsTools.Api.Features.Servers;
 [ApiController]
 [Route("api/servers/{id:guid}/init")]
 public class ServerProvisioningController(
-    AppDbContext db, ServerProvisioningService provisioning, IMemoryCache cache, IAuditService audit) : ControllerBase
+    AppDbContext db, ServerProvisioningService provisioning, SshClientService ssh, IMemoryCache cache, IAuditService audit) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
     private static readonly ConcurrentDictionary<Guid, byte> ActiveServers = new();
@@ -30,6 +31,22 @@ public class ServerProvisioningController(
             var server = await db.Servers.FindAsync([id], ct);
             if (server is null)
                 return NotFound(new { error = "Server not found." });
+
+            // Re-check the OS live so a stale or missing value cannot bypass the gate.
+            try
+            {
+                var os = await ServerOs.DetectAsync(ssh, server, ct);
+                server.OsInfo = os.Name;
+                server.OsCompatibility = os.Compatibility.ToString();
+                await db.SaveChangesAsync(ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // SSH problems are reported by the setup steps; fall back to the stored value.
+            }
+
+            if (server.OsCompatibility == nameof(OsCompatibility.Unsupported))
+                return BadRequest(new { error = ServerOs.UnsupportedMessage });
 
             Response.ContentType = "application/x-ndjson";
             Response.Headers.CacheControl = "no-store";

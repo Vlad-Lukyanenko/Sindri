@@ -21,6 +21,7 @@ import {
   ListChecks,
 } from "lucide-react";
 import { serversApi } from "../api";
+import { OsCompatibilityNotice, UNSUPPORTED_OS_MESSAGE } from "./OsCompatibilityBadge";
 import type {
   Server,
   ServerHardeningAudit,
@@ -107,6 +108,7 @@ export function ServerSetupModal({
   onSetupSettledRef.current = onSetupSettled;
 
   const isServerInitialized = server.dockerInstalled && server.caddyEnabled;
+  const osUnsupported = server.osCompatibility === "Unsupported";
 
   const runAudit = useCallback(
     async (isManual = false) => {
@@ -151,7 +153,7 @@ export function ServerSetupModal({
   }, [onClose, runningAction, setupRunning]);
 
   const runSetup = async () => {
-    if (setupRunning) return;
+    if (setupRunning || osUnsupported) return;
 
     setupRequest.current?.abort();
     const controller = new AbortController();
@@ -276,9 +278,11 @@ export function ServerSetupModal({
             <button
               type="button"
               onClick={() => setSetupPanelOpen((open) => !open)}
-              disabled={busy && !setupPanelOpen}
+              disabled={(busy && !setupPanelOpen) || osUnsupported}
               title={
-                isServerInitialized
+                osUnsupported
+                  ? UNSUPPORTED_OS_MESSAGE
+                  : isServerInitialized
                   ? "Re-run the base setup steps (Docker, Swap, UFW, Caddy)"
                   : "Run the base setup steps (Docker, Swap, UFW, Caddy)"
               }
@@ -318,6 +322,10 @@ export function ServerSetupModal({
             </div>
           )}
 
+          {(server.osCompatibility === "Untested" || osUnsupported) && (
+            <OsCompatibilityNotice osInfo={server.osInfo} value={server.osCompatibility} />
+          )}
+
           {setupPanelOpen && (
             <div className="rounded-xl border border-accent/30 bg-app/60 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -328,7 +336,8 @@ export function ServerSetupModal({
                 <button
                   type="button"
                   onClick={() => void runSetup()}
-                  disabled={setupRunning}
+                  disabled={setupRunning || osUnsupported}
+                  title={osUnsupported ? UNSUPPORTED_OS_MESSAGE : undefined}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25 disabled:opacity-50 cursor-pointer"
                 >
                   {setupRunning && (

@@ -319,9 +319,7 @@ public partial class ServersController(
 
         try
         {
-            var osCmd = "if [ -f /etc/os-release ]; then . /etc/os-release && echo \"$PRETTY_NAME\"; else uname -sr; fi";
-            var osResult = await ssh.RunCommandAsync(server, osCmd, ct);
-            var osInfo = osResult.StdOut.Trim();
+            var os = await ServerOs.DetectAsync(ssh, server, ct);
 
             var architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
 
@@ -343,7 +341,8 @@ public partial class ServersController(
             }
 
             server.Architecture = architecture;
-            server.OsInfo = string.IsNullOrWhiteSpace(osInfo) ? null : osInfo;
+            server.OsInfo = os.Name;
+            server.OsCompatibility = os.Compatibility.ToString();
             server.DockerInstalled = dockerInstalled;
             server.CaddyEnabled = caddyEnabled;
             await db.SaveChangesAsync(ct);
@@ -370,11 +369,12 @@ public partial class ServersController(
                 server.CaddyEnabled,
                 syncResult.ImportedServicesCount,
                 syncResult.ImportedAppsCount,
-                server.Architecture));
+                server.Architecture,
+                server.OsCompatibility));
         }
         catch (Exception ex)
         {
-            return Ok(new TestConnectionResponse(false, ex.Message, server.OsInfo, server.DockerInstalled, server.CaddyEnabled, Architecture: server.Architecture));
+            return Ok(new TestConnectionResponse(false, ex.Message, server.OsInfo, server.DockerInstalled, server.CaddyEnabled, Architecture: server.Architecture, OsCompatibility: server.OsCompatibility));
         }
     }
 

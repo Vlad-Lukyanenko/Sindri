@@ -36,6 +36,10 @@ public class Server
 
     public string? Architecture { get; set; }
 
+    /// <summary>Supported | Untested | Unsupported; null until the OS has been detected.</summary>
+    [MaxLength(20)]
+    public string? OsCompatibility { get; set; }
+
     [MaxLength(255)]
     public string? PanelDomain { get; set; }
 

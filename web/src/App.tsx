@@ -546,6 +546,12 @@ export default function App() {
         prev.some((s) => s.id === created.id) ? prev : [...prev, created]
       );
       setServersLoaded(true);
+      // Best-effort OS check so the compatibility badge is shown right after adding the VM.
+      try {
+        await serversApi.testConnection(created.id);
+      } catch {
+        // The user can run Test Connection manually.
+      }
       await loadServers();
       navigate(buildServerPath(created.id, "applications"));
     }

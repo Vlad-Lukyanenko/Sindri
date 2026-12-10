@@ -25,6 +25,7 @@ public record ServerDto(
     bool IsMonitoringEnabled,
     string? OsInfo,
     string? Architecture,
+    string? OsCompatibility,
     string? PanelDomain,
     string? PanelRepoUrl,
     string? PanelBranch,
@@ -43,6 +44,7 @@ public record ServerDto(
         server.IsMonitoringEnabled,
         server.OsInfo,
         server.Architecture,
+        server.OsCompatibility,
         server.PanelDomain,
         server.PanelRepoUrl,
         server.PanelBranch,
@@ -83,7 +85,8 @@ public record TestConnectionResponse(
     bool CaddyEnabled,
     int ImportedServicesCount = 0,
     int ImportedAppsCount = 0,
-    string? Architecture = null);
+    string? Architecture = null,
+    string? OsCompatibility = null);
 
 public record ServerMetricsDto(
     double CpuPercent,

@@ -432,6 +432,10 @@ namespace DevOpsTools.Api.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OsCompatibility")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("OsInfo")
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
