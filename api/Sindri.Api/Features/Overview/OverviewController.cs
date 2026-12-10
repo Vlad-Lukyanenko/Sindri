@@ -14,7 +14,8 @@ namespace DevOpsTools.Api.Features.Overview;
 public class OverviewController(
     AppDbContext db,
     SshClientService ssh,
-    IMemoryCache cache) : ControllerBase
+    IMemoryCache cache,
+    PanelSourceHandler panelSources) : ControllerBase
 {
     internal static string GetCacheKey(Guid userId) => $"fleet_overview_v1:{userId:N}";
 
@@ -53,6 +54,8 @@ public class OverviewController(
             .OrderBy(s => s.SortOrder)
             .ThenBy(s => s.Id)
             .ToListAsync(ct);
+
+        await panelSources.CompleteRestartsAsync(servers, ct);
 
         var appCounts = await db.WebApps
             .AsNoTracking()

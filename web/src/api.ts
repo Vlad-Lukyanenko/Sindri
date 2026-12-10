@@ -51,6 +51,7 @@ import type {
   MatrixConfig,
   MatrixUsersResponse,
   OverviewResponse,
+  PanelSource,
   SelfHostPanelRequest,
   SelfHostPanelResponse,
   SendTestAlertRequest,
@@ -355,6 +356,11 @@ export const serversApi = {
   enableCaddy: (id: string) =>
     request<Server>(`/api/servers/${id}/caddy/enable`, {
       method: "POST",
+    }),
+  savePanelSource: (id: string, repoUrl: string | null, branch: string | null) =>
+    request<PanelSource>(`/api/servers/${id}/self-host/source`, {
+      method: "PUT",
+      body: JSON.stringify({ repoUrl, branch }),
     }),
   selfHost: (id: string, data: SelfHostPanelRequest) =>
     request<SelfHostPanelResponse>(`/api/servers/${id}/self-host`, {

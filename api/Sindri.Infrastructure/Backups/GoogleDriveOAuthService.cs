@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Sindri.Infrastructure.Persistence;
-using Sindri.Infrastructure.Persistence;
 using Sindri.Infrastructure.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;

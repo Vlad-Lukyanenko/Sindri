@@ -1,6 +1,4 @@
 using System.Globalization;
-using Sindri.Infrastructure.Persistence;
-using Sindri.Infrastructure.Ssh;
 
 namespace Sindri.Infrastructure.Docker;
 
@@ -39,7 +37,7 @@ public static class ServerMetricsCollector
         """;
 
     public static async Task<CollectedServerMetrics> CollectAsync(
-        SshClientService ssh,
+        ISshRunner ssh,
         Server server,
         CancellationToken ct,
         TimeSpan? connectTimeout = null)
@@ -116,7 +114,7 @@ public static class ServerMetricsCollector
     }
 
     private static double ParseDouble(Dictionary<string, string> dict, string key) =>
-        dict.TryGetValue(key, out var raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+        dict.TryGetValue(key, out var raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)
             ? v
             : 0;
 

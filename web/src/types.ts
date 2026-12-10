@@ -94,7 +94,15 @@ export interface DnsVerificationResult {
 
 export type OsCompatibility = "Supported" | "Untested" | "Unsupported";
 
-export interface Server {
+export interface PanelSource {
+  isOfficialRepo: boolean;
+  officialRepoUrl: string;
+  customRepoUrl: string | null;
+  branch: string;
+  currentCommitHash: string | null;
+}
+
+export interface Server extends PanelSource {
   id: string;
   name: string;
   host: string;
@@ -108,8 +116,6 @@ export interface Server {
   architecture?: string | null;
   osCompatibility?: OsCompatibility | null;
   panelDomain?: string | null;
-  panelRepoUrl?: string | null;
-  panelBranch?: string | null;
   sortOrder: number;
   createdAt: string;
 }
@@ -266,18 +272,13 @@ export interface DockerPruneResult {
 
 export interface SelfHostPanelRequest {
   domain: string;
-  gitRepoUrl: string;
-  branch?: string;
 }
 
-export interface SelfHostPanelResponse {
+export interface SelfHostPanelResponse extends PanelSource {
   success: boolean;
   action: "deployed" | "updated" | string;
   domain: string;
-  gitRepoUrl: string;
   url: string;
-  branch: string;
-  commitHash: string | null;
   message: string;
   logs: string;
   caddyEnabled: boolean;

@@ -1,11 +1,9 @@
 using System.Text.Json;
 using Sindri.Infrastructure.Persistence;
-using Sindri.Infrastructure.Docker;
-using Sindri.Infrastructure.Ssh;
 
 namespace Sindri.Infrastructure.Docker;
 
-public class DockerCommandService(SshClientService ssh)
+public class DockerCommandService(ISshRunner ssh)
 {
     public const string ProtectedLabelKey = "sindri.protected";
     public const string ProtectedContainerName = "sindrilab-panel";
@@ -238,6 +236,21 @@ public class DockerCommandService(SshClientService ssh)
         }
 
         return containers;
+    }
+
+    public async Task<IReadOnlyList<DockerContainerStats>> ListContainerStatsAsync(Server server, CancellationToken ct)
+    {
+        var command = $"{DockerPrefix(server)}docker stats --no-stream --format '{{{{json .}}}}'";
+        var result = await ssh.RunCommandAsync(server, command, ct);
+        if (result.ExitCode != 0)
+        {
+            var error = string.IsNullOrWhiteSpace(result.StdErr)
+                ? $"docker stats failed with exit code {result.ExitCode}"
+                : result.StdErr.Trim();
+            throw new InvalidOperationException(error);
+        }
+
+        return await DockerStatsParser.ParseAsync(result.StdOut, ct);
     }
 
     private static string? GetLabel(string? labels, string key)

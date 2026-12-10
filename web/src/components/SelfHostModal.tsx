@@ -3,8 +3,7 @@ import {
   X,
   Rocket,
   Globe,
-  GitBranch,
-  GitFork,
+  Github,
   Loader2,
   CheckCircle2,
   XCircle,
@@ -15,10 +14,8 @@ import {
   Server as ServerIcon,
 } from "lucide-react";
 import { ApiError, serversApi } from "../api";
-import type { SelfHostPanelResponse, Server } from "../types";
+import type { PanelSource, SelfHostPanelResponse, Server } from "../types";
 
-const DEFAULT_GIT_REPO_URL = "https://github.com/Vlad-Lukyanenko/Sindri.git";
-const DEFAULT_BRANCH = "main";
 const DOMAIN_LABEL_REGEX = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const IPV4_REGEX = /^\d{1,3}(\.\d{1,3}){3}$/;
 
@@ -61,20 +58,12 @@ export function getBrowserDomainFallback(hostname: string): string {
   return normalized;
 }
 
-export function resolveInitialSelfHostForm(
-  server: Pick<Server, "panelDomain" | "panelRepoUrl" | "panelBranch">,
-  browserHostname: string
-): { domain: string; gitRepoUrl: string; branch: string } {
-  const savedDomain = server.panelDomain?.trim() ?? "";
-  const domain = savedDomain || getBrowserDomainFallback(browserHostname);
+function repositoryWebUrl(repoUrl: string): string {
+  return repoUrl.replace(/^git@([^:]+):\/?/, "https://$1/").replace(/\.git\/?$/, "");
+}
 
-  const savedRepoUrl = server.panelRepoUrl?.trim() ?? "";
-  const gitRepoUrl = savedRepoUrl || DEFAULT_GIT_REPO_URL;
-
-  const savedBranch = server.panelBranch?.trim() ?? "";
-  const branch = savedBranch || DEFAULT_BRANCH;
-
-  return { domain, gitRepoUrl, branch };
+function repositoryPath(repoUrl: string): string {
+  return repositoryWebUrl(repoUrl).replace(/^https?:\/\/[^/]+\//i, "").replace(/\/$/, "");
 }
 
 interface SelfHostModalProps {
@@ -84,6 +73,8 @@ interface SelfHostModalProps {
   onClose: () => void;
   onDeployed: (serverId: string, result: SelfHostPanelResponse) => void;
   onDeploymentError: (message: string) => void;
+  onActivityChanged: () => void;
+  onSourceSaved: (serverId: string, source: PanelSource) => void;
 }
 
 export function SelfHostModal({
@@ -93,11 +84,15 @@ export function SelfHostModal({
   onClose,
   onDeployed,
   onDeploymentError,
+  onActivityChanged,
+  onSourceSaved,
 }: SelfHostModalProps) {
   const [targetId, setTargetId] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
-  const [gitRepoUrl, setGitRepoUrl] = useState(DEFAULT_GIT_REPO_URL);
-  const [branch, setBranch] = useState(DEFAULT_BRANCH);
+  const [repoUrl, setRepoUrl] = useState("");
+  const [branch, setBranch] = useState("");
+  const [savingSource, setSavingSource] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
   const [deploying, setDeploying] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +102,7 @@ export function SelfHostModal({
   const pollTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(false);
   const prevOpenRef = useRef(open);
-  const lastFormTargetIdRef = useRef<string | null>(null);
+  const lastDomainTargetIdRef = useRef<string | null>(null);
 
   const target = targetId
     ? servers.find((s) => s.id === targetId) ?? servers[0] ?? null
@@ -130,19 +125,42 @@ export function SelfHostModal({
     });
   }, [open, initialServerId, servers]);
 
-  // Re-resolve the configuration fields whenever the target server changes.
   useEffect(() => {
-    if (!target) return;
-    if (lastFormTargetIdRef.current === target.id) return;
-    lastFormTargetIdRef.current = target.id;
-    const resolved = resolveInitialSelfHostForm(
-      target,
-      typeof window !== "undefined" ? window.location.hostname : ""
-    );
-    setDomain(resolved.domain);
-    setGitRepoUrl(resolved.gitRepoUrl);
-    setBranch(resolved.branch);
+    if (!target || lastDomainTargetIdRef.current === target.id) return;
+    lastDomainTargetIdRef.current = target.id;
+    setDomain(target.panelDomain?.trim() || getBrowserDomainFallback(window.location.hostname));
+    setError(null);
+    setErrorLogs(null);
+    setResult(null);
   }, [target]);
+
+  useEffect(() => {
+    setRepoUrl(target?.customRepoUrl ?? "");
+    setBranch(target?.customRepoUrl ? target.branch : "");
+    setSourceError(null);
+  }, [target?.id, target?.customRepoUrl, target?.branch]);
+
+  const saveSource = async (reset: boolean) => {
+    if (!target || savingSource || deploying || restarting) return;
+    const url = repoUrl.trim();
+    if (!reset && !url) {
+      setSourceError("Enter a repository URL or reset to the official source.");
+      return;
+    }
+
+    setSavingSource(true);
+    setSourceError(null);
+    try {
+      const source = await serversApi.savePanelSource(target.id, reset ? null : url, reset ? null : branch.trim());
+      setRepoUrl(source.customRepoUrl ?? "");
+      setBranch(source.customRepoUrl ? source.branch : "");
+      onSourceSaved(target.id, source);
+    } catch (err) {
+      setSourceError(err instanceof Error ? err.message : "Could not save the panel source.");
+    } finally {
+      setSavingSource(false);
+    }
+  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -226,7 +244,7 @@ export function SelfHostModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!target) return;
-    if (deploying || restarting) return;
+    if (deploying || restarting || savingSource) return;
     const cleanedDomain = domain
       .trim()
       .replace(/^https?:\/\//i, "")
@@ -234,11 +252,6 @@ export function SelfHostModal({
 
     if (!cleanedDomain) {
       setError("Panel domain is required (e.g. panel.sindrilab.com).");
-      return;
-    }
-
-    if (!gitRepoUrl.trim()) {
-      setError("Git repository URL is required.");
       return;
     }
 
@@ -268,16 +281,12 @@ export function SelfHostModal({
     try {
       const response = await serversApi.selfHost(target.id, {
         domain: cleanedDomain,
-        gitRepoUrl: gitRepoUrl.trim(),
-        branch: branch.trim() || DEFAULT_BRANCH,
       });
       if (!mountedRef.current) return;
       setDomain(response.domain);
-      setGitRepoUrl(response.gitRepoUrl);
-      setBranch(response.branch);
       setResult(response);
       onDeployed(target.id, response);
-      if (response.selfRestarting || isSelfTarget) {
+      if (response.selfRestarting) {
         waitForRestartAndReload(previousBootId);
       }
     } catch (err) {
@@ -304,14 +313,17 @@ export function SelfHostModal({
         onDeploymentError(message);
       }
     } finally {
-      if (mountedRef.current) setDeploying(false);
+      if (mountedRef.current) {
+        setDeploying(false);
+        onActivityChanged();
+      }
     }
   };
 
   if (!open) return null;
 
   const activeLogs = result?.logs ?? errorLogs;
-  const busy = deploying || restarting;
+  const busy = deploying || restarting || savingSource;
 
   if (!target) {
     return (
@@ -388,7 +400,7 @@ export function SelfHostModal({
               className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
             >
               <ServerIcon className="h-3.5 w-3.5 text-accent-text" />
-              Target Server <span className="text-rose-400">*</span>
+              Target Server <span className="text-danger">*</span>
             </label>
             <select
               id="self-host-target"
@@ -407,15 +419,15 @@ export function SelfHostModal({
           </div>
 
           <div className="rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs leading-relaxed text-secondary">
-            Clones or updates SindriLab in{" "}
+            Builds the new image before restarting the panel in{" "}
             <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
               /opt/sindrilab
             </code>
-            , allows Docker bridge SSH in UFW if active, builds{" "}
+            . The deployment uses{" "}
             <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
               sindrilab-panel
             </code>{" "}
-            with persistent SQLite storage, and configures Caddy Auto-HTTPS.
+            with persistent SQLite storage and Caddy Auto-HTTPS.
           </div>
 
           <div>
@@ -424,7 +436,7 @@ export function SelfHostModal({
               className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
             >
               <Globe className="h-3.5 w-3.5 text-accent-text" />
-              Panel Domain <span className="text-rose-400">*</span>
+              Panel Domain <span className="text-danger">*</span>
             </label>
             <input
               id="self-host-domain"
@@ -443,44 +455,94 @@ export function SelfHostModal({
             </p>
           </div>
 
-          <div>
-            <label
-              htmlFor="self-host-repo"
-              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
-            >
-              <GitFork className="h-3.5 w-3.5 text-accent-text" />
-              Git Repository URL <span className="text-rose-400">*</span>
-            </label>
-            <input
-              id="self-host-repo"
-              type="text"
-              required
-              disabled={busy}
-              value={gitRepoUrl}
-              onChange={(e) => setGitRepoUrl(e.target.value)}
-              placeholder={DEFAULT_GIT_REPO_URL}
-              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
-            />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs">
+            {target.isOfficialRepo && (
+              <a
+                href={repositoryWebUrl(target.officialRepoUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open the official repository"
+                className="rounded p-1 text-secondary transition hover:bg-card-hover hover:text-primary"
+              >
+                <Github className="h-4 w-4" />
+              </a>
+            )}
+            <span className={target.isOfficialRepo
+              ? "rounded-md bg-success/10 px-2 py-0.5 font-medium text-success"
+              : "rounded-md bg-warning/10 px-2 py-0.5 font-medium text-warning"}>
+              {target.isOfficialRepo ? "Official" : "Custom Fork"}
+            </span>
+            <span className="min-w-0 break-all font-mono text-secondary">
+              {target.customRepoUrl && `${repositoryPath(target.customRepoUrl)} · `}
+              {target.branch}
+              {target.currentCommitHash && <span className="text-muted"> @{target.currentCommitHash.slice(0, 7)}</span>}
+            </span>
+            {!target.isOfficialRepo && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void saveSource(true)}
+                className="ml-auto font-medium text-accent-text hover:underline disabled:opacity-50"
+              >
+                Reset to Official
+              </button>
+            )}
           </div>
 
-          <div>
-            <label
-              htmlFor="self-host-branch"
-              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary"
-            >
-              <GitBranch className="h-3.5 w-3.5 text-accent-text" />
-              Branch
-            </label>
-            <input
-              id="self-host-branch"
-              type="text"
-              disabled={busy}
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="main"
-              className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
-            />
-          </div>
+          <details key={target.id} className="group rounded-xl border border-subtle">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-secondary hover:text-primary">
+              Custom Source (Advanced)
+              <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="space-y-3 border-t border-subtle px-3.5 py-3">
+              <label className="block space-y-1.5 text-xs font-medium text-primary">
+                <span>Repository URL</span>
+                <input
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+                  disabled={busy}
+                  maxLength={500}
+                  placeholder="https://github.com/your-org/Sindri.git"
+                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
+                />
+              </label>
+              <label className="block space-y-1.5 text-xs font-medium text-primary">
+                <span>Branch</span>
+                <input
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+                  disabled={busy}
+                  maxLength={120}
+                  placeholder={target.isOfficialRepo ? target.branch : "main"}
+                  className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
+                />
+              </label>
+              <p className="text-[11px] leading-relaxed text-warning">
+                Custom forks are not officially supported. Failed builds will not stop the running panel.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void saveSource(false)}
+                  className="rounded-lg border border-strong bg-elevated px-3 py-1.5 font-medium text-primary hover:bg-card-hover disabled:opacity-50"
+                >
+                  {savingSource ? "Saving…" : "Save Source"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void saveSource(true)}
+                  className="font-medium text-accent-text hover:underline disabled:opacity-50"
+                >
+                  Reset to Official
+                </button>
+              </div>
+            </div>
+          </details>
+          {sourceError && <p role="alert" className="text-xs text-danger">{sourceError}</p>}
 
           {deploying && (
             <div className="flex items-start gap-2.5 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-3 text-xs text-accent-text">
@@ -514,10 +576,10 @@ export function SelfHostModal({
           )}
 
           {error && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-3 text-xs text-rose-300">
-              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-3 text-xs text-danger">
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
               <div className="min-w-0 flex-1 break-words">
-                <div className="font-medium text-rose-200">
+                <div className="font-medium text-danger">
                   Deployment failed
                 </div>
                 <p className="mt-0.5 font-mono text-[11px]">{error}</p>
@@ -526,38 +588,40 @@ export function SelfHostModal({
           )}
 
           {result && (
-            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-xs">
+            <div className="space-y-2.5 rounded-xl border border-success/30 bg-success/10 px-3.5 py-3 text-xs">
               <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-emerald-300">
-                    {result.action === "updated"
+                  <div className="font-medium text-success">
+                    {result.selfRestarting
+                      ? "SindriLab Panel Restart Scheduled"
+                      : result.action === "updated"
                       ? "SindriLab Panel Updated"
                       : "SindriLab Panel Deployed"}
                   </div>
                   <p className="mt-0.5 text-secondary">
                     {result.message}
-                    {result.commitHash && (
+                    {!result.selfRestarting && result.currentCommitHash && (
                       <span className="ml-1.5 font-mono text-[11px] text-muted">
-                        ({result.branch}@{result.commitHash})
+                        ({result.branch}@{result.currentCommitHash})
                       </span>
                     )}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/20 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-success/20 pt-2.5">
                 <a
                   href={result.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-success/30 bg-success/10 px-3 py-1.5 text-xs font-medium text-success transition hover:bg-success/20"
                 >
                   Open {result.url}
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
 
-                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+                <span className="inline-flex items-center gap-1 text-[11px] text-success">
                   <ShieldCheck className="h-3.5 w-3.5" />
                   Core · Protected
                 </span>
@@ -598,7 +662,7 @@ export function SelfHostModal({
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
             >
               {deploying ? (
                 <>
@@ -613,7 +677,7 @@ export function SelfHostModal({
               ) : (
                 <>
                   <Rocket className="h-3.5 w-3.5" />
-                  {result ? "Redeploy / Update" : "Deploy / Update Panel"}
+                  {target.panelDomain ? "Redeploy / Update" : "Deploy Panel"}
                 </>
               )}
             </button>

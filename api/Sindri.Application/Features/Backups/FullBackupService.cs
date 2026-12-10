@@ -16,8 +16,7 @@ public sealed class FullBackupService(
     AppBackupService appBackups,
     BackupStorageService storage,
     FullBackupJobRegistry jobs,
-    IAuditService audit,
-    ILogger<FullBackupService> logger)
+    IAuditService audit)
 {
     private sealed record PlanEntry(Server Server, WebApp App, string DataRel, string ManifestRel);
 

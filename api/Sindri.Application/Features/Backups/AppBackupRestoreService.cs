@@ -20,8 +20,7 @@ public sealed class AppBackupRestoreService(
     BackupStorageService storage,
     AppDeploymentLock deploymentLock,
     SyncAppStatusHandler appStatus,
-    IMemoryCache cache,
-    ILogger<AppBackupRestoreService> logger)
+    IMemoryCache cache)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -391,6 +390,7 @@ public sealed class AppBackupRestoreService(
         var dbContainers = ResolveDbContainers(manifest);
         var services = dbContainers
             .Select(c => c.Service)
+            .OfType<string>()
             .Where(s => !string.IsNullOrWhiteSpace(s) && IsValidServiceName(s))
             .Distinct(StringComparer.Ordinal)
             .ToList();
@@ -434,7 +434,7 @@ public sealed class AppBackupRestoreService(
                 continue;
             }
 
-            string cmd = engine switch
+            var cmd = engine switch
             {
                 "postgres" => $"{docker}docker exec -i {container} sh -c 'psql -v ON_ERROR_STOP=1 -U \"${{POSTGRES_USER:-postgres}}\"' < {CustomAppCompose.Quote(dumpPath)}",
                 "mysql" => $"{docker}docker exec -i {container} sh -c 'MYSQL_PWD=\"${{MARIADB_ROOT_PASSWORD:-${{MYSQL_ROOT_PASSWORD:-}}}}\" mysql -u root' < {CustomAppCompose.Quote(dumpPath)}",

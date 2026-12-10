@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Sindri.Infrastructure.Persistence;
-using Sindri.Infrastructure.Persistence;
 using Sindri.Infrastructure.Security;
 
 namespace Sindri.Infrastructure.Backups;
@@ -21,11 +20,9 @@ public sealed record RcloneRemoteConfig(
 /// written to the VM disk outside a transient, mode-700 directory.
 /// </summary>
 public sealed class BackupStorageService(
-    AppDbContext db,
     SecretProtector secretProtector,
     SystemSettingsService systemSettings,
-    IConfiguration configuration,
-    ILogger<BackupStorageService> logger)
+    IConfiguration configuration)
 {
     private const string RemoteName = "SINDRI";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };

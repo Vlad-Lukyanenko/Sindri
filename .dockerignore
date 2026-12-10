@@ -20,6 +20,7 @@ api/obj/
 api/Sindri.Api/bin/
 api/Sindri.Api/obj/
 api/Sindri.Api/wwwroot/
+api/Sindri.Tests/
 api/Sindri.Core/bin/
 api/Sindri.Core/obj/
 api/Sindri.Infrastructure/bin/

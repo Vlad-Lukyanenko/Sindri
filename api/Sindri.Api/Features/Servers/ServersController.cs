@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text;
-using System.Text.RegularExpressions;
 using DevOpsTools.Api.Features.Alerts;
 using DevOpsTools.Api.Features.Apps;
 using DevOpsTools.Api.Features.Audit;
@@ -11,7 +9,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Options;
 
 namespace DevOpsTools.Api.Features.Servers;
 
@@ -27,11 +24,12 @@ public partial class ServersController(
     ServerSyncService syncService,
     ServerSetupService setup,
     MonitoringControlService monitoringControl,
-    IOptions<SmtpOptions> smtpOptions,
     IMemoryCache cache,
     IAuditService audit,
     ServerRegistrationLock registrationLock,
-    CheckServerIdentityHandler serverIdentity) : ControllerBase
+    CheckServerIdentityHandler serverIdentity,
+    PanelSourceHandler panelSources,
+    RedeployPanelHandler redeployPanel) : ControllerBase
 {
     private Task<Server?> FindOwnedServerAsync(Guid id, CancellationToken ct)
     {
@@ -49,7 +47,7 @@ public partial class ServersController(
             .ThenBy(s => s.Id)
             .ToListAsync(ct);
 
-        return servers.Select(ServerDto.FromEntity).ToList();
+        return await panelSources.DescribeAsync(servers, ct);
     }
 
     [HttpGet("{id:guid}")]
@@ -61,7 +59,7 @@ public partial class ServersController(
             return NotFound(new { error = "Server not found." });
         }
 
-        return ServerDto.FromEntity(server);
+        return ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct));
     }
 
     [HttpPost]
@@ -144,7 +142,7 @@ public partial class ServersController(
             monitoringControl.WakeUp();
         }
 
-        var dto = ServerDto.FromEntity(server);
+        var dto = ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct));
         return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
     }
 
@@ -335,7 +333,7 @@ public partial class ServersController(
             server.Name,
             changes.Count == 0 ? null : $"Changed: {string.Join(", ", changes)}"));
 
-        return ServerDto.FromEntity(server);
+        return ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct));
     }
 
     [HttpPatch("{id:guid}/monitoring")]
@@ -359,7 +357,7 @@ public partial class ServersController(
             monitoringControl.WakeUp();
         }
 
-        return Ok(ServerDto.FromEntity(server));
+        return Ok(ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct)));
     }
 
     private async Task<bool> ApplyServerMonitoringStateAsync(Server server, bool enabled, CancellationToken ct)
@@ -571,7 +569,7 @@ public partial class ServersController(
             await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
             await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
             await setup.EnableCaddyAsync(server, ct);
-            return Ok(ServerDto.FromEntity(server));
+            return Ok(ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct)));
         }
         catch (HostGuardException ex)
         {
@@ -642,7 +640,7 @@ public partial class ServersController(
 
         server.AutoMetricsEnabled = request.AutoMetricsEnabled;
         await db.SaveChangesAsync(ct);
-        return Ok(ServerDto.FromEntity(server));
+        return Ok(ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct)));
     }
 
     [HttpPost("{id:guid}/docker/prune")]
@@ -723,627 +721,6 @@ public partial class ServersController(
             return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message });
         }
     }
-
-    [HttpPost("{id:guid}/self-host")]
-    public async Task<ActionResult<SelfHostPanelResponse>> SelfHostPanel(
-        Guid id,
-        [FromBody] SelfHostPanelRequest request,
-        CancellationToken ct)
-    {
-        var server = await FindOwnedServerAsync(id, ct);
-        if (server is null)
-        {
-            return NotFound(new { error = "Server not found." });
-        }
-
-        var isAdmin = User.IsAdmin();
-        try
-        {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
-        }
-        catch (HostGuardException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
-        }
-        catch (HostResolutionException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
-
-        if (!server.DockerInstalled)
-        {
-            return BadRequest(new { error = "Docker must be installed before deploying SindriLab." });
-        }
-
-        var rawDomain = (request.Domain ?? string.Empty).Trim();
-        if (rawDomain.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            rawDomain = rawDomain["https://".Length..];
-        }
-        else if (rawDomain.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-        {
-            rawDomain = rawDomain["http://".Length..];
-        }
-        var domain = rawDomain.TrimEnd('/').ToLowerInvariant();
-
-        if (!ValidDomainRegex().IsMatch(domain))
-        {
-            return BadRequest(new { error = "Please enter a valid domain name (e.g. panel.sindrilab.com)." });
-        }
-
-        var repoUrl = (request.GitRepoUrl ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(repoUrl)
-            || (!repoUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                && !repoUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-                && !repoUrl.StartsWith("git@", StringComparison.OrdinalIgnoreCase))
-            || !ValidGitUrlRegex().IsMatch(repoUrl))
-        {
-            return BadRequest(new { error = "Please enter a valid Git repository URL (https://, http://, or git@)." });
-        }
-
-        var branch = string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch.Trim();
-        if (branch.StartsWith('-') || branch.Contains("..", StringComparison.Ordinal) || !ValidBranchRegex().IsMatch(branch))
-        {
-            return BadRequest(new { error = "Invalid Git branch name." });
-        }
-
-        var startedAt = DateTime.UtcNow;
-        var logs = new StringBuilder();
-        var isRoot = string.Equals(server.Username, "root", StringComparison.Ordinal);
-        var sudo = isRoot ? string.Empty : "sudo -n ";
-        var dockerPrefix = DockerCommandService.DockerPrefix(server);
-        var safeUser = EscapeSingleQuotes(server.Username);
-        var safeDomain = EscapeSingleQuotes(domain);
-        var safeRepoUrl = EscapeSingleQuotes(repoUrl);
-        var safeBranch = EscapeSingleQuotes(branch);
-        var publicUrl = $"https://{domain}";
-        var safePublicUrl = EscapeSingleQuotes(publicUrl);
-        const string productionComposePath = "/opt/sindrilab/docker-compose.production.yml";
-
-        var action = "deployed";
-        string? commitHash = null;
-
-        try
-        {
-            // Step 1: Ensure git, /opt/sindrilab, /opt/sindrilab/data, and clone or pull repo
-            logs.AppendLine($"==> [1/5] Preparing /opt/sindrilab and syncing '{branch}' from {repoUrl}...");
-
-            var extraSshPortRule = server.Port != 22
-                ? $"{sudo}ufw allow from 172.16.0.0/12 to any port {server.Port} comment 'SindriLab Docker SSH' >/dev/null 2>&1 || true"
-                : string.Empty;
-
-            var syncRepoScript = $$"""
-                set -e
-                export LC_ALL=C
-
-                if ! command -v git >/dev/null 2>&1; then
-                  echo "Installing git..."
-                  {{sudo}}DEBIAN_FRONTEND=noninteractive apt-get update -qq
-                  {{sudo}}DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git
-                fi
-
-                {{sudo}}mkdir -p /opt/sindrilab
-                {{(isRoot ? "" : $"{sudo}chown -R '{safeUser}':'{safeUser}' /opt/sindrilab")}}
-
-                if [ -d /opt/sindrilab/.git ]; then
-                  echo "===SINDRI_ACTION===updated"
-                  git -C /opt/sindrilab remote set-url origin '{{safeRepoUrl}}'
-                  git -C /opt/sindrilab fetch origin '{{safeBranch}}'
-                  git -C /opt/sindrilab checkout '{{safeBranch}}' 2>/dev/null || git -C /opt/sindrilab checkout -B '{{safeBranch}}' "origin/{{safeBranch}}"
-                  git -C /opt/sindrilab pull origin '{{safeBranch}}'
-                else
-                  echo "===SINDRI_ACTION===deployed"
-                  if [ -z "$(ls -A /opt/sindrilab 2>/dev/null)" ]; then
-                    git clone -b '{{safeBranch}}' '{{safeRepoUrl}}' /opt/sindrilab
-                  else
-                    git init /opt/sindrilab
-                    git -C /opt/sindrilab remote add origin '{{safeRepoUrl}}'
-                    git -C /opt/sindrilab fetch origin '{{safeBranch}}'
-                    git -C /opt/sindrilab checkout -B '{{safeBranch}}' "origin/{{safeBranch}}"
-                  fi
-                fi
-
-                mkdir -p /opt/sindrilab/data
-                COMMIT_HASH=$(git -C /opt/sindrilab rev-parse --short HEAD 2>/dev/null || true)
-                echo "===SINDRI_COMMIT===${COMMIT_HASH}"
-                if [ -f {{productionComposePath}} ]; then
-                  echo "===SINDRI_PRODUCTION_COMPOSE===true"
-                fi
-                """;
-
-            var syncRepoResult = await ssh.RunCommandAsync(server, syncRepoScript, ct);
-            AppendCommandOutput(logs, syncRepoResult);
-
-            var parsedAction = ExtractPrefixedValue(syncRepoResult.StdOut, "===SINDRI_ACTION===");
-            if (!string.IsNullOrWhiteSpace(parsedAction))
-            {
-                action = parsedAction;
-            }
-
-            var parsedCommit = ExtractPrefixedValue(syncRepoResult.StdOut, "===SINDRI_COMMIT===");
-            if (!string.IsNullOrWhiteSpace(parsedCommit))
-            {
-                commitHash = parsedCommit;
-            }
-
-            if (syncRepoResult.ExitCode != 0)
-            {
-                var err = !string.IsNullOrWhiteSpace(syncRepoResult.StdErr)
-                    ? syncRepoResult.StdErr.Trim()
-                    : $"Failed to sync repository (exit {syncRepoResult.ExitCode}).";
-
-                await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-            }
-
-            var composeFiles = "-f /opt/sindrilab/docker-compose.yml";
-            if (ExtractPrefixedValue(syncRepoResult.StdOut, "===SINDRI_PRODUCTION_COMPOSE===") == "true")
-            {
-                composeFiles += $" -f {productionComposePath}";
-            }
-
-            // Write /opt/sindrilab/.env securely via SFTP (preserving existing entries and syncing local SMTP settings if configured)
-            var existingEnvResult = await ssh.RunCommandAsync(
-                server,
-                "if [ -f /opt/sindrilab/.env ]; then cat /opt/sindrilab/.env; fi",
-                ct);
-            var envLines = BuildSelfHostEnvContent(
-                existingEnvResult.ExitCode == 0 ? existingEnvResult.StdOut : string.Empty,
-                domain,
-                publicUrl,
-                smtpOptions.Value,
-                out var syncedSmtp);
-
-            await ssh.WriteFileAsync(server, "/opt/sindrilab/.env", envLines, ct);
-            await ssh.RunCommandAsync(server, "chmod 600 /opt/sindrilab/.env", ct);
-            if (syncedSmtp)
-            {
-                logs.AppendLine("Synced local SMTP configuration into /opt/sindrilab/.env (mode 600).");
-            }
-
-            var panelInspectCheck = await ssh.RunCommandAsync(
-                server,
-                $"{dockerPrefix}docker inspect -f '{{{{.State.Running}}}}|{{{{.Id}}}}' sindrilab-panel 2>/dev/null || echo 'false|'",
-                ct);
-            var inspectParts = panelInspectCheck.StdOut.Trim().Split('|', 2);
-            var panelAlreadyRunning = inspectParts.Length > 0 &&
-                string.Equals(inspectParts[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
-            var remotePanelContainerId = inspectParts.Length > 1 ? inspectParts[1].Trim() : string.Empty;
-            var localContainerId = Environment.MachineName.Trim();
-            var isSameContainer = System.IO.File.Exists("/.dockerenv")
-                && !string.IsNullOrWhiteSpace(localContainerId)
-                && !string.IsNullOrWhiteSpace(remotePanelContainerId)
-                && remotePanelContainerId.StartsWith(localContainerId, StringComparison.OrdinalIgnoreCase);
-            var isSelfUpdate = panelAlreadyRunning &&
-                (isSameContainer || string.Equals(Request.Host.Host, domain, StringComparison.OrdinalIgnoreCase));
-
-            var buildScript = $$"""
-                set -e
-                export LC_ALL=C
-
-                echo "==> [2/5] Checking UFW firewall rules for Docker bridge SSH..."
-                if command -v ufw >/dev/null 2>&1 && {{sudo}}ufw status 2>/dev/null | grep -qi "Status: active"; then
-                  {{sudo}}ufw allow from 172.16.0.0/12 to any port 22 comment 'SindriLab Docker SSH'
-                  {{extraSshPortRule}}
-                else
-                  echo "UFW is not active; skipping firewall rule."
-                fi
-
-                echo "==> [3/5] Ensuring Docker reverse-proxy network ({{AppComposeGenerator.SharedNetworkName}})..."
-                {{AppComposeGenerator.BuildEnsureNetworkCommand(dockerPrefix)}}
-
-                echo "==> [4/5] Building sindrilab-panel Docker image..."
-                {{dockerPrefix}}docker compose --progress plain {{composeFiles}} build
-                """;
-
-            var buildResult = await ssh.RunCommandAsync(server, buildScript, ct);
-            AppendCommandOutput(logs, buildResult);
-
-            if (buildResult.ExitCode != 0)
-            {
-                var err = !string.IsNullOrWhiteSpace(buildResult.StdErr)
-                    ? buildResult.StdErr.Trim()
-                    : $"Self-host image build failed (exit {buildResult.ExitCode}).";
-
-                await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-            }
-
-            if (!isSelfUpdate)
-            {
-                logs.AppendLine("==> Starting sindrilab-panel container...");
-                var upScript =
-                    $"trap '' HUP\n{dockerPrefix}docker compose --progress plain {composeFiles} up -d --no-build";
-                var upResult = await ssh.RunCommandAsync(server, upScript, ct);
-                AppendCommandOutput(logs, upResult);
-
-                if (upResult.ExitCode != 0)
-                {
-                    var err = !string.IsNullOrWhiteSpace(upResult.StdErr)
-                        ? upResult.StdErr.Trim()
-                        : $"Self-host container startup failed (exit {upResult.ExitCode}).";
-
-                    await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-                }
-            }
-
-            // Step 5: Configure Caddy reverse proxy & reload cleanly
-            logs.AppendLine($"==> [5/5] Configuring Caddy Auto-HTTPS for {publicUrl} -> sindrilab-panel:8080...");
-
-            var caddyCheck = await ssh.RunCommandAsync(
-                server,
-                $"{dockerPrefix}docker inspect -f '{{{{.State.Running}}}}' {AppComposeGenerator.CaddyContainerName} 2>/dev/null || echo false",
-                ct);
-            var hasManagedCaddy = string.Equals(caddyCheck.StdOut.Trim(), "true", StringComparison.OrdinalIgnoreCase);
-
-            if (hasManagedCaddy)
-            {
-                await ssh.RunCommandAsync(
-                    server,
-                    $"{dockerPrefix}docker network connect {AppComposeGenerator.SharedNetworkName} {AppComposeGenerator.CaddyContainerName} 2>/dev/null || true",
-                    ct);
-                logs.AppendLine($"Managed Caddy proxy ({AppComposeGenerator.CaddyContainerName}) is active; container labels route {publicUrl} -> sindrilab-panel:8080 with flush_interval -1 (WebSocket/SSE enabled).");
-                server.CaddyEnabled = true;
-            }
-            else
-            {
-                var standaloneCaddyCheck = await ssh.RunCommandAsync(
-                    server,
-                    $"{dockerPrefix}docker ps --filter status=running --format '{{{{.Names}}}}|{{{{.Image}}}}' | grep -i 'caddy' | head -n 1 || true",
-                    ct);
-
-                var standaloneLine = standaloneCaddyCheck.StdOut.Trim();
-                if (!string.IsNullOrWhiteSpace(standaloneLine))
-                {
-                    var parts = standaloneLine.Split('|', 2);
-                    var caddyContainer = parts[0].Trim();
-                    var caddyImage = parts.Length > 1 ? parts[1].Trim() : string.Empty;
-
-                    if (!ContainerIdValidator.IsValid(caddyContainer))
-                    {
-                        var err = $"Detected Caddy container name '{caddyContainer}' is invalid.";
-                        await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                        return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-                    }
-
-                    await ssh.RunCommandAsync(
-                        server,
-                        $"{dockerPrefix}docker network connect {AppComposeGenerator.SharedNetworkName} {caddyContainer} 2>/dev/null || true",
-                        ct);
-
-                    if (caddyImage.Contains("caddy-docker-proxy", StringComparison.OrdinalIgnoreCase))
-                    {
-                        logs.AppendLine($"Detected caddy-docker-proxy container '{caddyContainer}'; connected to {AppComposeGenerator.SharedNetworkName} for automatic label discovery.");
-                    }
-                    else
-                    {
-                        var caddyBlock = $$"""
-
-                            {{domain}} {
-                                reverse_proxy sindrilab-panel:8080 {
-                                    flush_interval -1
-                                    header_up Host {host}
-                                    header_up X-Real-IP {remote_host}
-                                    header_up X-Forwarded-For {remote_host}
-                                    header_up X-Forwarded-Proto {scheme}
-                                }
-                            }
-                            """;
-                        var caddyBlockB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(caddyBlock + "\n"));
-
-                        var updateCaddyCmd = $$$"""
-                            set -e
-                            CADDYFILE_SRC=$({{{dockerPrefix}}}docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' {{{caddyContainer}}} 2>/dev/null || true)
-                            if [ -n "$CADDYFILE_SRC" ] && [ -f "$CADDYFILE_SRC" ]; then
-                              if ! grep -qF '{{{safeDomain}}}' "$CADDYFILE_SRC"; then
-                                printf '%s' '{{{caddyBlockB64}}}' | base64 -d | {{{sudo}}}tee -a "$CADDYFILE_SRC" >/dev/null
-                              fi
-                            else
-                              if ! {{{dockerPrefix}}}docker exec {{{caddyContainer}}} grep -qF '{{{safeDomain}}}' /etc/caddy/Caddyfile 2>/dev/null; then
-                                printf '%s' '{{{caddyBlockB64}}}' | base64 -d | {{{dockerPrefix}}}docker exec -i {{{caddyContainer}}} sh -c 'cat >> /etc/caddy/Caddyfile'
-                              fi
-                            fi
-                            {{{dockerPrefix}}}docker exec {{{caddyContainer}}} caddy reload --config /etc/caddy/Caddyfile
-                            """;
-
-                        var caddyReload = await ssh.RunCommandAsync(server, updateCaddyCmd, ct);
-                        AppendCommandOutput(logs, caddyReload);
-                        if (caddyReload.ExitCode != 0)
-                        {
-                            var err = !string.IsNullOrWhiteSpace(caddyReload.StdErr)
-                                ? $"Caddy reload failed: {caddyReload.StdErr.Trim()}"
-                                : $"Caddy reload failed (exit {caddyReload.ExitCode}).";
-                            await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                            return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-                        }
-                    }
-
-                    server.CaddyEnabled = true;
-                }
-                else
-                {
-                    // No Caddy running yet — deploy SindriLab's managed Caddy Auto-HTTPS container
-                    var installPath = AppComposeGenerator.CaddyInstallPath;
-                    var composePath = $"{installPath}/docker-compose.yml";
-                    var mkdirCmd = isRoot
-                        ? $"mkdir -p '{installPath}'"
-                        : $"sudo -n mkdir -p '{installPath}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{installPath}'";
-
-                    var mkdirRes = await ssh.RunCommandAsync(server, mkdirCmd, ct);
-                    if (mkdirRes.ExitCode != 0)
-                    {
-                        var err = $"Failed to create {installPath}: {mkdirRes.StdErr.Trim()}";
-                        await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                        return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-                    }
-
-                    await ssh.WriteFileAsync(server, composePath, AppComposeGenerator.GenerateCaddyCompose(), ct);
-                    var caddyUp = await ssh.RunCommandAsync(
-                        server,
-                        $"{dockerPrefix}docker compose --progress plain -f '{composePath}' up -d",
-                        ct);
-                    AppendCommandOutput(logs, caddyUp);
-                    if (caddyUp.ExitCode != 0)
-                    {
-                        var err = !string.IsNullOrWhiteSpace(caddyUp.StdErr)
-                            ? $"Failed to start Caddy Auto-HTTPS: {caddyUp.StdErr.Trim()}"
-                            : $"Failed to start Caddy Auto-HTTPS (exit {caddyUp.ExitCode}).";
-                        await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, ct);
-                        return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-                    }
-
-                    server.CaddyEnabled = true;
-                }
-            }
-
-            server.PanelDomain = domain;
-            server.PanelRepoUrl = repoUrl;
-            server.PanelBranch = branch;
-            await db.SaveChangesAsync(ct);
-
-            var summaryMessage = isSelfUpdate
-                ? $"SindriLab Panel image built at {publicUrl}. Restarting container now..."
-                : action == "updated"
-                    ? $"SindriLab Panel updated and restarted at {publicUrl}."
-                    : $"SindriLab Panel deployed and running at {publicUrl}.";
-
-            logs.AppendLine($"==> Done: {summaryMessage}");
-
-            await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Success", logs.ToString(), startedAt, ct);
-
-            if (isSelfUpdate)
-            {
-                // Launch container swap in a completely isolated transient systemd unit (immune to sshd cgroup
-                // teardown, KillUserProcesses=yes, SIGHUP, and SIGPIPE) after a short delay so this HTTP 200
-                // response reaches the browser before Docker stops the current sindrilab-panel container.
-                var detachedSwapCmd = $$"""
-                    if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && {{sudo}}systemd-run --quiet --collect --unit="sindrilab-redeploy-$(date +%s)" /bin/sh -c 'sleep 2 && docker compose {{composeFiles}} up -d --no-build --force-recreate >/opt/sindrilab/redeploy.log 2>&1' 2>/dev/null; then
-                      :
-                    elif command -v setsid >/dev/null 2>&1; then
-                      setsid sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose {{composeFiles}} up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
-                    else
-                      nohup sh -c 'trap "" HUP PIPE; sleep 2 && {{dockerPrefix}}docker compose {{composeFiles}} up -d --no-build --force-recreate' </dev/null >/opt/sindrilab/redeploy.log 2>&1 &
-                    fi
-                    """;
-                var swapResult = await ssh.RunCommandAsync(server, detachedSwapCmd, ct);
-                if (swapResult.ExitCode != 0)
-                {
-                    var err = !string.IsNullOrWhiteSpace(swapResult.StdErr)
-                        ? $"Failed to schedule panel restart: {swapResult.StdErr.Trim()}"
-                        : $"Failed to schedule panel restart (exit {swapResult.ExitCode}).";
-                    return StatusCode(StatusCodes.Status502BadGateway, new { error = err, logs = logs.ToString() });
-                }
-            }
-
-            return Ok(new SelfHostPanelResponse(
-                true,
-                action,
-                domain,
-                repoUrl,
-                publicUrl,
-                branch,
-                commitHash,
-                summaryMessage,
-                logs.ToString(),
-                server.CaddyEnabled,
-                isSelfUpdate));
-        }
-        catch (Exception ex)
-        {
-            logs.AppendLine($"ERROR: {ex.Message}");
-            await RecordSelfHostActivityAsync(server, action, domain, branch, commitHash, "Failed", logs.ToString(), startedAt, CancellationToken.None);
-            return StatusCode(StatusCodes.Status502BadGateway, new { error = ex.Message, logs = logs.ToString() });
-        }
-    }
-
-    private async Task RecordSelfHostActivityAsync(
-        Server server,
-        string action,
-        string domain,
-        string branch,
-        string? commitHash,
-        string status,
-        string logs,
-        DateTime startedAt,
-        CancellationToken ct)
-    {
-        try
-        {
-            var verb = string.Equals(action, "updated", StringComparison.OrdinalIgnoreCase)
-                ? "Updated"
-                : "Deployed";
-
-            db.DeploymentRecords.Add(new DeploymentRecord
-            {
-                Id = Guid.NewGuid(),
-                WebAppId = null,
-                ServerId = server.Id,
-                AppName = "SindriLab Panel",
-                SourceType = "Git",
-                Status = status,
-                Branch = branch,
-                CommitHash = commitHash,
-                CommitMessage = $"{verb} SindriLab Panel at https://{domain}",
-                Logs = logs,
-                StartedAt = startedAt,
-                FinishedAt = DateTime.UtcNow
-            });
-            await db.SaveChangesAsync(ct);
-            OverviewController.InvalidateCache(cache, server.OwnerUserId);
-        }
-        catch
-        {
-            // Activity logging should not mask the deployment result
-        }
-    }
-
-    private static void AppendCommandOutput(StringBuilder sb, SshCommandResult result)
-    {
-        if (!string.IsNullOrWhiteSpace(result.StdOut))
-        {
-            foreach (var line in result.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (!line.StartsWith("===SINDRI_", StringComparison.Ordinal))
-                {
-                    sb.AppendLine(line);
-                }
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(result.StdErr))
-        {
-            sb.AppendLine(result.StdErr.Trim());
-        }
-    }
-
-    private static string? ExtractPrefixedValue(string output, string prefix)
-    {
-        using var reader = new StringReader(output);
-        string? line;
-        while ((line = reader.ReadLine()) is not null)
-        {
-            if (line.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return line[prefix.Length..].Trim();
-            }
-        }
-
-        return null;
-    }
-
-    private static string BuildSelfHostEnvContent(
-        string existingContent,
-        string domain,
-        string publicUrl,
-        SmtpOptions smtp,
-        out bool syncedSmtp)
-    {
-        var updates = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["SINDRI_DOMAIN"] = domain,
-            ["SINDRI_PUBLIC_URL"] = publicUrl,
-        };
-
-        syncedSmtp = false;
-        if (!string.IsNullOrWhiteSpace(smtp.FromEmail) || !string.IsNullOrWhiteSpace(smtp.Username))
-        {
-            syncedSmtp = true;
-            if (!string.IsNullOrWhiteSpace(smtp.Host))
-            {
-                updates["SMTP_HOST"] = smtp.Host.Trim();
-            }
-            if (smtp.Port > 0)
-            {
-                updates["SMTP_PORT"] = smtp.Port.ToString(CultureInfo.InvariantCulture);
-            }
-            updates["SMTP_USE_SSL"] = smtp.UseSsl ? "true" : "false";
-            if (!string.IsNullOrWhiteSpace(smtp.Username))
-            {
-                updates["SMTP_USERNAME"] = smtp.Username.Trim();
-            }
-            if (!string.IsNullOrWhiteSpace(smtp.Password))
-            {
-                updates["SMTP_PASSWORD"] = smtp.Password;
-            }
-            if (!string.IsNullOrWhiteSpace(smtp.FromEmail))
-            {
-                updates["SMTP_FROM_EMAIL"] = smtp.FromEmail.Trim();
-            }
-            if (!string.IsNullOrWhiteSpace(smtp.FromName))
-            {
-                updates["SMTP_FROM_NAME"] = smtp.FromName.Trim();
-            }
-        }
-
-        static string FormatEnvLine(string key, string value)
-        {
-            var sanitized = value.Replace("\r", string.Empty, StringComparison.Ordinal)
-                .Replace("\n", string.Empty, StringComparison.Ordinal);
-            return $"{key}={sanitized}";
-        }
-
-        var writtenKeys = new HashSet<string>(StringComparer.Ordinal);
-        var resultLines = new List<string>();
-
-        if (!string.IsNullOrEmpty(existingContent))
-        {
-            foreach (var rawLine in existingContent.Split(['\r', '\n'], StringSplitOptions.None))
-            {
-                var trimmed = rawLine.Trim();
-                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
-                {
-                    if (resultLines.Count > 0 || !string.IsNullOrEmpty(trimmed))
-                    {
-                        resultLines.Add(rawLine);
-                    }
-                    continue;
-                }
-
-                var eqIdx = rawLine.IndexOf('=');
-                if (eqIdx > 0)
-                {
-                    var key = rawLine[..eqIdx].Trim();
-                    if (updates.TryGetValue(key, out var newValue))
-                    {
-                        resultLines.Add(FormatEnvLine(key, newValue));
-                        writtenKeys.Add(key);
-                        continue;
-                    }
-                }
-
-                resultLines.Add(rawLine);
-            }
-        }
-
-        while (resultLines.Count > 0 && string.IsNullOrWhiteSpace(resultLines[^1]))
-        {
-            resultLines.RemoveAt(resultLines.Count - 1);
-        }
-
-        foreach (var (key, value) in updates)
-        {
-            if (!writtenKeys.Contains(key))
-            {
-                resultLines.Add(FormatEnvLine(key, value));
-            }
-        }
-
-        return string.Join('\n', resultLines) + "\n";
-    }
-
-    private static string EscapeSingleQuotes(string value) =>
-        value.Replace("'", "'\\''");
-
-    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$", RegexOptions.Compiled)]
-    private static partial Regex ValidDomainRegex();
-
-    [GeneratedRegex(@"^[a-zA-Z0-9._:/@+-]+$", RegexOptions.Compiled)]
-    private static partial Regex ValidGitUrlRegex();
-
-    [GeneratedRegex(@"^[a-zA-Z0-9._/-]+$", RegexOptions.Compiled)]
-    private static partial Regex ValidBranchRegex();
 
     private static long ParseMarkerLong(string output, string marker)
     {

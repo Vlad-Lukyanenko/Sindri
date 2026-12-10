@@ -1,6 +1,6 @@
 namespace Sindri.Application.Features.Servers;
 
-public sealed class CheckServerIdentityHandler(AppDbContext db, HostGuardService hostGuard, SshClientService ssh)
+public sealed class CheckServerIdentityHandler(AppDbContext db, HostGuardService hostGuard, ISshRunner ssh)
 {
     public Task<DuplicateServer?> CheckAddressAsync(
         Guid ownerId, Guid? serverId, string normalizedHost, int port, CancellationToken ct) =>

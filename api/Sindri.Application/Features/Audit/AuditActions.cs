@@ -75,6 +75,7 @@ public static class AuditActions
     public const string ServerCreate = "server.create";
     public const string ServerUpdate = "server.update";
     public const string ServerDelete = "server.delete";
+    public const string PanelRedeploy = "server.panel.redeploy";
     public const string ServerInit = "server.init";
     public const string ServerHardeningSwap = "server.hardening.swap";
     public const string ServerHardeningSshPassword = "server.hardening.ssh-disable-password";

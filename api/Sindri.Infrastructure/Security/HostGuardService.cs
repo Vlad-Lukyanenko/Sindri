@@ -179,20 +179,20 @@ public sealed class HostGuardService
     }
 
     public async Task<string?> ReadAllowedMachineIdAsync(
-        SshClientService ssh,
-        Server server,
-        bool isAdmin,
-        CancellationToken ct,
-        TimeSpan? connectTimeout = null)
+        ISshRunner ssh, Server server, bool isAdmin, CancellationToken ct, TimeSpan? connectTimeout = null)
     {
-        using var client = ssh.CreateClient(server, connectTimeout);
-        await client.ConnectAsync(ct);
-        return await ReadAllowedMachineIdAsync(client, isAdmin, ct);
+        var result = await ssh.RunCommandAsync(server, SshMachineIdentity.ReadCommand, ct, connectTimeout);
+        if (!isAdmin && _localMachineIds.Contains(NormalizeMachineId(result.StdOut)))
+        {
+            throw new HostGuardException();
+        }
+
+        return SshMachineIdentity.Parse(result.StdOut);
     }
 
     // Allow registration before SSH is ready while still enforcing the host guard on reachable VMs.
     public async Task<string?> TryReadAllowedMachineIdAsync(
-        SshClientService ssh,
+        ISshRunner ssh,
         Server server,
         bool isAdmin,
         CancellationToken ct)

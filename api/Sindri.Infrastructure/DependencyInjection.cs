@@ -45,6 +45,8 @@ public static class DependencyInjection
         services.AddSingleton<HostGuardService>();
         services.AddSingleton<GoogleTokenValidator>();
         services.AddSingleton<DockerCommandService>();
+        services.AddSingleton<PanelDeployment>();
+        services.AddSingleton<PanelProxySetup>();
         services.AddSingleton<TelegramNotificationService>();
         services.AddSingleton<AppStackInspector>();
 

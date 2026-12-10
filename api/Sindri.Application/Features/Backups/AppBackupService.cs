@@ -20,7 +20,6 @@ public sealed record BackupRunSummary(
 public sealed class AppBackupService(
     AppDbContext db,
     SshClientService ssh,
-    DockerCommandService docker,
     AppStackInspector inspector,
     BackupStorageService storage,
     AppDeploymentLock deploymentLock,

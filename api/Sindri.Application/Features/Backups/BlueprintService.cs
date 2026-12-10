@@ -14,13 +14,13 @@ namespace Sindri.Application.Features.Backups;
 /// </summary>
 public sealed class BlueprintService(
     AppDbContext db,
-    SshClientService ssh,
+    ISshRunner ssh,
     SecretProtector secretProtector,
     AppStackInspector inspector,
-    BackupStorageService storage,
     HostGuardService hostGuard,
     AppBackupRestoreService restoreService,
     ServerRegistrationLock registrationLock,
+    PanelSourceSettings panelSource,
     ILogger<BlueprintService> logger)
 {
     public const int MaxDocumentBytes = 32 * 1024 * 1024; // 32 MiB
@@ -139,6 +139,7 @@ public sealed class BlueprintService(
                     policy));
             }
 
+            var (panelRepoUrl, panelBranch) = panelSource.ReadStored(server);
             result.Add(new BlueprintServer(
                 server.Id.ToString(),
                 server.Name,
@@ -154,8 +155,8 @@ public sealed class BlueprintService(
                 server.Architecture,
                 server.SortOrder,
                 server.PanelDomain,
-                server.PanelRepoUrl,
-                server.PanelBranch,
+                panelRepoUrl,
+                panelBranch,
                 blueprintApps));
         }
 
@@ -322,7 +323,7 @@ public sealed class BlueprintService(
         var deployedApps = 0;
         var restoredApps = 0;
 
-        var newAppsToDeploy = new List<(Server Server, WebApp App, string ComposeContent, string EnvContent, BlueprintApp Blueprint)>();
+        var newAppsToDeploy = new List<(Server Server, WebApp App, string ComposeContent, string EnvContent)>();
         var appsToRestore = new List<(Server Server, WebApp App, string DataPath, string ManifestPath, string ComposeContent, string EnvContent, bool IsNew)>();
 
         using var registration = await registrationLock.AcquireAsync(userId, ct);
@@ -385,6 +386,17 @@ public sealed class BlueprintService(
                     await hostGuard.EnsureAllowedHostAsync(host, isAdmin, ct);
                 }
 
+                (string? RepoUrl, string? Branch) source;
+                try
+                {
+                    source = panelSource.Normalize(s.PanelRepoUrl, s.PanelBranch);
+                }
+                catch (ArgumentException)
+                {
+                    warnings.Add($"Invalid panel source for '{s.Name}'. The official source will be used.");
+                    source = (null, null);
+                }
+
                 server = new Server
                 {
                     Id = Guid.NewGuid(),
@@ -402,8 +414,8 @@ public sealed class BlueprintService(
                     Architecture = s.Architecture,
                     SortOrder = s.SortOrder,
                     PanelDomain = s.PanelDomain,
-                    PanelRepoUrl = s.PanelRepoUrl,
-                    PanelBranch = s.PanelBranch,
+                    PanelRepoUrl = source.RepoUrl,
+                    PanelBranch = source.Branch,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -470,16 +482,19 @@ public sealed class BlueprintService(
                     continue;
                 }
 
-                var deploymentMode = Enum.TryParse<AppDeploymentMode>(a.DeploymentMode, true, out var mode)
-                    ? mode
-                    : (a.SourceType == "Git" ? AppDeploymentMode.Dockerfile : AppDeploymentMode.InlineCompose);
+                var isCatalog = a.SourceType == "Catalog";
+                var deploymentMode = isCatalog
+                    ? AppDeploymentMode.InlineCompose
+                    : Enum.TryParse<AppDeploymentMode>(a.DeploymentMode, true, out var mode)
+                        ? mode
+                        : AppDeploymentMode.Dockerfile;
 
                 var app = new WebApp
                 {
                     Id = Guid.NewGuid(),
                     ServerId = server.Id,
                     Name = a.Name,
-                    SourceType = a.SourceType == "Catalog" ? "Catalog" : "Git",
+                    SourceType = isCatalog ? "Catalog" : "Git",
                     TemplateId = a.TemplateId,
                     DockerImage = a.DockerImage,
                     ExtraPortsJson = a.ExtraPorts.Count > 0
@@ -488,7 +503,8 @@ public sealed class BlueprintService(
                     RepoUrl = string.IsNullOrWhiteSpace(a.RepoUrl) ? string.Empty : a.RepoUrl,
                     Branch = string.IsNullOrWhiteSpace(a.Branch) ? "main" : a.Branch,
                     EncryptedGitToken = secretProtector.ProtectOptional(a.GitToken),
-                    DockerfilePath = string.IsNullOrWhiteSpace(a.DockerfilePath) ? "Dockerfile" : a.DockerfilePath,
+                    DockerfilePath = isCatalog ? string.Empty
+                        : string.IsNullOrWhiteSpace(a.DockerfilePath) ? "Dockerfile" : a.DockerfilePath,
                     DeploymentMode = deploymentMode,
                     ComposeFilePath = a.ComposeFilePath,
                     ComposeContent = a.ComposeContent,
@@ -558,7 +574,7 @@ public sealed class BlueprintService(
                 }
                 else if (deploy && server.DockerInstalled && !string.IsNullOrWhiteSpace(composeContent))
                 {
-                    newAppsToDeploy.Add((server, app, composeContent, a.EnvContent, a));
+                    newAppsToDeploy.Add((server, app, composeContent, a.EnvContent ?? string.Empty));
                 }
             }
         }
@@ -591,7 +607,7 @@ public sealed class BlueprintService(
                 }
             }
 
-            foreach (var (server, app, composeContent, envContent, blueprint) in newAppsToDeploy)
+            foreach (var (server, app, composeContent, envContent) in newAppsToDeploy)
             {
                 try
                 {

@@ -813,6 +813,15 @@ export function OverviewPage({
                                 <Package className="h-3 w-3 shrink-0 text-accent-text" />
                                 App Catalog
                               </span>
+                            ) : item.sourceType === "PanelOfficial" || item.sourceType === "PanelCustom" ? (
+                              <span className="inline-flex items-center gap-1">
+                                <span className="font-sans font-medium text-primary">
+                                  {item.sourceType === "PanelOfficial" ? "Official" : "Custom"}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                {item.branch}
+                                {item.commitHash && <span className="text-muted">@{item.commitHash.slice(0, 7)}</span>}
+                              </span>
                             ) : (
                               <span className="inline-flex items-center gap-1">
                                 <GitBranch className="h-3 w-3 text-muted" />

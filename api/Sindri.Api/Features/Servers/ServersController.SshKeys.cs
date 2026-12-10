@@ -177,7 +177,7 @@ public partial class ServersController
 
         Response.Headers.CacheControl = "no-store";
         return new BootstrapSshKeyResponse(
-            ServerDto.FromEntity(server),
+            ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct)),
             keyInfo.KeyType,
             keyInfo.Fingerprint,
             keyInfo.PublicKey,

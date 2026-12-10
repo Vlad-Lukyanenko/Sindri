@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut, Menu } from "lucide-react";
 import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, deploymentsApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { usePwaInstall } from "./hooks/usePwaInstall";
@@ -7,8 +7,6 @@ import { AuthScreen } from "./components/AuthScreen";
 import { SetupWizard } from "./components/SetupWizard";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
-import { DocsPage } from "./components/DocsPage";
-import { AuditLogPage } from "./components/AuditLogPage";
 import {
   buildDocsPath,
   buildServerPath,
@@ -19,20 +17,12 @@ import { ServerHeader } from "./components/ServerHeader";
 import { ServerMetricsBar } from "./components/ServerMetricsBar";
 import { ServerModal } from "./components/ServerModal";
 import { ContainersTable } from "./components/ContainersTable";
-import { TerminalDrawer } from "./components/TerminalDrawer";
-import { ServiceCatalogModal } from "./components/ServiceCatalogModal";
 import { DeployedServicesSection } from "./components/DeployedServicesSection";
 import { ConnectionInfoModal } from "./components/ConnectionInfoModal";
 import { AppsSection } from "./components/AppsSection";
-import { AppModal } from "./components/AppModal";
-import { InstallAppModal } from "./components/InstallAppModal";
-import { MatrixUsersModal } from "./components/MatrixUsersModal";
-import { DeploymentHistoryModal } from "./components/DeploymentHistoryModal";
-import { ServerSetupModal } from "./components/ServerSetupModal";
 import { SelfHostModal } from "./components/SelfHostModal";
 import { UninstallDockerModal } from "./components/UninstallDockerModal";
-import { WebTerminal } from "./components/WebTerminal";
-import { SettingsModal, type SettingsSectionId } from "./components/SettingsModal";
+import { type SettingsSectionId } from "./components/SettingsModal";
 import { useConfirm } from "./components/ConfirmDialog";
 import {
   applyTheme,
@@ -58,6 +48,18 @@ import type {
   UpdateServerRequest,
   WebApp,
 } from "./types";
+
+const DocsPage = lazy(() => import("./components/DocsPage").then(module => ({ default: module.DocsPage })));
+const AuditLogPage = lazy(() => import("./components/AuditLogPage").then(module => ({ default: module.AuditLogPage })));
+const WebTerminal = lazy(() => import("./components/WebTerminal").then(module => ({ default: module.WebTerminal })));
+const TerminalDrawer = lazy(() => import("./components/TerminalDrawer").then(module => ({ default: module.TerminalDrawer })));
+const AppModal = lazy(() => import("./components/AppModal").then(module => ({ default: module.AppModal })));
+const InstallAppModal = lazy(() => import("./components/InstallAppModal").then(module => ({ default: module.InstallAppModal })));
+const SettingsModal = lazy(() => import("./components/SettingsModal").then(module => ({ default: module.SettingsModal })));
+const ServiceCatalogModal = lazy(() => import("./components/ServiceCatalogModal").then(module => ({ default: module.ServiceCatalogModal })));
+const MatrixUsersModal = lazy(() => import("./components/MatrixUsersModal").then(module => ({ default: module.MatrixUsersModal })));
+const ServerSetupModal = lazy(() => import("./components/ServerSetupModal").then(module => ({ default: module.ServerSetupModal })));
+const DeploymentHistoryModal = lazy(() => import("./components/DeploymentHistoryModal").then(module => ({ default: module.DeploymentHistoryModal })));
 
 const MOBILE_SPECS_STORAGE_KEY = "sindrilab.mobileSpecsCollapsed";
 
@@ -1572,24 +1574,30 @@ export default function App() {
               )}
 
               {activeTab === "terminal" && (
-                <WebTerminal
-                  key={selectedServer.id}
-                  server={selectedServer}
-                  theme={theme}
-                  containerName={activeContainerTarget?.containerName}
-                  appName={activeContainerTarget?.appName}
-                  onOpenHostShell={() => setContainerShellTarget(null)}
-                />
+                <Suspense fallback={<div role="status" className="p-4 text-sm text-secondary">Loading…</div>}>
+                  <WebTerminal
+                    key={selectedServer.id}
+                    server={selectedServer}
+                    theme={theme}
+                    containerName={activeContainerTarget?.containerName}
+                    appName={activeContainerTarget?.appName}
+                    onOpenHostShell={() => setContainerShellTarget(null)}
+                  />
+                </Suspense>
               )}
             </div>
           </div>
         ) : showDocs ? (
-          <DocsPage
-            activeDocId={activeDocId}
-            onSelectDoc={(docId) => navigate(buildDocsPath(docId))}
-          />
+          <Suspense fallback={<div role="status" className="p-4 text-sm text-secondary">Loading…</div>}>
+            <DocsPage
+              activeDocId={activeDocId}
+              onSelectDoc={(docId) => navigate(buildDocsPath(docId))}
+            />
+          </Suspense>
         ) : showAudit ? (
-          <AuditLogPage />
+          <Suspense fallback={<div role="status" className="p-4 text-sm text-secondary">Loading…</div>}>
+            <AuditLogPage />
+          </Suspense>
         ) : (
           <OverviewPage
             refreshTrigger={overviewRefreshTrigger}
@@ -1630,77 +1638,83 @@ export default function App() {
       )}
 
       {appModalOpen && selectedServer && (
-        <AppModal
-          key={editingApp?.id ?? editingService?.id ?? "new"}
-          server={selectedServer}
-          editingApp={editingApp}
-          editingService={editingService}
-          onClose={() => setAppModalOpen(false)}
-          onOpenDocs={(docId) => {
-            setAppModalOpen(false);
-            openDocs(docId);
-          }}
-          onServiceUpdated={() => {
-            setAppModalOpen(false);
-            void loadServices(selectedServer.id);
-            if (selectedServer.dockerInstalled) {
-              void loadContainers(selectedServer);
-            }
-          }}
-          onCreated={(app, deployNow) => {
-            setAppModalOpen(false);
-            if (deployNow) {
-              setApps((items) => [app, ...items.filter((item) => item.id !== app.id)]);
-              void startAppDeploy(app);
-            } else {
+        <Suspense fallback={null}>
+          <AppModal
+            key={editingApp?.id ?? editingService?.id ?? "new"}
+            server={selectedServer}
+            editingApp={editingApp}
+            editingService={editingService}
+            onClose={() => setAppModalOpen(false)}
+            onOpenDocs={(docId) => {
+              setAppModalOpen(false);
+              openDocs(docId);
+            }}
+            onServiceUpdated={() => {
+              setAppModalOpen(false);
+              void loadServices(selectedServer.id);
+              if (selectedServer.dockerInstalled) {
+                void loadContainers(selectedServer);
+              }
+            }}
+            onCreated={(app, deployNow) => {
+              setAppModalOpen(false);
+              if (deployNow) {
+                setApps((items) => [app, ...items.filter((item) => item.id !== app.id)]);
+                void startAppDeploy(app);
+              } else {
+                void loadApps(selectedServer.id);
+              }
+            }}
+            onUpdated={(app) => {
+              setAppModalOpen(false);
+              if (app.lastDeployStatus === "Queued") {
+                setApps((items) => items.map((item) => item.id === app.id ? app : item));
+                setHistoryApp({ app });
+              }
               void loadApps(selectedServer.id);
-            }
-          }}
-          onUpdated={(app) => {
-            setAppModalOpen(false);
-            if (app.lastDeployStatus === "Queued") {
-              setApps((items) => items.map((item) => item.id === app.id ? app : item));
-              setHistoryApp({ app });
-            }
-            void loadApps(selectedServer.id);
-            if (selectedServer.dockerInstalled) {
-              void loadContainers(selectedServer);
-            }
-          }}
-        />
+              if (selectedServer.dockerInstalled) {
+                void loadContainers(selectedServer);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {installAppModalOpen && selectedServer && (
-        <InstallAppModal
-          server={selectedServer}
-          metrics={selectedServerMetrics}
-          catalog={appCatalog}
-          existingAppNames={apps.map((a) => a.name)}
-          existingApps={apps}
-          onClose={() => setInstallAppModalOpen(false)}
-          onOpenDocs={(docId) => {
-            setInstallAppModalOpen(false);
-            openDocs(docId);
-          }}
-          onInstalled={() => {
-            setInstallAppModalOpen(false);
-            void loadApps(selectedServer.id);
-            if (selectedServer.dockerInstalled) {
-              void loadContainers(selectedServer);
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <InstallAppModal
+            server={selectedServer}
+            metrics={selectedServerMetrics}
+            catalog={appCatalog}
+            existingAppNames={apps.map((a) => a.name)}
+            existingApps={apps}
+            onClose={() => setInstallAppModalOpen(false)}
+            onOpenDocs={(docId) => {
+              setInstallAppModalOpen(false);
+              openDocs(docId);
+            }}
+            onInstalled={() => {
+              setInstallAppModalOpen(false);
+              void loadApps(selectedServer.id);
+              if (selectedServer.dockerInstalled) {
+                void loadContainers(selectedServer);
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {catalogOpen && selectedServer && (
-        <ServiceCatalogModal
-          server={selectedServer}
-          metrics={selectedServerMetrics}
-          catalog={catalog}
-          existingInstanceNames={deployedServices.map((s) => s.instanceName)}
-          onClose={() => setCatalogOpen(false)}
-          onDeploy={handleDeployService}
-        />
+        <Suspense fallback={null}>
+          <ServiceCatalogModal
+            server={selectedServer}
+            metrics={selectedServerMetrics}
+            catalog={catalog}
+            existingInstanceNames={deployedServices.map((s) => s.instanceName)}
+            onClose={() => setCatalogOpen(false)}
+            onDeploy={handleDeployService}
+          />
+        </Suspense>
       )}
 
       {connectionService && selectedServer && (
@@ -1712,42 +1726,48 @@ export default function App() {
       )}
 
       {historyApp && (
-        <DeploymentHistoryModal
-          key={historyApp.deploymentId ?? historyApp.app.id}
-          app={historyApp.app}
-          initialDeploymentId={historyApp.deploymentId}
-          onClose={() => setHistoryApp(null)}
-        />
+        <Suspense fallback={null}>
+          <DeploymentHistoryModal
+            key={historyApp.deploymentId ?? historyApp.app.id}
+            app={historyApp.app}
+            initialDeploymentId={historyApp.deploymentId}
+            onClose={() => setHistoryApp(null)}
+          />
+        </Suspense>
       )}
 
       {matrixUsersApp && selectedServer && (
-        <MatrixUsersModal
-          server={selectedServer}
-          app={matrixUsersApp}
-          onClose={() => setMatrixUsersApp(null)}
-          onUserCreated={() => setOverviewRefreshTrigger((n) => n + 1)}
-        />
+        <Suspense fallback={null}>
+          <MatrixUsersModal
+            server={selectedServer}
+            app={matrixUsersApp}
+            onClose={() => setMatrixUsersApp(null)}
+            onUserCreated={() => setOverviewRefreshTrigger((n) => n + 1)}
+          />
+        </Suspense>
       )}
 
       {selectedServer && setupModal?.serverId === selectedServer.id && (
-        <ServerSetupModal
-          key={selectedServer.id}
-          server={selectedServer}
-          initialAudit={hardeningAudit}
-          initialExpandSetup={setupModal.expandBaseSetup}
-          onClose={() => setSetupModal(null)}
-          onAuditUpdated={(audit) => setHardeningAudit(audit)}
-          onMetricsRefresh={() => setMetricsRefreshTrigger((n) => n + 1)}
-          onSetupSettled={() => {
-            void loadServers();
-            setMetricsRefreshTrigger((n) => n + 1);
-            if (selectedServer.dockerInstalled) void loadContainers(selectedServer);
-          }}
-          onRequestUninstallDocker={() => {
-            setSetupModal(null);
-            setUninstallDockerOpen(true);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ServerSetupModal
+            key={selectedServer.id}
+            server={selectedServer}
+            initialAudit={hardeningAudit}
+            initialExpandSetup={setupModal.expandBaseSetup}
+            onClose={() => setSetupModal(null)}
+            onAuditUpdated={(audit) => setHardeningAudit(audit)}
+            onMetricsRefresh={() => setMetricsRefreshTrigger((n) => n + 1)}
+            onSetupSettled={() => {
+              void loadServers();
+              setMetricsRefreshTrigger((n) => n + 1);
+              if (selectedServer.dockerInstalled) void loadContainers(selectedServer);
+            }}
+            onRequestUninstallDocker={() => {
+              setSetupModal(null);
+              setUninstallDockerOpen(true);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Keep panel deployment requests and restart polling alive while the dialog is hidden. */}
@@ -1757,6 +1777,10 @@ export default function App() {
         open={selfHostOpen}
         onClose={() => setSelfHostOpen(false)}
         onDeploymentError={(message) => showToast(message, "error")}
+        onActivityChanged={() => setOverviewRefreshTrigger((n) => n + 1)}
+        onSourceSaved={(serverId, source) =>
+          setServers((prev) => prev.map((s) => (s.id === serverId ? { ...s, ...source } : s)))
+        }
         onDeployed={(serverId, res) => {
           setServers((prev) =>
             prev.map((s) =>
@@ -1765,8 +1789,11 @@ export default function App() {
                     ...s,
                     caddyEnabled: res.caddyEnabled || s.caddyEnabled,
                     panelDomain: res.domain,
-                    panelRepoUrl: res.gitRepoUrl,
-                    panelBranch: res.branch,
+                    isOfficialRepo: res.isOfficialRepo,
+                    officialRepoUrl: res.officialRepoUrl,
+                    customRepoUrl: res.customRepoUrl,
+                    branch: res.branch,
+                    currentCommitHash: res.currentCommitHash,
                   }
                 : s
             )
@@ -1781,7 +1808,6 @@ export default function App() {
             .catch(() => {
               // Ignore transient errors (e.g. while panel container is self-restarting)
             });
-          setOverviewRefreshTrigger((n) => n + 1);
           const deployedServer = servers.find((s) => s.id === serverId);
           if (
             selectedServerIdRef.current === serverId &&
@@ -1802,37 +1828,41 @@ export default function App() {
       )}
 
       {terminalSession && (
-        <TerminalDrawer
-          session={terminalSession}
-          onClose={() => setTerminalSession(null)}
-          onDockerInstalled={handleDockerInstalled}
-          onDockerUninstalled={handleDockerUninstalled}
-          onServiceDeployed={handleServiceDeployed}
-          onAppDeployed={handleAppDeployed}
-        />
+        <Suspense fallback={null}>
+          <TerminalDrawer
+            session={terminalSession}
+            onClose={() => setTerminalSession(null)}
+            onDockerInstalled={handleDockerInstalled}
+            onDockerUninstalled={handleDockerUninstalled}
+            onServiceDeployed={handleServiceDeployed}
+            onAppDeployed={handleAppDeployed}
+          />
+        </Suspense>
       )}
 
       {settingsOpen && (
-        <SettingsModal
-          currentTheme={theme}
-          userEmail={authStatus.email ?? ""}
-          userRole={authStatus.role ?? null}
-          initialSection={settingsInitialSection}
-          monitoredServersCount={servers.filter((s) => s.isMonitoringEnabled).length}
-          totalServersCount={servers.length}
-          savingTheme={savingTheme}
-          themeError={themeError}
-          canInstallPwa={canInstallPwa}
-          isPwaStandalone={isPwaStandalone}
-          installingPwa={installingPwa}
-          onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
-          onInstallPwa={() => void promptInstall()}
-          onOpenSelfHost={() => {
-            setSettingsOpen(false);
-            setSelfHostOpen(true);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <SettingsModal
+            currentTheme={theme}
+            userEmail={authStatus.email ?? ""}
+            userRole={authStatus.role ?? null}
+            initialSection={settingsInitialSection}
+            monitoredServersCount={servers.filter((s) => s.isMonitoringEnabled).length}
+            totalServersCount={servers.length}
+            savingTheme={savingTheme}
+            themeError={themeError}
+            canInstallPwa={canInstallPwa}
+            isPwaStandalone={isPwaStandalone}
+            installingPwa={installingPwa}
+            onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
+            onInstallPwa={() => void promptInstall()}
+            onOpenSelfHost={() => {
+              setSettingsOpen(false);
+              setSelfHostOpen(true);
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
       )}
 
       {logoutConfirmOpen && (

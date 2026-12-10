@@ -12,12 +12,11 @@ RUN npm run build
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend
 WORKDIR /src
 
-COPY api/Sindri.sln ./
 COPY api/Sindri.Core/Sindri.Core.csproj ./Sindri.Core/
 COPY api/Sindri.Infrastructure/Sindri.Infrastructure.csproj ./Sindri.Infrastructure/
 COPY api/Sindri.Application/Sindri.Application.csproj ./Sindri.Application/
 COPY api/Sindri.Api/Sindri.Api.csproj ./Sindri.Api/
-RUN dotnet restore Sindri.sln
+RUN dotnet restore Sindri.Api/Sindri.Api.csproj
 
 COPY api/ ./
 COPY --from=frontend /src/web/dist ./Sindri.Api/wwwroot

@@ -27,12 +27,15 @@ public record ServerDto(
     string? Architecture,
     string? OsCompatibility,
     string? PanelDomain,
-    string? PanelRepoUrl,
-    string? PanelBranch,
+    bool IsOfficialRepo,
+    string OfficialRepoUrl,
+    string? CustomRepoUrl,
+    string Branch,
+    string? CurrentCommitHash,
     int SortOrder,
     DateTime CreatedAt)
 {
-    public static ServerDto FromEntity(Server server) => new(
+    public static ServerDto FromEntity(Server server, PanelSourceDto source) => new(
         server.Id,
         server.Name,
         server.Host,
@@ -46,8 +49,11 @@ public record ServerDto(
         server.Architecture,
         server.OsCompatibility,
         server.PanelDomain,
-        server.PanelRepoUrl,
-        server.PanelBranch,
+        source.IsOfficialRepo,
+        source.OfficialRepoUrl,
+        source.CustomRepoUrl,
+        source.Branch,
+        source.CurrentCommitHash,
         server.SortOrder,
         server.CreatedAt);
 }
@@ -113,19 +119,30 @@ public record DockerPruneResultDto(
     long ReclaimedBytes,
     string Details);
 
+public record PanelSourceDto(
+    bool IsOfficialRepo,
+    string OfficialRepoUrl,
+    string? CustomRepoUrl,
+    string Branch,
+    string? CurrentCommitHash);
+
+public record UpdatePanelSourceRequest(
+    [MaxLength(500)] string? RepoUrl,
+    [MaxLength(120)] string? Branch);
+
 public record SelfHostPanelRequest(
-    [Required, MaxLength(255)] string Domain,
-    [Required, MaxLength(500)] string GitRepoUrl,
-    [MaxLength(120)] string? Branch = "main");
+    [Required, MaxLength(255)] string Domain);
 
 public record SelfHostPanelResponse(
     bool Success,
     string Action,
     string Domain,
-    string GitRepoUrl,
     string Url,
+    bool IsOfficialRepo,
+    string OfficialRepoUrl,
+    string? CustomRepoUrl,
     string Branch,
-    string? CommitHash,
+    string? CurrentCommitHash,
     string Message,
     string Logs,
     bool CaddyEnabled,

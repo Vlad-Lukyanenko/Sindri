@@ -324,7 +324,7 @@ public class BackupDestinationsController(
 
         if (!TryNormalizeBasePath(r.BasePath, out var basePath, out var baseErr))
         {
-            return Fail(baseErr, out error);
+            return Fail(baseErr ?? "Invalid backup base path.", out error);
         }
 
         switch (provider)

@@ -40,6 +40,9 @@ public static class DependencyInjection
 
         // Servers feature.
         services.AddScoped<ServerSyncService>();
+        services.AddSingleton<PanelSourceSettings>();
+        services.AddScoped<PanelSourceHandler>();
+        services.AddScoped<RedeployPanelHandler>();
         services.AddSingleton<ServerRegistrationLock>();
         services.AddScoped<CheckServerIdentityHandler>();
         services.AddScoped<ServerSetupService>();
