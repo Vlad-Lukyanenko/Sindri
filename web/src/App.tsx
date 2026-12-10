@@ -39,10 +39,12 @@ import type {
   ContainerItem,
   CreateServerRequest,
   DeployedService,
+  OverviewResponse,
   OverviewServer,
   Server,
   ServerHardeningAudit,
   ServerMetrics,
+  ServerMetricsResponse,
   TerminalSession,
   TestConnectionResponse,
   UpdateServerRequest,
@@ -71,6 +73,8 @@ interface ContainerShellTarget {
 
 export default function App() {
   const confirm = useConfirm();
+  const [overviewSnapshot, setOverviewSnapshot] = useState<OverviewResponse | null>(null);
+  const [metricsByServer, setMetricsByServer] = useState<Partial<Record<string, ServerMetricsResponse>>>({});
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const authStatusRequest = useRef(0);
@@ -204,6 +208,8 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setServersLoaded(false);
+      setOverviewSnapshot(null);
+      setMetricsByServer({});
       setAuthStatus((prev) =>
         prev
           ? { ...prev, isAuthenticated: false, email: null, role: null, avatarUrl: null }
@@ -387,6 +393,16 @@ export default function App() {
     setServerMetrics(metrics ? { serverId, metrics } : null);
   }, []);
 
+  const updateMetricsSnapshot = useCallback((
+    serverId: string,
+    update: (previous: ServerMetricsResponse | undefined) => ServerMetricsResponse | undefined,
+  ) => {
+    setMetricsByServer((previous) => {
+      const snapshot = update(previous[serverId]);
+      return snapshot ? { ...previous, [serverId]: snapshot } : previous;
+    });
+  }, []);
+
   const loadServers = useCallback(async () => {
     try {
       const list = await serversApi.list();
@@ -530,6 +546,8 @@ export default function App() {
       setServers([]);
       setServersLoaded(false);
       clearApps();
+      setOverviewSnapshot(null);
+      setMetricsByServer({});
       setDeployedServices([]);
       setContainers([]);
       setTerminalSession(null);
@@ -1399,6 +1417,8 @@ export default function App() {
             <ServerMetricsBar
               key={selectedServer.id}
               serverId={selectedServer.id}
+              snapshot={metricsByServer[selectedServer.id]}
+              onSnapshotChange={updateMetricsSnapshot}
               onMetricsChange={handleMetricsChange}
               refreshTrigger={metricsRefreshTrigger}
               mobileCollapsed={mobileSpecsCollapsed}
@@ -1600,6 +1620,8 @@ export default function App() {
           </Suspense>
         ) : (
           <OverviewPage
+            data={overviewSnapshot}
+            onDataChange={setOverviewSnapshot}
             refreshTrigger={overviewRefreshTrigger}
             showAllServers={showAllServers}
             registeredServers={servers}

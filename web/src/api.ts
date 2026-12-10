@@ -367,8 +367,8 @@ export const serversApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  getMetrics: (id: string, force = false) =>
-    request<ServerMetricsResponse>(`/api/servers/${id}/metrics?force=${force}`),
+  getMetrics: (id: string, force = false, signal?: AbortSignal) =>
+    request<ServerMetricsResponse>(`/api/servers/${id}/metrics?force=${force}`, { signal }),
   updateMetricsSettings: (id: string, autoMetricsEnabled: boolean) =>
     request<Server>(`/api/servers/${id}/metrics-settings`, {
       method: "PATCH",
@@ -607,8 +607,8 @@ export const deploymentsApi = {
 };
 
 export const overviewApi = {
-  get: (refresh: "none" | "auto" | "all" = "none") =>
-    request<OverviewResponse>(`/api/overview?refresh=${refresh}`),
+  get: (refresh: "none" | "auto" | "all" = "none", signal?: AbortSignal) =>
+    request<OverviewResponse>(`/api/overview?refresh=${refresh}`, { signal }),
 };
 
 export const auditApi = {

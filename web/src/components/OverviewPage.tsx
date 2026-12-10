@@ -36,6 +36,8 @@ import {
 } from "./FleetServerDetails";
 
 interface OverviewPageProps extends ServerActions {
+  data: OverviewResponse | null;
+  onDataChange: (data: OverviewResponse) => void;
   refreshTrigger?: number;
   showAllServers: boolean;
   registeredServers: Server[];
@@ -108,6 +110,8 @@ function DeploymentStatusBadge({ status }: { status: string }) {
 }
 
 export function OverviewPage({
+  data,
+  onDataChange,
   refreshTrigger = 0,
   showAllServers,
   registeredServers,
@@ -120,62 +124,78 @@ export function OverviewPage({
   onAddServer,
   onSyncOnlineStatus,
 }: OverviewPageProps) {
-  const [data, setData] = useState<OverviewResponse | null>(null);
-  const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const initialLoading = data === null && error === null;
 
-  const mountedRef = useRef(true);
-  const inFlightRef = useRef(false);
-  const requestIdRef = useRef(0);
+  const hasSnapshotRef = useRef(data !== null);
+  const requestRef = useRef<AbortController | null>(null);
   const alertsContainerRef = useRef<HTMLDivElement | null>(null);
-  const onSyncRef = useRef(onSyncOnlineStatus);
-  onSyncRef.current = onSyncOnlineStatus;
 
   const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
   const firstRunRef = useRef(true);
+  const previousRefreshTrigger = useRef(0);
 
   const fetchOverview = useCallback(async (mode: RefreshMode) => {
-    if (inFlightRef.current && mode !== "all") return;
-    const requestId = ++requestIdRef.current;
-    const isCurrent = () => mountedRef.current && requestId === requestIdRef.current;
-    inFlightRef.current = true;
+    if (requestRef.current && mode !== "all") return;
+    requestRef.current?.abort();
+    const request = new AbortController();
+    requestRef.current = request;
     if (mode === "all") setRefreshing(true);
 
     try {
-      const res = await overviewApi.get(mode);
-      if (!isCurrent()) return;
-      setData(res);
+      if (!hasSnapshotRef.current && mode !== "none") {
+        const cached = await overviewApi.get("none", request.signal).catch(() => null);
+        if (request.signal.aborted) return;
+        if (cached) {
+          hasSnapshotRef.current = true;
+          onDataChange(cached);
+          setError(null);
+        }
+      }
+
+      const res = await overviewApi.get(mode, request.signal);
+      if (request.signal.aborted) return;
+      hasSnapshotRef.current = true;
+      onDataChange(res);
       setError(null);
       // Cached entries have no live SSH status; don't overwrite the sidebar with them.
-      onSyncRef.current(res.servers.filter((s) => s.statusKnown));
+      const checkedServers = res.servers.filter((server) => server.statusKnown);
+      if (checkedServers.length > 0) onSyncOnlineStatus(checkedServers);
     } catch (err) {
-      if (!isCurrent()) return;
+      if (request.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Failed to load fleet overview.");
     } finally {
-      if (isCurrent()) {
-        setInitialLoading(false);
+      if (requestRef.current === request) {
+        requestRef.current = null;
         setRefreshing(false);
       }
-      if (requestId === requestIdRef.current) inFlightRef.current = false;
     }
+  }, [onDataChange, onSyncOnlineStatus]);
+
+  useEffect(() => () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    firstRunRef.current = true;
+    previousRefreshTrigger.current = 0;
   }, []);
 
   useEffect(() => {
-    mountedRef.current = true;
     const isFirstRun = firstRunRef.current;
     firstRunRef.current = false;
-
-    if (!autoRefresh) {
-      // Cache-first render on open; turning the toggle off only stops the timer.
-      if (isFirstRun) void fetchOverview("none");
-      return () => {
-        mountedRef.current = false;
-      };
+    if (refreshTrigger !== previousRefreshTrigger.current) {
+      previousRefreshTrigger.current = refreshTrigger;
+      void fetchOverview("all");
+    } else if (autoRefresh) {
+      void fetchOverview("auto");
+    } else if (isFirstRun) {
+      void fetchOverview("none");
     }
+  }, [autoRefresh, refreshTrigger, fetchOverview]);
 
-    void fetchOverview("auto");
+  useEffect(() => {
+    if (!autoRefresh) return;
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -191,7 +211,6 @@ export function OverviewPage({
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      mountedRef.current = false;
       window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
@@ -206,12 +225,6 @@ export function OverviewPage({
     }
     setAutoRefresh(next);
   };
-
-  useEffect(() => {
-    if (refreshTrigger > 0) {
-      void fetchOverview("all");
-    }
-  }, [refreshTrigger, fetchOverview]);
 
   useEffect(() => {
     if (!alertsOpen) return;

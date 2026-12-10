@@ -13,7 +13,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { serversApi } from "../api";
-import type { ServerMetrics } from "../types";
+import type { ServerMetrics, ServerMetricsResponse } from "../types";
 
 type PruneNotice = {
   kind: "freed" | "empty" | "error";
@@ -23,6 +23,11 @@ type PruneNotice = {
 
 interface ServerMetricsBarProps {
   serverId: string;
+  snapshot?: ServerMetricsResponse;
+  onSnapshotChange: (
+    serverId: string,
+    update: (previous: ServerMetricsResponse | undefined) => ServerMetricsResponse | undefined,
+  ) => void;
   onMetricsChange: (serverId: string, metrics: ServerMetrics | null) => void;
   refreshTrigger?: number;
   mobileCollapsed?: boolean;
@@ -72,52 +77,55 @@ function getPercentTextColor(percent: number): string {
 
 export function ServerMetricsBar({
   serverId,
+  snapshot,
+  onSnapshotChange,
   onMetricsChange,
   refreshTrigger = 0,
   mobileCollapsed = false,
   onToggleMobileCollapsed,
 }: ServerMetricsBarProps) {
-  const [metrics, setMetrics] = useState<ServerMetrics | null>(null);
-  const [autoEnabled, setAutoEnabled] = useState<boolean | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const metrics = snapshot?.metrics ?? null;
+  const autoEnabled = snapshot?.autoMetricsEnabled ?? null;
+  const updatedAt = metrics?.collectedAt ?? parseUtc(snapshot?.metricsUpdatedAt ?? null);
   const [togglingAuto, setTogglingAuto] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmPruneOpen, setConfirmPruneOpen] = useState(false);
   const [pruning, setPruning] = useState(false);
   const [pruneNotice, setPruneNotice] = useState<PruneNotice | null>(null);
-  const activeServerRef = useRef(serverId);
-  const inFlightRef = useRef(false);
+  const mountedRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  const previousRefreshTrigger = useRef(refreshTrigger);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const pruneBtnRef = useRef<HTMLButtonElement | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
   const fetchMetrics = useCallback(
     async (isManual = false) => {
-      if (inFlightRef.current && !isManual) return;
-      inFlightRef.current = true;
+      if (requestRef.current && !isManual) return;
+      requestRef.current?.abort();
+      const request = new AbortController();
+      requestRef.current = request;
       if (isManual) setRefreshing(true);
 
       try {
-        const data = await serversApi.getMetrics(serverId, isManual);
-        if (activeServerRef.current !== serverId) return;
-        setMetrics(data.metrics);
-        setAutoEnabled(data.autoMetricsEnabled);
-        setUpdatedAt(data.metrics?.collectedAt ?? parseUtc(data.metricsUpdatedAt));
+        const data = await serversApi.getMetrics(serverId, isManual, request.signal);
+        if (request.signal.aborted) return;
+        onSnapshotChange(serverId, () => data);
+        onMetricsChange(serverId, data.metrics);
         setError(null);
       } catch (err) {
-        if (activeServerRef.current !== serverId) return;
+        if (request.signal.aborted) return;
+        onMetricsChange(serverId, null);
         setError(err instanceof Error ? err.message : "Failed to fetch metrics");
       } finally {
-        if (activeServerRef.current === serverId) {
-          setInitialLoading(false);
+        if (requestRef.current === request) {
+          requestRef.current = null;
           setRefreshing(false);
         }
-        inFlightRef.current = false;
       }
     },
-    [serverId]
+    [serverId, onSnapshotChange, onMetricsChange]
   );
 
   const showPruneNotice = useCallback((notice: PruneNotice) => {
@@ -138,10 +146,10 @@ export function ServerMetricsBar({
 
     try {
       const res = await serversApi.pruneDocker(targetServerId);
-      if (activeServerRef.current !== targetServerId) return;
+      if (!mountedRef.current) return;
 
       await fetchMetrics(true);
-      if (activeServerRef.current !== targetServerId) return;
+      if (!mountedRef.current) return;
 
       if (res.reclaimedBytes > 0) {
         showPruneNotice({
@@ -157,13 +165,13 @@ export function ServerMetricsBar({
         });
       }
     } catch (err) {
-      if (activeServerRef.current !== targetServerId) return;
+      if (!mountedRef.current) return;
       showPruneNotice({
         kind: "error",
         text: err instanceof Error ? err.message : "Docker prune failed",
       });
     } finally {
-      if (activeServerRef.current === targetServerId) {
+      if (mountedRef.current) {
         setPruning(false);
       }
     }
@@ -198,31 +206,22 @@ export function ServerMetricsBar({
   }, [confirmPruneOpen]);
 
   useEffect(() => {
-    activeServerRef.current = serverId;
-    setMetrics(null);
-    setAutoEnabled(null);
-    setUpdatedAt(null);
-    setError(null);
-    setInitialLoading(true);
-    setConfirmPruneOpen(false);
-    setPruning(false);
-    setPruneNotice(null);
-    if (noticeTimerRef.current !== null) {
-      window.clearTimeout(noticeTimerRef.current);
-      noticeTimerRef.current = null;
-    }
-    inFlightRef.current = false;
+    mountedRef.current = true;
+    onMetricsChange(serverId, null);
 
     // Server decides: with auto-refresh off it returns the cached snapshot without SSH.
     void fetchMetrics(false);
 
     return () => {
+      mountedRef.current = false;
+      requestRef.current?.abort();
+      requestRef.current = null;
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
         noticeTimerRef.current = null;
       }
     };
-  }, [serverId, fetchMetrics]);
+  }, [serverId, fetchMetrics, onMetricsChange]);
 
   useEffect(() => {
     if (autoEnabled !== true) return;
@@ -249,32 +248,32 @@ export function ServerMetricsBar({
   const handleToggleAuto = useCallback(async () => {
     if (autoEnabled === null || togglingAuto) return;
     const next = !autoEnabled;
-    const targetServerId = serverId;
     setTogglingAuto(true);
     try {
-      await serversApi.updateMetricsSettings(targetServerId, next);
-      if (activeServerRef.current !== targetServerId) return;
-      setAutoEnabled(next);
+      await serversApi.updateMetricsSettings(serverId, next);
+      if (!mountedRef.current) return;
+      requestRef.current?.abort();
+      requestRef.current = null;
+      setRefreshing(false);
+      onSnapshotChange(serverId, (previous) => previous && { ...previous, autoMetricsEnabled: next });
       if (next) await fetchMetrics(true);
     } catch (err) {
-      if (activeServerRef.current !== targetServerId) return;
+      if (!mountedRef.current) return;
+      onMetricsChange(serverId, null);
       setError(err instanceof Error ? err.message : "Failed to update auto-refresh");
     } finally {
-      if (activeServerRef.current === targetServerId) setTogglingAuto(false);
+      if (mountedRef.current) setTogglingAuto(false);
     }
-  }, [autoEnabled, togglingAuto, serverId, fetchMetrics]);
+  }, [autoEnabled, togglingAuto, serverId, fetchMetrics, onSnapshotChange, onMetricsChange]);
 
   useEffect(() => {
-    if (refreshTrigger > 0) {
+    if (refreshTrigger !== previousRefreshTrigger.current) {
+      previousRefreshTrigger.current = refreshTrigger;
       void fetchMetrics(true);
     }
   }, [refreshTrigger, fetchMetrics]);
 
-  useEffect(() => {
-    onMetricsChange(serverId, error ? null : metrics);
-  }, [serverId, metrics, error, onMetricsChange]);
-
-  if (initialLoading) {
+  if (!snapshot && !error) {
     return (
       <div
         className={`shrink-0 border-b border-subtle bg-card/30 px-4 sm:px-6 lg:py-3.5 ${
