@@ -58,7 +58,7 @@ public sealed class AppConfigHandler(
         var targetService = CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName);
         var validationError = isCatalog
             ? AppValidationHelper.ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
-            : AppValidationHelper.ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
+            : AppValidationHelper.ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.ContainerPort ?? request.InternalPort,
                 hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
                 request.ComposeContent ?? app.ComposeContent,
                 targetService);

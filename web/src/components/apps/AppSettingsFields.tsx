@@ -26,8 +26,8 @@ interface AppSettingsFieldsProps {
   onComposeFilePathChange: (value: string) => void;
   targetServiceName: string;
   onTargetServiceNameChange: (value: string) => void;
-  internalPort: string;
-  onInternalPortChange: (value: string) => void;
+  containerPort: string;
+  onContainerPortChange: (value: string) => void;
   domain: string;
   onOpenDocs?: (docId?: string) => void;
 }
@@ -57,8 +57,8 @@ export function AppSettingsFields({
   onComposeFilePathChange,
   targetServiceName,
   onTargetServiceNameChange,
-  internalPort,
-  onInternalPortChange,
+  containerPort,
+  onContainerPortChange,
   domain,
   onOpenDocs,
 }: AppSettingsFieldsProps) {
@@ -283,18 +283,21 @@ export function AppSettingsFields({
         )}
         <div>
           <label className="mb-1 block text-xs font-medium text-secondary">
-            Container Internal Port
+            Container Port (optional)
           </label>
           <input
             type="number"
-            required
             min={1}
             max={65535}
-            value={internalPort}
-            onChange={(e) => onInternalPortChange(e.target.value)}
-            placeholder="8080"
+            value={containerPort}
+            onChange={(e) => onContainerPortChange(e.target.value)}
+            placeholder="Auto-detect from Dockerfile (fallback: 8080)"
+            aria-describedby="container-port-help"
             className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-sm text-primary placeholder-muted focus:border-accent focus:outline-none"
           />
+          <p id="container-port-help" className="mt-1 text-[11px] text-muted">
+            Internal port your app listens on inside the container (e.g. 80 for Nginx, 3000 for Node, 8080 for .NET). Leave empty to auto-detect.
+          </p>
         </div>
       </div>
     </>

@@ -65,7 +65,7 @@ public sealed class ApplyAppConfigHandler(
         var targetService = CustomAppCompose.NormalizeTarget(request.TargetServiceName ?? app.TargetServiceName);
         var validationError = isCatalog
             ? AppValidationHelper.ValidateCatalogUpdateFields(catalogTemplate, domain, request.InternalPort, hostPort)
-            : AppValidationHelper.ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.InternalPort,
+            : AppValidationHelper.ValidateFields(app.Name, request.RepoUrl ?? app.RepoUrl, branch, dockerfile, domain, request.ContainerPort ?? request.InternalPort,
                 hostPort, app.DeploymentMode, CustomAppCompose.NormalizePath(request.ComposeFilePath ?? app.ComposeFilePath),
                 request.ComposeContent ?? app.ComposeContent,
                 targetService);
@@ -111,7 +111,7 @@ public sealed class ApplyAppConfigHandler(
         }
 
         var routingChanged = !string.Equals(app.Domain, domain, StringComparison.OrdinalIgnoreCase)
-            || app.InternalPort != request.InternalPort
+            || (isCatalog ? app.InternalPort != request.InternalPort : app.ContainerPort != request.ContainerPort)
             || app.HostPort != hostPort;
         var composeEdited = request.ComposeContent is not null;
         var previousEnv = secretProtector.UnprotectOptional(app.EncryptedEnvVars);
@@ -401,6 +401,8 @@ public sealed class ApplyAppConfigHandler(
         await ssh.WritePrivateFileAsync(server, envPath, envVars, ct);
         await ssh.RunCommandAsync(server, $"chmod 600 '{envPath}'", ct);
 
+        await GitPortDetector.ResolveAsync(ssh, server, app, prefix, imageName,
+            $"{appPath}/{app.DockerfilePath}", ct);
         var composeYaml = AppComposeGenerator.GenerateAppCompose(app);
         if (!string.IsNullOrWhiteSpace(app.ComposeContent))
         {

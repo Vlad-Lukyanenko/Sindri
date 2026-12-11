@@ -46,7 +46,7 @@ export function DeployAppModal({
   const [gitToken, setGitToken] = useState("");
   const [clearGitToken, setClearGitToken] = useState(false);
   const [dockerfilePath, setDockerfilePath] = useState("Dockerfile");
-  const [internalPort, setInternalPort] = useState("8080");
+  const [containerPort, setContainerPort] = useState("");
   const [domain, setDomain] = useState("");
   const savedDomain = "";
   const [hostPort, setHostPort] = useState("");
@@ -97,13 +97,12 @@ export function DeployAppModal({
       return;
     }
 
-    const parsedInternalPort = Number(internalPort);
+    const parsedContainerPort = containerPort.trim() ? Number(containerPort) : null;
     if (
-      !Number.isInteger(parsedInternalPort) ||
-      parsedInternalPort < 1 ||
-      parsedInternalPort > 65535
+      parsedContainerPort !== null &&
+      (!Number.isInteger(parsedContainerPort) || parsedContainerPort < 1 || parsedContainerPort > 65535)
     ) {
-      setError("Internal port must be between 1 and 65535.");
+      setError("Container port must be between 1 and 65535.");
       return;
     }
 
@@ -158,7 +157,8 @@ export function DeployAppModal({
       }
 
       const settings = {
-        internalPort: parsedInternalPort,
+        internalPort: parsedContainerPort ?? 8080,
+        containerPort: parsedContainerPort,
         domain: trimmedDomain || undefined,
         hostPort: parsedHostPort,
         envVars: env.envVars,
@@ -262,8 +262,8 @@ export function DeployAppModal({
                   onComposeFilePathChange={setComposeFilePath}
                   targetServiceName={targetServiceName}
                   onTargetServiceNameChange={setTargetServiceName}
-                  internalPort={internalPort}
-                  onInternalPortChange={setInternalPort}
+                  containerPort={containerPort}
+                  onContainerPortChange={setContainerPort}
                   domain={domain}
                   onOpenDocs={onOpenDocs}
                 />

@@ -50,7 +50,11 @@ public class WebApp
     [MaxLength(128)]
     public string? TargetServiceName { get; set; }
 
+    /// <summary>Effective (resolved) container port used for Caddy routing.</summary>
     public int InternalPort { get; set; } = 8080;
+
+    /// <summary>User-selected container port; null = auto-detect from the image (fallback 8080).</summary>
+    public int? ContainerPort { get; set; }
 
     [MaxLength(255)]
     public string? Domain { get; set; }

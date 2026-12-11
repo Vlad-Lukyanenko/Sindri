@@ -127,7 +127,8 @@ public sealed class AppQueryService(
             app.DeploymentMode.ToString(),
             app.ComposeFilePath,
             composeContent,
-            app.TargetServiceName);
+            app.TargetServiceName,
+            app.ContainerPort);
     }
 
     public async Task<string> GetOpenClawTokenAsync(

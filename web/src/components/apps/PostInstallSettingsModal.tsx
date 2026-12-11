@@ -68,7 +68,9 @@ export function PostInstallSettingsModal({
   const [gitToken, setGitToken] = useState("");
   const [clearGitToken, setClearGitToken] = useState(false);
   const [dockerfilePath, setDockerfilePath] = useState(editingApp?.dockerfilePath ?? "Dockerfile");
-  const [internalPort, setInternalPort] = useState(String(editingApp?.internalPort ?? 8080));
+  const [containerPort, setContainerPort] = useState(
+    editingApp?.containerPort ? String(editingApp.containerPort) : "",
+  );
   const [domain, setDomain] = useState(editingApp?.domain ?? "");
   const [savedDomain, setSavedDomain] = useState(editingApp?.domain ?? "");
   const [hostPort, setHostPort] = useState(
@@ -159,7 +161,7 @@ export function PostInstallSettingsModal({
         setLoadedComposeContent(detail.composeContent ?? "");
         setActiveTab("settings");
         setTargetServiceName(detail.targetServiceName ?? "");
-        setInternalPort(String(detail.internalPort));
+        setContainerPort(detail.containerPort ? String(detail.containerPort) : "");
         setDomain(detail.domain ?? "");
         setSavedDomain(detail.domain ?? "");
         setHostPort(detail.hostPort ? String(detail.hostPort) : "");
@@ -217,13 +219,12 @@ export function PostInstallSettingsModal({
       return;
     }
 
-    const parsedInternalPort = Number(internalPort);
+    const parsedContainerPort = containerPort.trim() ? Number(containerPort) : null;
     if (
-      !Number.isInteger(parsedInternalPort) ||
-      parsedInternalPort < 1 ||
-      parsedInternalPort > 65535
+      parsedContainerPort !== null &&
+      (!Number.isInteger(parsedContainerPort) || parsedContainerPort < 1 || parsedContainerPort > 65535)
     ) {
-      setError("Internal port must be between 1 and 65535.");
+      setError("Container port must be between 1 and 65535.");
       return;
     }
 
@@ -282,7 +283,8 @@ export function PostInstallSettingsModal({
       }
 
       const settings = {
-        internalPort: parsedInternalPort,
+        internalPort: isCatalog ? (editingApp?.internalPort ?? 8080) : (parsedContainerPort ?? 8080),
+        ...(isCatalog ? {} : { containerPort: parsedContainerPort }),
         domain: trimmedDomain || undefined,
         hostPort: parsedHostPort,
         envVars: env.envVars,
@@ -499,8 +501,8 @@ export function PostInstallSettingsModal({
                       onComposeFilePathChange={setComposeFilePath}
                       targetServiceName={targetServiceName}
                       onTargetServiceNameChange={setTargetServiceName}
-                      internalPort={internalPort}
-                      onInternalPortChange={setInternalPort}
+                      containerPort={containerPort}
+                      onContainerPortChange={setContainerPort}
                       domain={domain}
                       onOpenDocs={onOpenDocs}
                     />

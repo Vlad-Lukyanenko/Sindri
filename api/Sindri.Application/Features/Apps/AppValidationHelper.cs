@@ -97,7 +97,16 @@ public static class AppValidationHelper
         if (request.ComposeContent is not null && (isCatalog || app.DeploymentMode == AppDeploymentMode.Dockerfile))
             app.ComposeContent = request.ComposeContent;
 
-        app.InternalPort = request.InternalPort;
+        if (isCatalog)
+        {
+            app.InternalPort = request.InternalPort;
+        }
+        else
+        {
+            // Git apps: ContainerPort null = Auto (re-detected on the next deploy; keep the last resolved port until then).
+            app.ContainerPort = request.ContainerPort;
+            app.InternalPort = request.ContainerPort ?? (app.InternalPort > 0 ? app.InternalPort : ContainerPortResolver.DefaultPort);
+        }
         app.Domain = domain;
         app.HostPort = hostPort;
 

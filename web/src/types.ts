@@ -632,6 +632,7 @@ export interface WebApp {
   composeFilePath: string | null;
   targetServiceName: string | null;
   internalPort: number;
+  containerPort?: number | null;
   domain: string | null;
   hostPort: number | null;
   hasEnvVars: boolean;
@@ -688,6 +689,7 @@ export interface CreateWebAppRequest {
   composeContent?: string;
   targetServiceName?: string;
   internalPort: number;
+  containerPort?: number | null;
   domain?: string;
   hostPort?: number | null;
   envVars?: string;
@@ -703,6 +705,7 @@ export interface UpdateWebAppRequest {
   composeContent?: string;
   targetServiceName?: string;
   internalPort: number;
+  containerPort?: number | null;
   domain?: string;
   hostPort?: number | null;
   envVars?: string;

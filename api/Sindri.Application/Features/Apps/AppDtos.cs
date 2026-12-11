@@ -111,7 +111,8 @@ public record WebAppSummaryDto(
     string? TargetServiceName = null,
     string? LastKnownStatus = null,
     AppStackSummaryDto? Stack = null,
-    DateTime? StatusUpdatedAt = null)
+    DateTime? StatusUpdatedAt = null,
+    int? ContainerPort = null)
 {
     public static WebAppSummaryDto FromEntity(
         WebApp app,
@@ -153,7 +154,8 @@ public record WebAppSummaryDto(
         app.TargetServiceName,
         app.LastKnownStatus,
         stack,
-        app.StatusUpdatedAt);
+        app.StatusUpdatedAt,
+         app.ContainerPort);
 }
 
 public record WebAppDetailDto(
@@ -180,7 +182,8 @@ public record WebAppDetailDto(
     string DeploymentMode,
     string? ComposeFilePath,
     string? ComposeContent,
-    string? TargetServiceName);
+    string? TargetServiceName,
+    int? ContainerPort = null);
 
 public record InstallCatalogAppRequest(
     [Required, MaxLength(64)] string TemplateId,
@@ -202,7 +205,8 @@ public record CreateWebAppRequest(
     [MaxLength(16)] string? DeploymentMode = null,
     [MaxLength(255)] string? ComposeFilePath = null,
     string? ComposeContent = null,
-    [MaxLength(128)] string? TargetServiceName = null);
+    [MaxLength(128)] string? TargetServiceName = null,
+    [Range(1, 65535)] int? ContainerPort = null);
 
 public record UpdateWebAppRequest(
     [MaxLength(500)] string? RepoUrl = null,
@@ -216,7 +220,8 @@ public record UpdateWebAppRequest(
     string? EnvVars = null,
     [MaxLength(255)] string? ComposeFilePath = null,
     string? ComposeContent = null,
-    [MaxLength(128)] string? TargetServiceName = null);
+    [MaxLength(128)] string? TargetServiceName = null,
+    [Range(1, 65535)] int? ContainerPort = null);
 
 public record DeploymentSummaryDto(
     Guid Id,

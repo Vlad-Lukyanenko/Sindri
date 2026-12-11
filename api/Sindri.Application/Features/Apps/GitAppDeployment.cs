@@ -228,8 +228,18 @@ internal sealed class GitAppDeployment(
                 // Failure to tag the previous image does not prevent deployment.
             }
 
-            await SaveProgressAsync("Building image and starting container (docker compose up -d --build)...");
-            await StreamStepAsync($"{prefix}docker compose --progress plain -f '{composePath}' up -d --build", "Docker build");
+            await SaveProgressAsync("Building image (docker compose build)...");
+            await StreamStepAsync($"{prefix}docker compose --progress plain -f '{composePath}' build", "Docker build");
+
+            var resolvedPort = await GitPortDetector.ResolveAsync(ssh, server, app, prefix, $"{imageName}:latest",
+                $"{appPath}/{app.DockerfilePath}", ct);
+            AppendLog(app.ContainerPort is > 0
+                ? $"Using configured container port {resolvedPort}."
+                : $"Auto-detected container port {resolvedPort} (fallback {ContainerPortResolver.DefaultPort}).");
+            await ssh.WriteFileAsync(server, composePath, AppComposeGenerator.GenerateAppCompose(app), ct);
+
+            await SaveProgressAsync("Starting container (docker compose up -d)...");
+            await StreamStepAsync($"{prefix}docker compose --progress plain -f '{composePath}' up -d", "Docker compose up");
         }
 
         async Task DeployComposeAsync()
