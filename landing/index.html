@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-theme="midnight" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1222" />
+    <meta name="robots" content="index,follow" />
+    <link rel="canonical" href="https://sindrilab.com/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>SindriLab — Self-Hosted Server &amp; Docker Control Plane</title>
+    <meta
+      name="description"
+      content="Connect Ubuntu or Debian servers over SSH. Bootstrap Docker, firewall and HTTPS, then deploy and operate applications from one self-hosted control panel."
+    />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SindriLab" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="SindriLab — Self-Hosted Server &amp; Docker Control Plane" />
+    <meta
+      property="og:description"
+      content="Connect Ubuntu or Debian servers over SSH. Bootstrap Docker, firewall and HTTPS, then deploy and operate applications from one self-hosted control panel."
+    />
+    <meta property="og:url" content="https://sindrilab.com/" />
+    <meta property="og:image" content="https://sindrilab.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="SindriLab server and Docker control panel" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SindriLab — Self-Hosted Server &amp; Docker Control Plane" />
+    <meta
+      name="twitter:description"
+      content="Connect Ubuntu or Debian servers over SSH. Bootstrap Docker, firewall and HTTPS, then deploy and operate applications from one self-hosted control panel."
+    />
+    <meta name="twitter:image" content="https://sindrilab.com/og-image.png" />
+
+    <script>
+      (function () {
+        var theme = "midnight";
+        try {
+          if (localStorage.getItem("sindri.theme") === "light") {
+            theme = "light";
+          }
+        } catch (_) {}
+
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.classList.toggle("dark", theme === "midnight");
+
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute("content", theme === "light" ? "#f1f5f9" : "#0b1222");
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-app text-primary antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

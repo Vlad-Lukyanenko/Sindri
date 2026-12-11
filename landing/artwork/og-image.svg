@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#020617"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="anvil" x1="6.5" y1="14.5" x2="25.5" y2="24.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.9">
+      <stop stop-color="#4F46E5" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#4F46E5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+
+  <!-- Logo -->
+  <g transform="translate(88 84)">
+    <rect width="56" height="56" rx="14" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+    <path d="M28 9L32.2 15.4L28 21.8L23.8 15.4L28 9Z" fill="#F59E0B"/>
+    <path d="M11 26H45L39.5 33H34L37.5 44H18.5L22 33H16.5L11 26Z" fill="url(#anvil)"/>
+  </g>
+  <g transform="translate(160 88)">
+    <text fill="#f1f5f9" font-size="34" font-weight="700" letter-spacing="-0.5">Sindri</text>
+    <rect x="124" y="6" width="48" height="22" rx="7" fill="#4F46E5" fill-opacity="0.15" stroke="#818CF8" stroke-opacity="0.4"/>
+    <text x="135" y="21" fill="#818CF8" font-size="13" font-weight="700" letter-spacing="1">Lab</text>
+    <text x="0" y="52" fill="#64748b" font-size="14" font-weight="600" letter-spacing="3">INFRASTRUCTURE FORGE</text>
+  </g>
+
+  <!-- Headline -->
+  <text x="88" y="252" fill="#f1f5f9" font-size="60" font-weight="700" letter-spacing="-1.5">Your servers, your rules.</text>
+  <text x="88" y="316" fill="#818CF8" font-size="60" font-weight="700" letter-spacing="-1.5">Zero cloud bloat.</text>
+  <text x="88" y="362" fill="#94a3b8" font-size="24">Bootstrap Docker, firewall and HTTPS on any VPS — from one self-hosted panel.</text>
+
+  <!-- Server card -->
+  <g transform="translate(88 400)">
+    <rect width="470" height="150" rx="16" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <rect x="0" y="0" width="470" height="44" rx="16" fill="#0b1222" stroke="#1e293b" stroke-width="1.5"/>
+    <circle cx="34" cy="22" r="5" fill="#f87171"/>
+    <circle cx="52" cy="22" r="5" fill="#fbbf24"/>
+    <circle cx="70" cy="22" r="5" fill="#34d399"/>
+    <text x="92" y="27" fill="#f1f5f9" font-size="15" font-weight="600">Fleet Overview</text>
+    <circle cx="410" cy="22" r="6" fill="#34d399"/>
+    <text x="426" y="27" fill="#6ee7b7" font-size="13">Live</text>
+
+    <text x="24" y="82" fill="#f1f5f9" font-size="16" font-weight="600">Production-EU</text>
+    <text x="24" y="102" fill="#64748b" font-size="13">185.199.108.44</text>
+    <rect x="220" y="64" width="92" height="22" rx="6" fill="#34d399" fill-opacity="0.1" stroke="#34d399" stroke-opacity="0.25"/>
+    <text x="234" y="79" fill="#6ee7b7" font-size="12" font-weight="600">x86_64</text>
+    <rect x="320" y="64" width="126" height="22" rx="6" fill="#34d399" fill-opacity="0.1" stroke="#34d399" stroke-opacity="0.25"/>
+    <text x="334" y="79" fill="#6ee7b7" font-size="12" font-weight="600">HTTPS Proxy Active</text>
+
+    <rect x="220" y="96" width="226" height="34" rx="8" fill="#1e293b"/>
+    <text x="236" y="112" fill="#64748b" font-size="12">CPU</text>
+    <text x="366" y="112" fill="#f1f5f9" font-size="13" font-weight="600">4.2%</text>
+    <rect x="236" y="118" width="194" height="5" rx="2.5" fill="#0b1222"/>
+    <rect x="236" y="118" width="120" height="5" rx="2.5" fill="#6366F1"/>
+  </g>
+
+  <!-- Panel CTA -->
+  <text x="88" y="600" fill="#94a3b8" font-size="20" font-weight="600">sindrilab.com → panel.sindrilab.com</text>
+</svg>
