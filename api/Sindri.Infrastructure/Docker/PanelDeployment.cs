@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Sindri.Infrastructure.Email;
@@ -29,8 +27,12 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
         {
             var createStage = await ssh.RunCommandAsync(server, $"umask 077 && mkdir -- {stage.Path} {stage.StatePath}", ct);
             EnsureSucceeded(createStage, "Could not create the panel staging directory.");
-            await ssh.WritePrivateFileAsync(server, $"{stage.StatePath}/new.env",
-                BuildSelfHostEnvContent(domain, publicUrl, smtpOptions.Value), ct);
+
+            // new.env holds the template (no generated secrets yet); original.env is a
+            // byte-for-byte snapshot of the live .env used for the concurrency check, and
+            // panel.env is the *merged* content handed to `docker compose build/config`.
+            var template = BuildTemplateEnvContent(domain, publicUrl, smtpOptions.Value);
+            await ssh.WritePrivateFileAsync(server, $"{stage.StatePath}/new.env", template, ct);
 
             var command = $$$"""
                 set -eu
@@ -42,9 +44,9 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                 trap 'if [ "$keep_stage" = false ]; then rm -rf -- "$stage" "$state"; fi' EXIT
                 trap 'exit 1' HUP INT TERM
 
-                if ! command -v git >/dev/null 2>&1 || ! command -v rsync >/dev/null 2>&1; then
+                if ! command -v git >/dev/null 2>&1 || ! command -v rsync >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1; then
                   {{{sudo}}}env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-                  {{{sudo}}}env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git rsync
+                  {{{sudo}}}env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git rsync openssl
                 fi
 
                 echo "Cloning the selected branch into staging..."
@@ -57,15 +59,51 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
 
                 commit=$(git rev-parse HEAD)
                 printf '===SINDRI_COMMIT===%s\n' "$commit"
+
+                # original.env  -> byte-for-byte snapshot of the live .env (concurrency check)
+                # panel.env     -> merged content handed to `docker compose build/config`
+                # additions.env -> only the *missing* keys generated now (persisted into
+                #                  /opt/sindrilab/.env at activation, preserving user values)
                 if [ -f "$work/.env" ]; then
-                  {{{sudo}}}cat -- "$work/.env" > "$state/panel.env"
+                  {{{sudo}}}cat -- "$work/.env" > "$state/original.env"
                 else
-                  cp -- "$state/new.env" "$state/panel.env"
+                  : > "$state/original.env"
                 fi
-                if ! grep -qE '^ConnectionStrings__DefaultConnection=' "$state/panel.env"; then
-                  grep -E '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|ConnectionStrings__DefaultConnection)=' "$state/new.env" >> "$state/panel.env"
+                cp -- "$state/original.env" "$state/panel.env"
+                : > "$state/additions.env"
+
+                add_if_missing() {
+                  key="$1" value="$2"
+                  if grep -qE "^${key}=.+$" "$state/panel.env"; then
+                    return 0
+                  fi
+                  printf '%s=%s\n' "$key" "$value" >> "$state/panel.env"
+                  printf '%s=%s\n' "$key" "$value" >> "$state/additions.env"
+                }
+
+                # Append every non-secret key from the template that is still missing.
+                while IFS= read -r line; do
+                  key=${line%%=*}
+                  case "$key" in
+                    ''|'#'*) continue ;;
+                    POSTGRES_PASSWORD) continue ;;
+                  esac
+                  if [ -n "$key" ] && [ -n "${line#*=}" ] && ! grep -qE "^${key}=.+$" "$state/panel.env"; then
+                    printf '%s\n' "$line" >> "$state/panel.env"
+                    printf '%s\n' "$line" >> "$state/additions.env"
+                  fi
+                done < "$state/new.env"
+
+                # Guarantee a connection-ready PostgreSQL password for the build, without
+                # ever replacing an already-present one. Equivalent to `openssl rand -hex 24`
+                # (URL/connection-string safe: no ; = $ or quotes).
+                pg_pass=$(grep -E '^POSTGRES_PASSWORD=.+$' "$state/panel.env" | tail -n 1 | cut -d= -f2-)
+                if [ -z "$pg_pass" ]; then
+                  newpg=$(openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+                  add_if_missing 'POSTGRES_PASSWORD' "$newpg"
                 fi
-                chmod 600 "$state/panel.env"
+
+                chmod 600 "$state/panel.env" "$state/original.env" "$state/additions.env"
                 if {{{docker}}} inspect sindrilab-panel > /dev/null 2>"$state/inspect.err"; then
                   container=$({{{docker}}} inspect -f '{{.Id}}' sindrilab-panel)
                   running=$({{{docker}}} inspect -f '{{.State.Running}}' sindrilab-panel)
@@ -94,6 +132,9 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                   echo 'The Compose configuration must build the sindrilab service.' >&2
                   exit 42
                 fi
+
+                echo "Pre-pulling the PostgreSQL image so the swap needs no network..."
+                {{{sudo}}}env SINDRI_DOMAIN="$SINDRI_DOMAIN" SINDRI_PUBLIC_URL="$SINDRI_PUBLIC_URL" docker compose --progress plain --env-file "$state/panel.env" -p "$project" "$@" -f "$state/image.yml" pull postgres >/dev/null 2>&1 || true
 
                 keep_stage=true
                 """;
@@ -204,60 +245,6 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
     {
         if (result.ExitCode != 0)
             throw new PanelDeploymentException(message);
-    }
-
-    private static string BuildSelfHostEnvContent(
-        string domain,
-        string publicUrl,
-        SmtpOptions smtp)
-    {
-        var dbName = "sindri";
-        var dbUser = "sindri";
-        var dbPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-        var updates = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["SINDRI_DOMAIN"] = domain,
-            ["SINDRI_PUBLIC_URL"] = publicUrl,
-            ["POSTGRES_DB"] = dbName,
-            ["POSTGRES_USER"] = dbUser,
-            ["POSTGRES_PASSWORD"] = dbPassword,
-            ["ConnectionStrings__DefaultConnection"] =
-                $"Host=postgres;Port=5432;Database={dbName};Username={dbUser};Password={dbPassword}",
-        };
-
-        if (!string.IsNullOrWhiteSpace(smtp.FromEmail) || !string.IsNullOrWhiteSpace(smtp.Username))
-        {
-            if (!string.IsNullOrWhiteSpace(smtp.Host))
-            {
-                updates["SMTP_HOST"] = smtp.Host.Trim();
-            }
-            if (smtp.Port > 0)
-            {
-                updates["SMTP_PORT"] = smtp.Port.ToString(CultureInfo.InvariantCulture);
-            }
-            updates["SMTP_USE_SSL"] = smtp.UseSsl ? "true" : "false";
-            if (!string.IsNullOrWhiteSpace(smtp.Username))
-            {
-                updates["SMTP_USERNAME"] = smtp.Username.Trim();
-            }
-            if (!string.IsNullOrWhiteSpace(smtp.Password))
-            {
-                updates["SMTP_PASSWORD"] = smtp.Password;
-            }
-            if (!string.IsNullOrWhiteSpace(smtp.FromEmail))
-            {
-                updates["SMTP_FROM_EMAIL"] = smtp.FromEmail.Trim();
-            }
-            if (!string.IsNullOrWhiteSpace(smtp.FromName))
-            {
-                updates["SMTP_FROM_NAME"] = smtp.FromName.Trim();
-            }
-        }
-
-        return string.Join('\n', updates.Select(update =>
-            $"{update.Key}={update.Value.Replace("\r", "").Replace("\n", "")}")) + "\n";
     }
 
 }

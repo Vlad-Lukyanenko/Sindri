@@ -9,27 +9,6 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
     exit 1
 fi
 
-rand_base64() {
-    openssl rand -base64 "$1" | tr '/+' '_-' | tr -d '=\n'
-}
-
-ensure_secret() {
-    # Populate a KEY=VALUE line in .env with a freshly generated value when the
-    # key is missing or empty. Tagged as "managed" is not done here; we only add.
-    local key="$1" generator="$2"
-    if [[ -e .env ]] && grep -qE "^${key}=.+$" .env; then
-        return 0
-    fi
-    local value
-    value=$("$generator")
-    if [[ -e .env ]]; then
-        tmp=$(mktemp)
-        grep -vE "^${key}=" .env > "$tmp" || true
-        mv "$tmp" .env
-    fi
-    (umask 077; printf '%s=%s\n' "$key" "$value" >> .env)
-}
-
 needs_generation=true
 if [[ -e .env ]]; then
     if grep -qE '^JWT_SECRET=.+$' .env && grep -qE '^POSTGRES_PASSWORD=.+$' .env; then
@@ -64,7 +43,7 @@ if [[ "$needs_generation" = true ]]; then
         tmp=$(mktemp)
         grep -vE '^POSTGRES_PASSWORD=' .env > "$tmp" || true
         mv "$tmp" .env
-        printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -base64 32 | tr '/+' '_-' | tr -d '=\n')" >> .env
+        printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
     fi
     chmod 600 .env
 fi

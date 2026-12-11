@@ -37,16 +37,25 @@ cd /opt/sindrilab
 mkdir -p /opt/sindrilab/data
 ```
 
-Optionally create `/opt/sindrilab/.env` to customize settings (defaults shown):
+Optionally create `/opt/sindrilab/.env` to customize settings. For a direct
+Compose run you **must** supply a `POSTGRES_PASSWORD` before the first start (the
+`.env` is preserved untouched across later updates):
 
 ```env
 SINDRI_DOMAIN=panel.sindrilab.com
 SINDRI_PUBLIC_URL=https://panel.sindrilab.com
-# Required: random PostgreSQL password for the bundled database (OpenSSL works well):
+# Required: random PostgreSQL password for the bundled database. Generate with:
+#   openssl rand -hex 24
 POSTGRES_PASSWORD=<random-secret>
 # Set to true only for initial account creation if starting with an empty DB
 SINDRI_ALLOW_REGISTRATION=false
 ```
+
+> **Password change on an initialized database:** changing `POSTGRES_PASSWORD` later
+> only changes the variable the container receives, **not** the password of the already
+> initialized PostgreSQL role inside the `sindri_pgdata` volume. To actually rotate the
+> password after first boot, run `ALTER ROLE` inside the `sindrilab-postgres` container
+> and then update `.env` to match.
 
 ---
 
@@ -108,7 +117,7 @@ cd /opt/sindrilab
 docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
 ```
 
-The production file joins Caddy's shared network and disables the host port published by the base Compose file.
+The production file joins Caddy's shared network and disables the host port published by the base Compose file. PostgreSQL data persists in the `sindri_pgdata` volume, and the panel's `.env`, Data Protection keys and `.jwt_secret` persist in `/opt/sindrilab/data`.
 
 Verify the container is healthy:
 
@@ -131,7 +140,9 @@ Open `https://panel.sindrilab.com` in your browser.
 
 ## 6. Updating SindriLab
 
-To pull the latest changes and rebuild with zero data loss (PostgreSQL data persists in the `sindri_pgdata` volume; Data Protection keys persist in `/opt/sindrilab/data`):
+The in-panel **Self-Host / redeploy** flow builds the new panel image under `/tmp/sindri-redeploy-<id>` (Build-Before-Swap) and switches containers only in `/opt/sindrilab`. It preserves the existing `/opt/sindrilab/.env`, appends only newly-introduced keys (e.g. a generated `POSTGRES_PASSWORD` on first PostgreSQL deploy) without rewriting values, and keeps the `sindri_pgdata` volume and `./data` untracked.
+
+To pull the latest changes and rebuild with zero data loss:
 
 ```bash
 cd /opt/sindrilab

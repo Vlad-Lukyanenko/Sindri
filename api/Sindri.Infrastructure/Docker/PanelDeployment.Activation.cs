@@ -52,7 +52,7 @@ public sealed partial class PanelDeployment
               {{{secondaryPort}}}
             fi
 
-            if [ -f .env ] && ! {{{sudo}}}cmp -s .env "$state/panel.env"; then
+            if [ -f .env ] && ! {{{sudo}}}cmp -s .env "$state/original.env"; then
               echo 'The panel .env changed during the build. Start the update again.' >&2
               exit 1
             fi
@@ -65,6 +65,11 @@ public sealed partial class PanelDeployment
               -- "$stage/" "$work/"
             if [ ! -e .env ] && [ ! -L .env ]; then
               install -m 600 -- "$state/panel.env" .env
+            elif [ -s "$state/additions.env" ]; then
+              # Append only the keys newly generated at build time; existing values and
+              # line order are preserved, so a concurrent manual edit of an unrelated key
+              # before the flock is not clobbered.
+              {{{sudo}}}cat -- "$state/additions.env" >> .env
             fi
             install -m 600 -- "$state/image.yml" "$work/.sindri-image.{{{stage.Id:N}}}.tmp"
             mv -fT -- "$work/.sindri-image.{{{stage.Id:N}}}.tmp" "$work/.sindri-image.yml"
