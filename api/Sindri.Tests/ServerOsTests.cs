@@ -39,6 +39,21 @@ public sealed class ServerOsTests
     }
 
     [Fact]
+    public void ParsesDebian13OsReleaseAsSupported()
+    {
+        var info = ServerOs.Parse(
+            """
+            PRETTY="Debian GNU/Linux 13 (trixie)"
+            ID=debian
+            VERSION_ID="13"
+            ID_LIKE=
+            """);
+
+        Assert.Equal("Debian GNU/Linux 13 (trixie)", info.Name);
+        Assert.Equal(OsCompatibility.Supported, info.Compatibility);
+    }
+
+    [Fact]
     public void ParsesFedoraOsReleaseAsUnsupported()
     {
         var info = ServerOs.Parse(

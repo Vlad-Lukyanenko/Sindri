@@ -21,7 +21,12 @@ import {
   ListChecks,
 } from "lucide-react";
 import { serversApi } from "../api";
-import { OsCompatibilityNotice, UNSUPPORTED_OS_MESSAGE } from "./OsCompatibilityBadge";
+import {
+  OsCompatibilityNotice,
+  UNSUPPORTED_OS_MESSAGE,
+  isOsUnsupported,
+  isOsUntested,
+} from "./OsCompatibilityBadge";
 import type {
   Server,
   ServerHardeningAudit,
@@ -108,7 +113,7 @@ export function ServerSetupModal({
   onSetupSettledRef.current = onSetupSettled;
 
   const isServerInitialized = server.dockerInstalled && server.caddyEnabled;
-  const osUnsupported = server.osCompatibility === "Unsupported";
+  const osUnsupported = isOsUnsupported(server.osCompatibility);
 
   const runAudit = useCallback(
     async (isManual = false) => {
@@ -322,7 +327,7 @@ export function ServerSetupModal({
             </div>
           )}
 
-          {(server.osCompatibility === "Untested" || osUnsupported) && (
+          {(isOsUntested(server.osCompatibility) || osUnsupported) && (
             <OsCompatibilityNotice osInfo={server.osInfo} value={server.osCompatibility} />
           )}
 
