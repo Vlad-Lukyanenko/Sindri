@@ -272,7 +272,8 @@ export function ServerModal({ server, onClose, onOpenServer, onOpenDocs, onBoots
             <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-text" />
             <span>
               <span className="font-medium text-primary">System requirements:</span> Ubuntu{" "}
-              <span className="font-medium text-primary">22.04 / 24.04 LTS</span> (x86_64 / ARM64) with
+              <span className="font-medium text-primary">22.04 / 24.04 LTS</span> or Debian{" "}
+              <span className="font-medium text-primary">12 / 13</span> (x86_64 / ARM64) with
               SSH access as <code className="font-mono text-primary">root</code> or a user with{" "}
               <code className="font-mono text-primary">sudo</code>. Windows and non-Debian Linux
               distributions are not supported.

@@ -2,10 +2,10 @@ import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import type { OsCompatibility } from "../types";
 
 export const UNSUPPORTED_OS_MESSAGE =
-  "Unsupported OS: SindriLab currently supports only Ubuntu 22.04 / 24.04 LTS.";
+  "Unsupported OS: SindriLab currently supports only Ubuntu 22.04 / 24.04 LTS and Debian 12 / 13.";
 
 export const UNTESTED_OS_MESSAGE =
-  "This OS is not officially tested. Setup is allowed, but only Ubuntu 22.04 / 24.04 LTS is supported.";
+  "This OS is not officially tested. Setup is allowed, but only Ubuntu (22.04 / 24.04 LTS) and Debian (12 / 13) are officially supported.";
 
 /** Compact header badge; renders nothing for Supported/unknown to avoid visual noise. */
 export function OsCompatibilityBadge({ value }: { value?: OsCompatibility | null }) {

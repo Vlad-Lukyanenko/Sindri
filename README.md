@@ -47,7 +47,7 @@ Open [http://localhost:5173](http://localhost:5173). Vite proxies API and Signal
 
 ## Connecting Your First Server (Including Local VMs)
 
-Use an Ubuntu 22.04+ or Debian 12+ VM with an SSH server running and an SSH key authorized for a user with passwordless `sudo`. Automated server setup is tested on Ubuntu 22.04 and 24.04 LTS. Debian and other Ubuntu releases are classified as untested.
+Use an Ubuntu 22.04 / 24.04 LTS or Debian 12 / 13 VM with an SSH server running and an SSH key authorized for a user with passwordless `sudo`. Automated server setup is officially tested and supported on Ubuntu 22.04 and 24.04 LTS, plus Debian 12 and 13. Other Ubuntu and Debian releases are classified as untested.
 
 | VM networking | Panel running from source | Panel running in Docker |
 | --- | --- | --- |

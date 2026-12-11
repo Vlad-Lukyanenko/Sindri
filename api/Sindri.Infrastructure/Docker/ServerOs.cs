@@ -8,7 +8,7 @@ public record ServerOsInfo(string? Name, OsCompatibility Compatibility);
 internal static class ServerOs
 {
     public const string UnsupportedMessage =
-        "Unsupported OS: Sindri currently supports only Ubuntu 22.04 / 24.04 LTS.";
+        "Unsupported OS: Sindri currently supports only Ubuntu 22.04 / 24.04 LTS and Debian 12 / 13.";
 
     private const string DetectCommand =
         "if [ -f /etc/os-release ]; then . /etc/os-release; " +
@@ -51,8 +51,11 @@ internal static class ServerOs
         if (id == "ubuntu")
             return versionId is "22.04" or "24.04" ? OsCompatibility.Supported : OsCompatibility.Untested;
 
+        if (id == "debian")
+            return versionId is "12" or "13" ? OsCompatibility.Supported : OsCompatibility.Untested;
+
         var likes = (idLike ?? string.Empty).ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return id == "debian" || likes.Contains("debian") || likes.Contains("ubuntu")
+        return likes.Contains("debian") || likes.Contains("ubuntu")
             ? OsCompatibility.Untested
             : OsCompatibility.Unsupported;
     }

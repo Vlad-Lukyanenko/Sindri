@@ -42,8 +42,8 @@ export function SshSetupDoc() {
         <div className="space-y-2 rounded-xl border border-accent/30 bg-accent/10 p-5 text-xs leading-relaxed text-secondary">
           <ul className="list-disc space-y-1 pl-4">
             <li>
-              <span className="font-medium text-primary">Operating system:</span> Ubuntu 22.04 LTS or
-              24.04 LTS. Other Ubuntu versions and Debian-based distributions are{" "}
+              <span className="font-medium text-primary">Operating system:</span> Ubuntu 22.04 LTS,
+              24.04 LTS, or Debian 12 / 13. Other Ubuntu versions and Debian-based distributions are{" "}
               <span className="font-medium text-warning">untested</span>: setup is allowed but not
               guaranteed.
             </li>
