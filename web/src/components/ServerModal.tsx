@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { X, Upload, KeyRound, BookOpen, Bell, Info, PlugZap, Loader2, Sparkles, ShieldAlert } from "lucide-react";
+import { X, Upload, KeyRound, Bell, Info, PlugZap, Loader2, Sparkles, ShieldAlert } from "lucide-react";
 import { DuplicateServerError, serversApi, sshKeysApi } from "../api";
 import { PrivateKeyField, PublicKeyField, sshKeyFileName } from "./SshKeyParts";
 import { SshAccessSection } from "./SshAccessSection";
@@ -430,40 +430,39 @@ export function ServerModal({ server, onClose, onOpenServer, onOpenDocs, onBoots
           {(isEdit || authMode === "key") && (
             <>
           <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="text-xs font-medium text-secondary">
-                SSH Private Key {isEdit && "(leave blank to keep existing)"}
+            <label className="mb-1 block text-xs font-medium text-secondary">
+              SSH Private Key {isEdit && "(leave blank to keep existing)"}
+            </label>
+            <div className="mb-1.5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleGenerate()}
+                disabled={generating}
+                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-accent-text hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                Generate New Key
+              </button>
+              <label className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs font-medium text-accent-text hover:underline">
+                <Upload className="h-3.5 w-3.5" />
+                Load file
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={handleKeyFileUpload}
+                />
               </label>
-              <div className="flex items-center gap-3">
-                {onOpenDocs && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenDocs("ssh-setup")}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-text transition hover:underline cursor-pointer"
-                  >
-                    <BookOpen className="h-3 w-3" />
-                    SSH key guide
-                  </button>
-                )}
+              {onOpenDocs && (
                 <button
                   type="button"
-                  onClick={() => void handleGenerate()}
-                  disabled={generating}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-accent-text hover:underline disabled:opacity-50 cursor-pointer"
+                  onClick={() => onOpenDocs("ssh-setup")}
+                  title="SSH key guide"
+                  aria-label="SSH key guide"
+                  className="ml-auto inline-flex cursor-pointer items-center text-accent-text transition hover:opacity-80"
                 >
-                  {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                  Generate New Key
+                  <Info className="h-4 w-4" />
                 </button>
-                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-accent-text hover:underline">
-                  <Upload className="h-3.5 w-3.5" />
-                  Load file
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={handleKeyFileUpload}
-                  />
-                </label>
-              </div>
+              )}
             </div>
             {generatedPublicKey && (
               <div className="mb-2 space-y-1">
