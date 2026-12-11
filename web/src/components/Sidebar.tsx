@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   ScrollText,
+  Users,
   Search,
   Settings,
   X,
@@ -37,7 +38,9 @@ interface DragState {
 interface SidebarProps {
   servers: Server[];
   selectedServerId: string | null;
-  activeView: "overview" | "servers" | "docs" | "audit" | "server";
+  activeView: "overview" | "servers" | "docs" | "audit" | "users" | "server";
+  usersCount?: number | null;
+  onSelectUsers?: () => void;
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
   userEmail: string;
   userRole?: UserRole | null;
@@ -71,6 +74,8 @@ export function Sidebar({
   onSelectOverview,
   onSelectDocs,
   onSelectAudit,
+  usersCount,
+  onSelectUsers,
   onSelect,
   onReorderServers,
   onAddServer,
@@ -80,6 +85,7 @@ export function Sidebar({
   const isOverviewActive = activeView === "overview";
   const isDocsActive = activeView === "docs";
   const isAuditActive = activeView === "audit";
+  const isUsersActive = activeView === "users";
 
   const [listExpanded, setListExpanded] = useState(readVmListExpanded);
   const [serverQuery, setServerQuery] = useState("");
@@ -522,6 +528,31 @@ export function Sidebar({
       <div className={`mt-auto shrink-0 space-y-1.5 border-t border-subtle px-3 py-2 ${
         isDrawer ? "[@media(max-height:540px)]:grid [@media(max-height:540px)]:grid-cols-2 [@media(max-height:540px)]:gap-1 [@media(max-height:540px)]:space-y-0" : ""
       }`}>
+        {userRole === "Admin" && onSelectUsers && (
+          <button
+            type="button"
+            onClick={() => {
+              onSelectUsers();
+              if (isDrawer) onCloseMobile();
+            }}
+            className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+              isUsersActive
+                ? "bg-elevated text-primary ring-1 ring-inset ring-accent/40"
+                : "text-secondary hover:bg-card-hover/60 hover:text-primary"
+            }`}
+          >
+            <Users
+              className={`h-4 w-4 shrink-0 ${isUsersActive ? "text-accent-text" : "text-muted"}`}
+            />
+            <span>Users</span>
+            {usersCount != null && (
+              <span className="ml-auto rounded-full bg-elevated px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-subtle">
+                {usersCount}
+              </span>
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {

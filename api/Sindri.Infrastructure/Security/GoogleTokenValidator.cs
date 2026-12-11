@@ -34,6 +34,7 @@ public sealed class GoogleTokenValidator
             payload.Subject ?? string.Empty,
             payload.Email,
             payload.EmailVerified == true,
-            payload.Picture);
+            payload.Picture,
+            payload.Name);
     }
 }

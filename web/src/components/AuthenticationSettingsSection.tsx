@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import { adminApi } from "../api";
 import type { RegistrationMode, SystemSettings } from "../types";
-import { InviteLinksSection } from "./InviteLinksSection";
 
 const REGISTRATION_MODES: {
   value: RegistrationMode;
@@ -33,7 +32,11 @@ const REGISTRATION_MODES: {
   },
 ];
 
-export function AuthenticationSettingsSection() {
+export function AuthenticationSettingsSection({
+  onManageUsers,
+}: {
+  onManageUsers?: () => void;
+}) {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -404,7 +407,15 @@ export function AuthenticationSettingsSection() {
         </p>
       </div>
 
-      <InviteLinksSection />
+      {onManageUsers && (
+        <button
+          type="button"
+          onClick={onManageUsers}
+          className="text-xs font-medium text-accent-text hover:underline cursor-pointer"
+        >
+          Manage users &amp; invite links →
+        </button>
+      )}
 
       {saveFeedback && (
         <div

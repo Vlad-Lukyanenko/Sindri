@@ -120,7 +120,7 @@ public partial class Program
                             .AsNoTracking()
                             .FirstOrDefaultAsync(u => u.Id == userId, ctx.HttpContext.RequestAborted);
 
-                        if (user is null || !user.IsEmailConfirmed)
+                        if (user is null || !user.IsEmailConfirmed || !user.IsActive)
                         {
                             ctx.RejectPrincipal();
                             return;

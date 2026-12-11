@@ -78,6 +78,21 @@ export interface InviteLink {
   createdAt: string;
 }
 
+export interface AdminUser {
+  id: string;
+  email: string;
+  displayName: string | null;
+  role: UserRole;
+  authProvider: "Local" | "Google";
+  isActive: boolean;
+  inviteNote: string | null;
+  invitedByLink: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  serversCount: number;
+  appsCount: number;
+}
+
 export interface CreateInviteRequest {
   note?: string;
   maxUses?: number;

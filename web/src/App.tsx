@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Code2, Layers, Box, Terminal as TerminalIcon, CheckCircle2, Loader2, LogOut, Menu } from "lucide-react";
-import { ApiError, appCatalogApi, appsApi, authApi, catalogApi, containersApi, deploymentsApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
+import { ApiError, adminApi, appCatalogApi, appsApi, authApi, catalogApi, containersApi, deploymentsApi, serversApi, servicesApi, setUnauthorizedHandler } from "./api";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import { useInstalledApps } from "./hooks/useInstalledApps";
 import { AuthScreen } from "./components/AuthScreen";
@@ -52,6 +52,7 @@ import type {
 } from "./types";
 
 const DocsPage = lazy(() => import("./components/DocsPage").then(module => ({ default: module.DocsPage })));
+const UsersPage = lazy(() => import("./components/UsersPage").then(module => ({ default: module.UsersPage })));
 const AuditLogPage = lazy(() => import("./components/AuditLogPage").then(module => ({ default: module.AuditLogPage })));
 const WebTerminal = lazy(() => import("./components/WebTerminal").then(module => ({ default: module.WebTerminal })));
 const TerminalDrawer = lazy(() => import("./components/TerminalDrawer").then(module => ({ default: module.TerminalDrawer })));
@@ -247,6 +248,12 @@ export default function App() {
   const showDocs = route.kind === "docs";
   const activeDocId = route.kind === "docs" ? route.docId : "";
   const showAudit = route.kind === "audit";
+  const showUsers = route.kind === "users";
+  const [usersCount, setUsersCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (authStatus?.role !== "Admin") return;
+    adminApi.listUsers().then((u) => setUsersCount(u.length)).catch(() => {});
+  }, [authStatus?.role]);
   const showAllServers = route.kind === "servers";
   const [onlineStatus, setOnlineStatus] = useState<
     Record<string, "online" | "offline" | "unknown">
@@ -1256,6 +1263,8 @@ export default function App() {
             ? "docs"
             : showAudit
             ? "audit"
+            : showUsers
+            ? "users"
             : showAllServers
             ? "servers"
             : "overview"
@@ -1270,6 +1279,8 @@ export default function App() {
         onSelectTheme={(nextTheme) => void handleSelectTheme(nextTheme)}
         onSelectOverview={() => navigate("/overview")}
         onSelectDocs={() => openDocs()}
+        usersCount={usersCount}
+        onSelectUsers={() => navigate("/users")}
         onSelectAudit={() => navigate("/audit")}
         onSelect={(id) => handleSelectServer(id)}
         onReorderServers={(orderedIds) => void handleReorderServers(orderedIds)}
@@ -1381,6 +1392,8 @@ export default function App() {
                   ? "Docs"
                   : showAudit
                   ? "Audit Log"
+                  : showUsers
+                  ? "Users"
                   : showAllServers
                   ? "All Servers"
                   : "Overview"}
@@ -1624,6 +1637,14 @@ export default function App() {
             <DocsPage
               activeDocId={activeDocId}
               onSelectDoc={(docId) => navigate(buildDocsPath(docId))}
+            />
+          </Suspense>
+        ) : showUsers ? (
+          <Suspense fallback={<div role="status" className="p-4 text-sm text-secondary">Loading…</div>}>
+            <UsersPage
+              isAdmin={authStatus.role === "Admin"}
+              currentEmail={authStatus.email ?? ""}
+              onCountChange={setUsersCount}
             />
           </Suspense>
         ) : showAudit ? (
@@ -1893,6 +1914,10 @@ export default function App() {
             onOpenSelfHost={() => {
               setSettingsOpen(false);
               setSelfHostOpen(true);
+            }}
+            onManageUsers={() => {
+              setSettingsOpen(false);
+              navigate("/users");
             }}
             onClose={() => setSettingsOpen(false)}
           />

@@ -4,4 +4,5 @@ public sealed record GoogleIdentity(
     string Subject,
     string? Email,
     bool EmailVerified,
-    string? Picture);
+    string? Picture,
+    string? Name = null);

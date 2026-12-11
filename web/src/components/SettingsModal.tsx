@@ -90,6 +90,7 @@ interface SettingsModalProps {
   onSelectTheme: (themeId: ThemeId) => void;
   onInstallPwa?: () => void;
   onOpenSelfHost: () => void;
+  onManageUsers?: () => void;
   onClose: () => void;
 }
 
@@ -150,6 +151,7 @@ export function SettingsModal({
   onSelectTheme,
   onInstallPwa,
   onOpenSelfHost,
+  onManageUsers,
   onClose,
 }: SettingsModalProps) {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
@@ -1109,7 +1111,7 @@ export function SettingsModal({
             )}
 
             {isAdmin && activeSection === "authentication" && (
-              <AuthenticationSettingsSection />
+              <AuthenticationSettingsSection onManageUsers={onManageUsers} />
             )}
           </div>
         </div>

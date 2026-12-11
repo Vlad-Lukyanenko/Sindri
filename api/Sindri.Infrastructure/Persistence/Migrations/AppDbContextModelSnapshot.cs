@@ -214,12 +214,23 @@ namespace Sindri.Infrastructure.Persistence
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AuthProvider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Local");
+
                     b.Property<string>("AvatarUrl")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -230,10 +241,21 @@ namespace Sindri.Infrastructure.Persistence
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<Guid?>("InvitedByInviteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("IsEmailConfirmed")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text");
@@ -260,6 +282,8 @@ namespace Sindri.Infrastructure.Persistence
                     b.HasIndex("GoogleSub")
                         .IsUnique()
                         .HasFilter("\"GoogleSub\" IS NOT NULL AND \"GoogleSub\" != ''");
+
+                    b.HasIndex("InvitedByInviteId");
 
                     b.ToTable("Users");
                 });
@@ -929,6 +953,16 @@ namespace Sindri.Infrastructure.Persistence
                         .HasForeignKey("ServerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Sindri.Core.Entities.AppUser", b =>
+                {
+                    b.HasOne("Sindri.Core.Entities.InviteLink", "InvitedByInvite")
+                        .WithMany()
+                        .HasForeignKey("InvitedByInviteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("InvitedByInvite");
                 });
 
             modelBuilder.Entity("Sindri.Core.Entities.AuditLog", b =>

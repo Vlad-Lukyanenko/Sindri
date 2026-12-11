@@ -33,6 +33,7 @@ export type AppRoute =
       canonicalPath: string;
     }
   | { kind: "audit"; canonicalPath: "/audit" }
+  | { kind: "users"; canonicalPath: "/users" }
   | { kind: "auth"; pathname: string }
   | { kind: "redirect"; to: "/overview" };
 
@@ -72,6 +73,10 @@ export function parseAppRoute(pathname: string): AppRoute {
 
   if (cleanPath === "/servers") {
     return { kind: "servers", canonicalPath: "/servers" };
+  }
+
+  if (cleanPath === "/users") {
+    return { kind: "users", canonicalPath: "/users" };
   }
 
   if (cleanPath === "/audit") {

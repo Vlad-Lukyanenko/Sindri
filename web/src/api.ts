@@ -60,6 +60,8 @@ import type {
   SystemSettings,
   InviteLink,
   CreateInviteRequest,
+  AdminUser,
+  UserRole,
   InviteValidation,
   UpdateSystemSettingsRequest,
   ServerHardeningAudit,
@@ -311,6 +313,20 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+  listUsers: (search?: string, role?: string) => {
+    const qs = new URLSearchParams();
+    if (search) qs.set("search", search);
+    if (role) qs.set("role", role);
+    const q = qs.toString();
+    return request<AdminUser[]>(`/api/admin/users${q ? `?${q}` : ""}`, { cache: "no-store" });
+  },
+  updateUser: (id: string, data: { role?: UserRole; isActive?: boolean }) =>
+    request<AdminUser>(`/api/admin/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteUser: (id: string) =>
+    request<void>(`/api/admin/users/${id}`, { method: "DELETE" }),
   revokeInvite: (id: string) =>
     request<void>(`/api/admin/invites/${id}`, { method: "DELETE" }),
   getSettings: () =>

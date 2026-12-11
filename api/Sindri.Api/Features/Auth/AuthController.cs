@@ -209,6 +209,8 @@ public class AuthController(
             Email = normalizedEmail,
             IsEmailConfirmed = false,
             Role = IsAdminEmailIn(adminEmails, normalizedEmail) ? UserRoles.Admin : UserRoles.User,
+            AuthProvider = AuthProviders.Local,
+            InvitedByInviteId = gate.Invite?.Id,
             CreatedAt = DateTime.UtcNow
         };
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
@@ -380,6 +382,11 @@ public class AuthController(
             return Unauthorized(new { error = "Invalid email or password." });
         }
 
+        if (!user.IsActive)
+        {
+            return AccountSuspended();
+        }
+
         var userChanged = false;
         if (verifyResult == PasswordVerificationResult.SuccessRehashNeeded)
         {
@@ -495,6 +502,12 @@ public class AuthController(
             pictureUrl = null;
         }
 
+        var displayName = string.IsNullOrWhiteSpace(payload.Name) ? null : payload.Name.Trim();
+        if (displayName is { Length: > 200 })
+        {
+            displayName = displayName[..200];
+        }
+
         string auditAction;
         string auditDetails;
 
@@ -502,7 +515,18 @@ public class AuthController(
         var user = await db.Users.FirstOrDefaultAsync(u => u.GoogleSub == googleSub, ct);
         if (user is not null)
         {
+            if (!user.IsActive)
+            {
+                return AccountSuspended();
+            }
+
             var updated = false;
+            if (string.IsNullOrWhiteSpace(user.DisplayName) && !string.IsNullOrWhiteSpace(displayName))
+            {
+                user.DisplayName = displayName;
+                updated = true;
+            }
+
             if (!user.IsEmailConfirmed)
             {
                 user.IsEmailConfirmed = true;
@@ -535,6 +559,16 @@ public class AuthController(
             user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
             if (user is not null)
             {
+                if (!user.IsActive)
+                {
+                    return AccountSuspended();
+                }
+
+                if (string.IsNullOrWhiteSpace(user.DisplayName) && !string.IsNullOrWhiteSpace(displayName))
+                {
+                    user.DisplayName = displayName;
+                }
+
                 if (!string.IsNullOrWhiteSpace(user.GoogleSub)
                     && !string.Equals(user.GoogleSub, googleSub, StringComparison.Ordinal))
                 {
@@ -593,6 +627,9 @@ public class AuthController(
                     IsEmailConfirmed = true,
                     Role = assignedRole,
                     GoogleSub = googleSub,
+                    DisplayName = displayName,
+                    AuthProvider = AuthProviders.Google,
+                    InvitedByInviteId = gate.Invite?.Id,
                     AvatarUrl = pictureUrl,
                     Theme = DefaultTheme,
                     CreatedAt = DateTime.UtcNow
@@ -769,8 +806,18 @@ public class AuthController(
         return Ok(new { message = "Your password has been reset. You can now sign in." });
     }
 
+    private ObjectResult AccountSuspended() =>
+        StatusCode(StatusCodes.Status403Forbidden, new
+        {
+            code = "ACCOUNT_SUSPENDED",
+            error = "This account has been suspended. Contact an administrator."
+        });
+
     private async Task SignInUserAsync(AppUser user)
     {
+        user.LastLoginAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+
         var role = NormalizeRole(user.Role);
         var claims = new List<Claim>
         {

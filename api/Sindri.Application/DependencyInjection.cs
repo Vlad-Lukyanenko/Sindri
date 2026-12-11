@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditService>(sp => sp.GetRequiredService<AuditService>());
         services.AddScoped<InitialSetupHandler>();
         services.AddScoped<InviteHandler>();
+        services.AddScoped<UsersAdminHandler>();
 
         // Apps feature.
         services.AddScoped<SyncAppStatusHandler>();

@@ -149,6 +149,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(u => u.AvatarUrl).HasMaxLength(1000);
             entity.Property(u => u.Theme).IsRequired().HasMaxLength(32).HasDefaultValue("midnight");
             entity.Property(u => u.CreatedAt).IsRequired();
+            entity.Property(u => u.DisplayName).HasMaxLength(200);
+            entity.Property(u => u.AuthProvider).IsRequired().HasMaxLength(16).HasDefaultValue(AuthProviders.Local);
+            entity.Property(u => u.IsActive).HasDefaultValue(true);
+
+            entity.HasOne(u => u.InvitedByInvite)
+                .WithMany()
+                .HasForeignKey(u => u.InvitedByInviteId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(u => u.Email).IsUnique();
             entity.HasIndex(u => u.GoogleSub)
