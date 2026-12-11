@@ -11,7 +11,8 @@ public sealed record AuthStatusDto(
     bool HasUsers,
     string? Theme,
     string? Role = null,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null,
+    string RegistrationMode = "Public");
 
 public sealed record AuthMeDto(
     Guid Id,
@@ -30,13 +31,14 @@ public sealed record AuthSessionDto(
 
 public sealed record GoogleLoginRequest(
     string? IdToken,
-    string? Credential = null);
+    string? Credential = null,
+    string? InviteToken = null);
 
 public sealed record UpdatePreferencesRequest(string Theme);
 
 public sealed record UserPreferencesDto(string Theme);
 
-public sealed record RegisterRequest(string Email, string Password);
+public sealed record RegisterRequest(string Email, string Password, string? InviteToken = null);
 
 public sealed record InitialSetupRequest(
     string Email,

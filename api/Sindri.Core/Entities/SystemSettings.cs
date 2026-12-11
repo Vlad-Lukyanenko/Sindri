@@ -13,6 +13,12 @@ public class SystemSettings
     /// <summary>Public signup preference, or null to keep the existing configuration.</summary>
     public bool? AllowRegistration { get; set; }
 
+    /// <summary>
+    /// Disabled / InviteOnly / Public. Null means "derive from <see cref="AllowRegistration"/>"
+    /// (legacy installations), so existing settings keep working.
+    /// </summary>
+    public string? RegistrationMode { get; set; }
+
     /// <summary>Master switch for Google Sign-In. No environment fallback.</summary>
     public bool GoogleAuthEnabled { get; set; }
 

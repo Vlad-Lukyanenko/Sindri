@@ -55,6 +55,7 @@ export interface AuthStatus {
   role?: UserRole | null;
   avatarUrl?: string | null;
   registrationAllowed: boolean;
+  registrationMode: RegistrationMode;
   hasUsers: boolean;
   theme?: ThemeId | null;
 }
@@ -63,8 +64,34 @@ export interface UserPreferences {
   theme: ThemeId;
 }
 
+export type RegistrationMode = "Disabled" | "InviteOnly" | "Public";
+
+export interface InviteLink {
+  id: string;
+  token: string;
+  note: string | null;
+  maxUses: number | null;
+  usedCount: number;
+  status: "Active" | "Used" | "Expired" | "Revoked";
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateInviteRequest {
+  note?: string;
+  maxUses?: number;
+  expiresInHours?: number;
+}
+
+export interface InviteValidation {
+  valid: boolean;
+  reason?: string;
+}
+
 export interface SystemSettings {
   allowRegistration: boolean;
+  registrationMode: RegistrationMode;
   googleAuthEnabled: boolean;
   googleClientId: string | null;
   adminEmails: string | null;
@@ -76,6 +103,7 @@ export interface SystemSettings {
 
 export interface UpdateSystemSettingsRequest {
   allowRegistration?: boolean;
+  registrationMode?: RegistrationMode;
   googleAuthEnabled: boolean;
   googleClientId: string | null;
   adminEmails: string | null;

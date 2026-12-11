@@ -8,13 +8,36 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { adminApi } from "../api";
-import type { SystemSettings } from "../types";
+import type { RegistrationMode, SystemSettings } from "../types";
+import { InviteLinksSection } from "./InviteLinksSection";
+
+const REGISTRATION_MODES: {
+  value: RegistrationMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "Disabled",
+    label: "Disabled",
+    description: "No new accounts can be created. Existing users can still sign in.",
+  },
+  {
+    value: "InviteOnly",
+    label: "Invite Link Only",
+    description: "Registration requires a valid invite link created by an admin.",
+  },
+  {
+    value: "Public",
+    label: "Public",
+    description: "Anyone who can reach this panel can create an account.",
+  },
+];
 
 export function AuthenticationSettingsSection() {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [allowRegistration, setAllowRegistration] = useState(false);
+  const [registrationMode, setRegistrationMode] = useState<RegistrationMode>("Disabled");
 
   const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState("");
@@ -34,7 +57,9 @@ export function AuthenticationSettingsSection() {
   const [copiedOrigin, setCopiedOrigin] = useState(false);
 
   const applySettingsToForm = useCallback((settings: SystemSettings) => {
-    setAllowRegistration(settings.allowRegistration);
+    setRegistrationMode(
+      settings.registrationMode ?? (settings.allowRegistration ? "Public" : "Disabled")
+    );
     setGoogleAuthEnabled(settings.googleAuthEnabled);
     setGoogleClientId(settings.googleClientId ?? "");
     setAdminEmails(settings.adminEmails ?? "");
@@ -95,7 +120,7 @@ export function AuthenticationSettingsSection() {
     setSaving(true);
     try {
       const updated = await adminApi.updateSettings({
-        allowRegistration,
+        registrationMode,
         googleAuthEnabled,
         googleClientId: trimmedClientId || null,
         adminEmails: adminEmails.trim() || null,
@@ -148,14 +173,39 @@ export function AuthenticationSettingsSection() {
 
   return (
     <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
-      <label className="flex items-center gap-2 rounded-xl border border-subtle bg-app/50 p-3.5 text-xs font-semibold text-primary cursor-pointer">
-        <input type="checkbox" className="accent-accent" checked={allowRegistration}
-          onChange={(event) => {
-            setAllowRegistration(event.target.checked);
-            setSaveFeedback(null);
-          }} />
-        Allow public user registration
-      </label>
+      {/* Registration mode */}
+      <div className="space-y-2 rounded-xl border border-subtle bg-app/50 p-3.5">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted">
+          User registration
+        </h4>
+        <div role="radiogroup" aria-label="Registration mode" className="grid gap-2 sm:grid-cols-3">
+          {REGISTRATION_MODES.map((mode) => {
+            const active = registrationMode === mode.value;
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  setRegistrationMode(mode.value);
+                  setSaveFeedback(null);
+                }}
+                className={`rounded-lg border p-3 text-left transition cursor-pointer ${
+                  active
+                    ? "border-accent bg-accent/10"
+                    : "border-subtle bg-elevated/40 hover:bg-elevated"
+                }`}
+              >
+                <span className="block text-xs font-semibold text-primary">{mode.label}</span>
+                <span className="mt-1 block text-[11px] leading-relaxed text-secondary">
+                  {mode.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Master switch */}
       <div
@@ -353,6 +403,8 @@ export function AuthenticationSettingsSection() {
           only see their own VMs. Comma-separated.
         </p>
       </div>
+
+      <InviteLinksSection />
 
       {saveFeedback && (
         <div

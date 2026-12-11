@@ -219,6 +219,7 @@ export default function App() {
               role: null,
               avatarUrl: null,
               registrationAllowed: true,
+              registrationMode: "Public",
               hasUsers: true,
             }
       );
@@ -503,6 +504,7 @@ export default function App() {
         avatarUrl: session.avatarUrl ?? null,
         theme: isValidThemeId(session.theme) ? session.theme : prev?.theme ?? null,
         registrationAllowed: prev?.registrationAllowed ?? true,
+        registrationMode: prev?.registrationMode ?? "Public",
         hasUsers: true,
       }));
       void refreshAuthStatus();

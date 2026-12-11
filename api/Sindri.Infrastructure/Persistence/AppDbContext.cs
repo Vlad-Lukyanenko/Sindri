@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ActiveIncident> ActiveIncidents => Set<ActiveIncident>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
+    public DbSet<InviteLink> InviteLinks => Set<InviteLink>();
     public DbSet<BackupDestination> BackupDestinations => Set<BackupDestination>();
     public DbSet<AppBackupPolicy> AppBackupPolicies => Set<AppBackupPolicy>();
     public DbSet<BackupSnapshot> BackupSnapshots => Set<BackupSnapshot>();
@@ -216,6 +217,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.GoogleClientId).HasMaxLength(500);
             entity.Property(s => s.GoogleClientSecret);
             entity.Property(s => s.AdminEmails).HasMaxLength(2000);
+            entity.Property(s => s.RegistrationMode).HasMaxLength(32);
+        });
+
+        modelBuilder.Entity<InviteLink>(entity =>
+        {
+            entity.HasKey(i => i.Id);
+            entity.Property(i => i.Token).IsRequired().HasMaxLength(128);
+            entity.Property(i => i.Note).HasMaxLength(200);
+            // Optimistic concurrency: two simultaneous registrations on a single-use link
+            // cannot both succeed, the second SaveChanges fails.
+            entity.Property(i => i.UsedCount).HasDefaultValue(0).IsConcurrencyToken();
+            entity.HasIndex(i => i.Token).IsUnique();
+            entity.HasIndex(i => i.CreatedAt);
         });
 
         modelBuilder.Entity<BackupDestination>(entity =>

@@ -58,6 +58,9 @@ import type {
   SendTestAlertResponse,
   Server,
   SystemSettings,
+  InviteLink,
+  CreateInviteRequest,
+  InviteValidation,
   UpdateSystemSettingsRequest,
   ServerHardeningAudit,
   ServerInitEvent,
@@ -242,6 +245,10 @@ export const authApi = {
       role: raw.role === "Admin" ? "Admin" : raw.role === "User" ? "User" : null,
       avatarUrl: typeof raw.avatarUrl === "string" ? raw.avatarUrl : null,
       registrationAllowed: Boolean(raw.registrationAllowed),
+      registrationMode:
+        raw.registrationMode === "InviteOnly" || raw.registrationMode === "Disabled"
+          ? raw.registrationMode
+          : "Public",
       hasUsers: Boolean(raw.hasUsers),
       theme: isValidThemeId(raw.theme) ? raw.theme : null,
     };
@@ -251,10 +258,14 @@ export const authApi = {
       method: "PUT",
       body: JSON.stringify({ theme }),
     }),
-  register: (email: string, password: string) =>
+  register: (email: string, password: string, inviteToken?: string | null) =>
     request<{ message: string }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, inviteToken: inviteToken || undefined }),
+    }),
+  validateInvite: (token: string) =>
+    request<InviteValidation>(`/api/auth/invites/${encodeURIComponent(token)}`, {
+      cache: "no-store",
     }),
   verifyEmail: (token: string) =>
     request<{ message: string }>("/api/auth/verify-email", {
@@ -271,10 +282,10 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
-  googleLogin: (idToken: string) =>
+  googleLogin: (idToken: string, inviteToken?: string | null) =>
     request<AuthSession>("/api/auth/google", {
       method: "POST",
-      body: JSON.stringify({ idToken }),
+      body: JSON.stringify({ idToken, inviteToken: inviteToken || undefined }),
     }),
   logout: () =>
     request<{ message: string }>("/api/auth/logout", {
@@ -293,6 +304,15 @@ export const authApi = {
 };
 
 export const adminApi = {
+  listInvites: () =>
+    request<InviteLink[]>("/api/admin/invites", { cache: "no-store" }),
+  createInvite: (data: CreateInviteRequest) =>
+    request<InviteLink>("/api/admin/invites", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  revokeInvite: (id: string) =>
+    request<void>(`/api/admin/invites/${id}`, { method: "DELETE" }),
   getSettings: () =>
     request<SystemSettings>("/api/admin/settings", { cache: "no-store" }),
   updateSettings: (data: UpdateSystemSettingsRequest) =>

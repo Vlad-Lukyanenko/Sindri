@@ -140,6 +140,7 @@ interface GoogleSignInSectionProps {
   onSuccess: (session: AuthSession) => void;
   onError: (message: string) => void;
   onBusyChange?: (busy: boolean) => void;
+  inviteToken?: string | null;
 }
 
 function GoogleSignInSection({
@@ -148,6 +149,7 @@ function GoogleSignInSection({
   onSuccess,
   onError,
   onBusyChange,
+  inviteToken = null,
 }: GoogleSignInSectionProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const buttonHostRef = useRef<HTMLDivElement | null>(null);
@@ -156,8 +158,8 @@ function GoogleSignInSection({
   const [submitting, setSubmitting] = useState(false);
   const [buttonWidth, setButtonWidth] = useState(0);
 
-  const handlersRef = useRef({ onSuccess, onError, onBusyChange });
-  handlersRef.current = { onSuccess, onError, onBusyChange };
+  const handlersRef = useRef({ onSuccess, onError, onBusyChange, inviteToken });
+  handlersRef.current = { onSuccess, onError, onBusyChange, inviteToken };
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -217,7 +219,7 @@ function GoogleSignInSection({
         setSubmitting(true);
         handlersRef.current.onBusyChange?.(true);
         authApi
-          .googleLogin(idToken)
+          .googleLogin(idToken, handlersRef.current.inviteToken)
           .then((session) => {
             handlersRef.current.onSuccess(session);
           })
@@ -304,6 +306,7 @@ export function AuthScreen({
   const cleanPath = normalizePath(pathname);
   const queryParams = new URLSearchParams(search);
   const tokenParam = queryParams.get("token") ?? "";
+  const inviteParam = (queryParams.get("invite") ?? "").trim();
 
   const [loginFlash, setLoginFlash] = useState<string | null>(null);
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
@@ -328,28 +331,117 @@ export function AuthScreen({
     };
   }, []);
 
-  useEffect(() => {
-    if (registeredEmail) return;
+  const [invite, setInvite] = useState<{
+    token: string;
+    status: "checking" | "valid" | "invalid";
+    reason?: string;
+  } | null>(null);
 
-    if (!authStatus.registrationAllowed && cleanPath === "/register") {
+  useEffect(() => {
+    if (!inviteParam) {
+      setInvite(null);
+      return;
+    }
+    let cancelled = false;
+    setInvite({ token: inviteParam, status: "checking" });
+    authApi
+      .validateInvite(inviteParam)
+      .then((result) => {
+        if (cancelled) return;
+        setInvite({
+          token: inviteParam,
+          status: result.valid ? "valid" : "invalid",
+          reason: result.reason,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInvite({
+            token: inviteParam,
+            status: "invalid",
+            reason: "We could not verify this invite link.",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteParam]);
+
+  const inviteToken =
+    invite?.status === "valid" && invite.token === inviteParam
+      ? inviteParam
+      : null;
+  const inviteChecking =
+    Boolean(inviteParam) && (!invite || invite.status === "checking");
+  const inviteInvalid = Boolean(inviteParam) && invite?.status === "invalid";
+  const registrationAllowed =
+    (authStatus.registrationAllowed ||
+      (inviteToken !== null && authStatus.registrationMode !== "Disabled")) &&
+    authStatus.hasUsers;
+  const inviteLanding =
+    Boolean(inviteParam) &&
+    !registeredEmail &&
+    (cleanPath === "/login" || cleanPath === "/register" || cleanPath === "/");
+
+  useEffect(() => {
+    if (registeredEmail || inviteChecking) return;
+
+    if (!registrationAllowed && cleanPath === "/register") {
       onNavigate("/login", true);
     }
-  }, [authStatus.registrationAllowed, cleanPath, registeredEmail, onNavigate]);
+  }, [registrationAllowed, cleanPath, registeredEmail, inviteChecking, onNavigate]);
 
   const view = registeredEmail
     ? "register"
-    : resolveView(cleanPath, authStatus.registrationAllowed);
+    : inviteLanding && inviteToken && registrationAllowed
+      ? "register"
+      : resolveView(cleanPath, registrationAllowed);
 
   const googleClientId =
     authConfig?.googleEnabled && authConfig.googleClientId
       ? authConfig.googleClientId
       : null;
 
+  if (inviteLanding && (inviteChecking || inviteInvalid)) {
+    return (
+      <AuthCard>
+        {inviteChecking ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-xs text-secondary">
+            <Loader2 className="h-4 w-4 animate-spin text-accent-text" />
+            Checking invite link...
+          </div>
+        ) : (
+          <div className="mx-auto w-full max-w-[400px]">
+            <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <div>
+                <p className="font-medium">
+                  {invite?.reason ?? "This invite link is not valid."}
+                </p>
+                <p className="mt-1 text-secondary">
+                  Please ask your administrator for a new invite link.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("/login")}
+              className="flex h-[40px] w-full items-center justify-center rounded-lg border border-strong bg-elevated/80 px-4 text-sm font-medium text-primary transition hover:bg-elevated cursor-pointer"
+            >
+              Go to Sign In
+            </button>
+          </div>
+        )}
+      </AuthCard>
+    );
+  }
+
   return (
     <AuthCard>
       {view === "login" && (
         <LoginView
-          registrationAllowed={authStatus.registrationAllowed}
+          registrationAllowed={registrationAllowed}
           googleClientId={googleClientId}
           flashMessage={loginFlash}
           onClearFlash={() => setLoginFlash(null)}
@@ -360,7 +452,8 @@ export function AuthScreen({
 
       {view === "register" && (
         <RegisterView
-          registrationAllowed={authStatus.registrationAllowed}
+          registrationAllowed={registrationAllowed}
+          inviteToken={inviteToken}
           googleClientId={googleClientId}
           registeredEmail={registeredEmail}
           onRegistered={(email) => setRegisteredEmail(email)}
@@ -609,6 +702,7 @@ function LoginView({
 
 interface RegisterViewProps {
   registrationAllowed: boolean;
+  inviteToken: string | null;
   googleClientId: string | null;
   registeredEmail: string | null;
   onRegistered: (email: string) => void;
@@ -620,6 +714,7 @@ interface RegisterViewProps {
 
 function RegisterView({
   registrationAllowed,
+  inviteToken,
   googleClientId,
   registeredEmail,
   onRegistered,
@@ -681,7 +776,7 @@ function RegisterView({
     setSubmitting(true);
     try {
       const normalized = email.trim().toLowerCase();
-      await authApi.register(normalized, password);
+      await authApi.register(normalized, password, inviteToken);
       onRegistered(normalized);
       await onRefreshStatus();
     } catch (err) {
@@ -702,6 +797,13 @@ function RegisterView({
         Register a new SindriLab account
       </p>
 
+      {inviteToken && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs font-medium text-accent-text">
+          <MailCheck className="h-4 w-4 shrink-0" />
+          <span>You've been invited to join SindriLab</span>
+        </div>
+      )}
+
       {error && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
@@ -713,6 +815,7 @@ function RegisterView({
         <GoogleSignInSection
           clientId={googleClientId}
           disabled={submitting}
+          inviteToken={inviteToken}
           onBusyChange={(b) => {
             setGoogleBusy(b);
             if (b) setError(null);

@@ -14,7 +14,8 @@ public sealed record SystemSettingsDto(
     bool AdminEmailsFromEnv,
     bool HasGoogleClientSecret,
     bool GoogleClientSecretFromEnv,
-    bool AllowRegistration);
+    bool AllowRegistration,
+    string RegistrationMode);
 
 public sealed record UpdateSystemSettingsRequest(
     bool GoogleAuthEnabled,
@@ -22,7 +23,8 @@ public sealed record UpdateSystemSettingsRequest(
     string? AdminEmails = null,
     string? GoogleClientSecret = null,
     bool ClearGoogleClientSecret = false,
-    bool? AllowRegistration = null);
+    bool? AllowRegistration = null,
+    string? RegistrationMode = null);
 
 [Authorize]
 [ApiController]
@@ -108,9 +110,25 @@ public class AdminSettingsController(
         row.GoogleAuthEnabled = request.GoogleAuthEnabled;
         row.GoogleClientId = clientId;
         row.AdminEmails = adminEmails;
-        if (request.AllowRegistration.HasValue)
+        string? newMode = null;
+        if (!string.IsNullOrWhiteSpace(request.RegistrationMode))
         {
-            row.AllowRegistration = request.AllowRegistration;
+            newMode = request.RegistrationMode.Trim();
+            if (!RegistrationModes.IsValid(newMode))
+            {
+                return BadRequest(new { error = "Invalid registration mode. Allowed: Disabled, InviteOnly, Public." });
+            }
+        }
+        else if (request.AllowRegistration.HasValue)
+        {
+            newMode = request.AllowRegistration.Value ? RegistrationModes.Public : RegistrationModes.Disabled;
+        }
+
+        if (newMode is not null)
+        {
+            row.RegistrationMode = newMode;
+            // Keep the legacy flag in sync for backward compatibility.
+            row.AllowRegistration = newMode == RegistrationModes.Public;
         }
 
         var secretAuditNote = "GoogleClientSecret=unchanged";
@@ -133,7 +151,7 @@ public class AdminSettingsController(
             AuditTargetTypes.Application,
             TargetId: "system",
             TargetName: "SystemSettings",
-            $"GoogleAuthEnabled={request.GoogleAuthEnabled}; AdminEmails={adminEmails ?? "(none)"}; {secretAuditNote}",
+            $"GoogleAuthEnabled={request.GoogleAuthEnabled}; AdminEmails={adminEmails ?? "(none)"}; RegistrationMode={newMode ?? "unchanged"}; {secretAuditNote}",
             UserId: userId,
             UserEmail: currentUser.Email));
 
@@ -146,7 +164,8 @@ public class AdminSettingsController(
 
     private SystemSettingsDto ToDto(SystemSettingsSnapshot s) =>
         new(s.GoogleAuthEnabled, s.GoogleClientId, s.AdminEmails, s.GoogleClientIdFromEnv, s.AdminEmailsFromEnv,
-            s.HasGoogleClientSecret, s.GoogleClientSecretFromEnv, systemSettings.IsRegistrationAllowed(s));
+            s.HasGoogleClientSecret, s.GoogleClientSecretFromEnv, systemSettings.GetRegistrationMode(s) == RegistrationModes.Public,
+            systemSettings.GetRegistrationMode(s));
 
     private static string? NormalizeAdminEmails(string? raw)
     {

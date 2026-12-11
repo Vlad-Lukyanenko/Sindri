@@ -24,6 +24,7 @@ public class AuthController(
     IConfiguration configuration,
     SystemSettingsService systemSettings,
     InitialSetupHandler initialSetup,
+    InviteHandler invites,
     GoogleTokenValidator googleTokenValidator,
     ILogger<AuthController> logger) : ControllerBase
 {
@@ -92,7 +93,8 @@ public class AuthController(
     public async Task<ActionResult<AuthStatusDto>> Status(CancellationToken ct)
     {
         var hasUsers = !await initialSetup.NeedsSetupAsync(ct);
-        var registrationAllowed = hasUsers && systemSettings.IsRegistrationAllowed(await GetSettingsAsync(ct));
+        var registrationMode = systemSettings.GetRegistrationMode(await GetSettingsAsync(ct));
+        var registrationAllowed = hasUsers && registrationMode == RegistrationModes.Public;
 
         var isAuthenticated = false;
         string? email = null;
@@ -131,8 +133,15 @@ public class AuthController(
             hasUsers,
             theme,
             role,
-            avatarUrl));
+            avatarUrl,
+            registrationMode));
     }
+
+    [AllowAnonymous]
+    [HttpGet("invites/{token}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<InviteValidationDto>> ValidateInvite(string token, CancellationToken ct) =>
+        Ok(await invites.ValidateAsync(token, ct));
 
     [Authorize]
     [HttpGet("me")]
@@ -169,9 +178,11 @@ public class AuthController(
             return SetupRequired();
         }
 
-        if (!systemSettings.IsRegistrationAllowed(await GetSettingsAsync(ct)))
+        var gate = await invites.CheckRegistrationAsync(
+            systemSettings.GetRegistrationMode(await GetSettingsAsync(ct)), request.InviteToken, ct);
+        if (!gate.Allowed)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Registration is disabled." });
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = gate.Error });
         }
 
         var normalizedEmail = NormalizeEmail(request.Email);
@@ -206,7 +217,16 @@ public class AuthController(
 
         db.Users.Add(user);
         db.AuthTokens.Add(authToken);
-        await db.SaveChangesAsync(ct);
+        if (gate.Invite is not null)
+        {
+            InviteHandler.Consume(gate.Invite);
+        }
+
+        if (!await TrySaveWithInviteAsync(gate.Invite is not null, ct))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { error = "This invite link is invalid, expired, revoked or already used." });
+        }
 
         var confirmUrl = BuildPublicUrl("/verify-email", rawToken);
         var (subject, htmlBody) = AuthEmailTemplates.BuildEmailConfirmation(confirmUrl);
@@ -224,6 +244,24 @@ public class AuthController(
         }
 
         return Ok(new { message = "Account created. Please check your email to confirm your address." });
+    }
+
+    /// <summary>
+    /// Saves the new user together with the invite use. The invite's UsedCount is a concurrency
+    /// token, so a concurrent registration on the same single-use link makes this return false.
+    /// </summary>
+    private async Task<bool> TrySaveWithInviteAsync(bool hasInvite, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException) when (hasInvite)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
     }
 
     [AllowAnonymous]
@@ -539,9 +577,11 @@ public class AuthController(
             else
             {
                 // 3. Provision a new Google-authenticated user
-                if (authSettings.AllowRegistration == false)
+                var gate = await invites.CheckRegistrationAsync(
+                    systemSettings.GetRegistrationMode(authSettings), request.InviteToken, ct);
+                if (!gate.Allowed)
                 {
-                    return StatusCode(StatusCodes.Status403Forbidden, new { error = "Registration is disabled." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = gate.Error });
                 }
 
                 var assignedRole = IsAdminEmailIn(adminEmails, normalizedEmail) ? UserRoles.Admin : UserRoles.User;
@@ -559,7 +599,16 @@ public class AuthController(
                 };
 
                 db.Users.Add(user);
-                await db.SaveChangesAsync(ct);
+                if (gate.Invite is not null)
+                {
+                    InviteHandler.Consume(gate.Invite);
+                }
+
+                if (!await TrySaveWithInviteAsync(gate.Invite is not null, ct))
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        new { error = "This invite link is invalid, expired, revoked or already used." });
+                }
 
                 auditAction = AuditActions.AuthGoogleRegister;
                 auditDetails = $"Created account via Google Sign-In ({assignedRole})";

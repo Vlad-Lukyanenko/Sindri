@@ -19,7 +19,8 @@ public sealed record SystemSettingsSnapshot(
     bool AdminEmailsFromEnv,
     bool HasGoogleClientSecret,
     bool GoogleClientSecretFromEnv,
-    bool? AllowRegistration);
+    bool? AllowRegistration,
+    string? RegistrationMode = null);
 
 /// <summary>
 /// Reads and persists the global SystemSettings row, resolving database → environment
@@ -50,11 +51,24 @@ public sealed class SystemSettingsService(
             AdminEmailsFromEnv: dbAdminEmails is null && envAdminEmails is not null,
             HasGoogleClientSecret: dbClientSecret is not null || envClientSecret is not null,
             GoogleClientSecretFromEnv: dbClientSecret is null && envClientSecret is not null,
-            AllowRegistration: row?.AllowRegistration);
+            AllowRegistration: row?.AllowRegistration,
+            RegistrationMode: row?.RegistrationMode);
     }
 
-    public bool IsRegistrationAllowed(SystemSettingsSnapshot settings) =>
-        settings.AllowRegistration ?? configuration.GetValue("Auth:AllowRegistration", true);
+    /// <summary>
+    /// Effective registration mode. Falls back to the legacy boolean (Public/Disabled) so
+    /// settings saved before RegistrationMode existed keep their behaviour.
+    /// </summary>
+    public string GetRegistrationMode(SystemSettingsSnapshot settings)
+    {
+        if (RegistrationModes.IsValid(settings.RegistrationMode))
+        {
+            return settings.RegistrationMode!;
+        }
+
+        var legacy = settings.AllowRegistration ?? configuration.GetValue("Auth:AllowRegistration", true);
+        return legacy ? RegistrationModes.Public : RegistrationModes.Disabled;
+    }
 
     /// <summary>
     /// Returns the effective Google OAuth Client ID and the decrypted Client Secret,
