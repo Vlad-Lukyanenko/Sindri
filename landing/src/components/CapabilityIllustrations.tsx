@@ -65,25 +65,25 @@ export function FleetIllustration() {
 }
 
 export function CatalogIllustration() {
-  const apps = ["Forgejo", "PostgreSQL", "Uptime Kuma"];
+  const chip =
+    "shrink-0 rounded-md border border-subtle bg-card px-2 py-1 text-[10px] font-medium text-primary";
   return (
     <Panel>
-      <div className="flex flex-wrap gap-1.5">
-        {apps.map((app) => (
-          <span
-            key={app}
-            className="rounded-md border border-subtle bg-card px-2 py-1 text-[11px] font-medium text-primary"
-          >
-            {app}
+      <div className="flex items-center gap-1.5">
+        <span className={chip}>Forgejo</span>
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <span className="h-px min-w-1 flex-1 bg-accent/40" />
+          <span className="inline-flex min-w-0 items-center gap-1 rounded bg-accent/10 px-1.5 py-0.5 font-mono text-[9px] text-accent-text">
+            <Link2 className="size-2.5 shrink-0" />
+            <span className="truncate">DATABASE_URL</span>
           </span>
-        ))}
+          <span className="h-px min-w-1 flex-1 bg-accent/40" />
+        </div>
+        <span className={chip}>PostgreSQL</span>
       </div>
-      <div className="mt-2 flex items-center gap-1.5 text-[10px]">
-        <Link2 className="size-3 text-accent-text" />
-        <span className="rounded bg-accent/10 px-1.5 py-0.5 font-mono text-accent-text">
-          DATABASE_URL
-        </span>
-      </div>
+      <p className="mt-2 font-mono text-[10px] leading-relaxed text-code-muted">
+        <span className="text-success">✓</span> connection injected automatically
+      </p>
     </Panel>
   );
 }
