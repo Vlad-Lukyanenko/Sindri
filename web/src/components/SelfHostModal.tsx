@@ -402,13 +402,14 @@ export function SelfHostModal({
               <ServerIcon className="h-3.5 w-3.5 text-accent-text" />
               Target Server <span className="text-danger">*</span>
             </label>
+            <div className="relative">
             <select
               id="self-host-target"
               required
               disabled={busy}
               value={target.id}
               onChange={(e) => setTargetId(e.target.value)}
-              className="w-full rounded-lg border border-strong bg-input px-3 py-2 text-xs text-primary focus:border-accent focus:outline-none disabled:opacity-60"
+              className="w-full appearance-none rounded-lg border border-strong bg-input py-2 pl-3 pr-9 text-xs text-primary focus:border-accent focus:outline-none disabled:opacity-60"
             >
               {servers.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -416,6 +417,8 @@ export function SelfHostModal({
                 </option>
               ))}
             </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            </div>
           </div>
 
           <div className="rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs leading-relaxed text-secondary">
