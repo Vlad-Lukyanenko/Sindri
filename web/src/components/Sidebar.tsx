@@ -477,22 +477,32 @@ export function Sidebar({
                         />
                         <span className="truncate text-sm font-medium">{server.name}</span>
                       </div>
-                      <span
-                        title={
-                          status === "online"
-                            ? "SSH Online"
-                            : status === "offline"
-                            ? "SSH Unreachable"
-                            : "Not tested yet"
-                        }
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          status === "online"
-                            ? "bg-success shadow-[0_0_6px] shadow-success/70"
-                            : status === "offline"
-                            ? "bg-danger"
-                            : "bg-muted"
-                        }`}
-                      />
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {server.isPanelHost && (
+                          <span
+                            title="This VM hosts the SindriLab control panel"
+                            className="shrink-0 rounded border border-indigo-500/20 bg-indigo-500/10 px-1 py-px text-[10px] font-semibold leading-tight text-indigo-600"
+                          >
+                            Host
+                          </span>
+                        )}
+                        <span
+                          title={
+                            status === "online"
+                              ? "SSH Online"
+                              : status === "offline"
+                              ? "SSH Unreachable"
+                              : "Not tested yet"
+                          }
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            status === "online"
+                              ? "bg-success shadow-[0_0_6px] shadow-success/70"
+                              : status === "offline"
+                              ? "bg-danger"
+                              : "bg-muted"
+                          }`}
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pl-6 text-xs">

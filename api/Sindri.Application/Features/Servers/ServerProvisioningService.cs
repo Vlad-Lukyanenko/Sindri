@@ -13,6 +13,7 @@ public class ServerProvisioningService(
             ("docker", "Detecting CPU architecture and checking Docker.", async () =>
             {
                 server.Architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
+                server.IsPanelHost = await PanelHostDetector.DetectAsync(ssh, server, ct);
                 await db.SaveChangesAsync(ct);
 
                 var wasRunning = await docker.EnsureRunningAsync(server, ct);

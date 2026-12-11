@@ -690,6 +690,9 @@ namespace Sindri.Infrastructure.Persistence
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsPanelHost")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("MachineId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");

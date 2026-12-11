@@ -55,6 +55,9 @@ public class Server
     [MaxLength(20)]
     public string? OsCompatibility { get; set; }
 
+    /// <summary>True when this VM runs the SindriLab panel itself (auto-detected on connection test).</summary>
+    public bool IsPanelHost { get; set; }
+
     [MaxLength(255)]
     public string? PanelDomain { get; set; }
 

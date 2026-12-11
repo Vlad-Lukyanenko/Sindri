@@ -474,6 +474,7 @@ public partial class ServersController(
             server.Architecture = architecture;
             server.OsInfo = os.Name;
             server.OsCompatibility = os.Compatibility.ToString();
+            server.IsPanelHost = dockerInstalled && await PanelHostDetector.DetectAsync(ssh, server, ct);
             server.DockerInstalled = dockerInstalled;
             server.CaddyEnabled = caddyEnabled;
             await db.SaveChangesAsync(ct);

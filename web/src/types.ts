@@ -157,6 +157,7 @@ export interface Server extends PanelSource {
   isMonitoringEnabled: boolean;
   osInfo: string | null;
   osShort?: string | null;
+  isPanelHost?: boolean;
   dockerStatus?: "Running" | "Stopped" | "NotInstalled" | "Unknown";
   architecture?: string | null;
   osCompatibility?: OsCompatibility | null;

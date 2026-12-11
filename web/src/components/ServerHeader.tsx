@@ -115,6 +115,14 @@ export function ServerHeader({
             <h2 className="break-words text-base font-semibold text-primary sm:text-xl">
               {server.name}
             </h2>
+            {server.isPanelHost && (
+              <span
+                title="This VM hosts the SindriLab control panel"
+                className="inline-flex items-center rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-600"
+              >
+                Panel Host
+              </span>
+            )}
             {server.architecture && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-elevated px-2.5 py-0.5 font-mono text-xs font-medium text-secondary ring-1 ring-subtle">
                 <Cpu aria-hidden="true" className="h-3.5 w-3.5" />

@@ -35,7 +35,8 @@ public record ServerDto(
     int SortOrder,
     DateTime CreatedAt,
     string? OsShort = null,
-    string DockerStatus = "Unknown")
+    string DockerStatus = "Unknown",
+    bool IsPanelHost = false)
 {
     public static ServerDto FromEntity(Server server, PanelSourceDto source) => new(
         server.Id,
@@ -59,7 +60,8 @@ public record ServerDto(
         server.SortOrder,
         server.CreatedAt,
         OsNameFormatter.Short(server.OsInfo),
-        server.DockerInstalled ? "Unknown" : "NotInstalled");
+        server.DockerInstalled ? "Unknown" : "NotInstalled",
+        server.IsPanelHost);
 }
 
 public record ReorderServersRequest(
