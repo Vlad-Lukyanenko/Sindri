@@ -1,4 +1,21 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: sindrilab-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sindri}
+      POSTGRES_USER: ${POSTGRES_USER:-sindri}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?PostgreSQL password is required. Run ./scripts/start-docker.sh or set POSTGRES_PASSWORD in .env}
+    volumes:
+      - sindri_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   sindrilab:
     build:
       context: .
@@ -9,10 +26,14 @@ services:
       - "127.0.0.1:${SINDRI_PORT:-8080}:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       Storage__DataDirectory: /app/data
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-sindri};Username=${POSTGRES_USER:-sindri};Password=${POSTGRES_PASSWORD}
       App__PublicBaseUrl: ${SINDRI_PUBLIC_URL:-http://localhost:${SINDRI_PORT:-8080}}
       JWT_SECRET: ${JWT_SECRET:-}
       Auth__AllowRegistration: ${SINDRI_ALLOW_REGISTRATION:-true}
@@ -34,3 +55,6 @@ services:
       - /etc/machine-id:/etc/host-machine-id:ro
     labels:
       sindri.protected: "true"
+
+volumes:
+  sindri_pgdata:

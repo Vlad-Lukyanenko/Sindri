@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.StaticFiles;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Sindri.Application;
 using Sindri.Infrastructure;
@@ -55,36 +54,14 @@ public partial class Program
             builder.Configuration["App:PublicBaseUrl"] = publicUrl;
         }
 
-        var configuredDbPath = builder.Configuration["SINDRI_DB_PATH"]
-            ?? builder.Configuration["Storage:DatabasePath"];
-
         var contentRoot = builder.Environment.ContentRootPath;
         var contentDataDir = Path.Combine(contentRoot, "data");
         var configuredDataDir = builder.Configuration["Storage:DataDirectory"];
         var dataDir = !string.IsNullOrWhiteSpace(configuredDataDir)
             ? Path.Combine(contentRoot, configuredDataDir)
-            : repoRoot is not null && !HasExistingDatabase(contentDataDir)
+            : repoRoot is not null
                 ? Path.Combine(repoRoot, "data")
                 : contentDataDir;
-
-        string dbPath;
-        if (!string.IsNullOrWhiteSpace(configuredDbPath))
-        {
-            dbPath = Path.IsPathRooted(configuredDbPath)
-                ? configuredDbPath
-                : Path.Combine(builder.Environment.ContentRootPath, configuredDbPath);
-            var dbDir = Path.GetDirectoryName(dbPath);
-            if (!string.IsNullOrWhiteSpace(dbDir))
-            {
-                dataDir = dbDir;
-            }
-        }
-        else
-        {
-            var defaultDbPath = Path.Combine(dataDir, "sindri.db");
-            var legacyDbPath = Path.Combine(dataDir, "devopstools.db");
-            dbPath = !File.Exists(defaultDbPath) && File.Exists(legacyDbPath) ? legacyDbPath : defaultDbPath;
-        }
 
         var keysDir = Path.Combine(dataDir, "keys");
         Directory.CreateDirectory(dataDir);
@@ -103,7 +80,8 @@ public partial class Program
             options.KnownProxies.Clear();
         });
 
-        var connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? "Host=localhost;Port=5432;Database=sindri;Username=sindri;Password=sindri";
         builder.Services.AddInfrastructure(builder.Configuration, connectionString, keysDir);
         builder.Services.AddApplication();
 
@@ -199,45 +177,19 @@ public partial class Program
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            // Baseline pre-existing EnsureCreated() SQLite DBs once so MigrateAsync() succeeds without data loss
-            var firstMigration = db.Database.GetMigrations().FirstOrDefault();
-            if (firstMigration is not null)
+            // Apply EF Core migrations against the real PostgreSQL database only.
+            // When the application starts against a fresh PostgreSQL server this
+            // provisions the full schema. Tests swap in the in-memory provider,
+            // which has no migrations, so we provision its schema with EnsureCreated
+            // instead and never call MigrateAsync() on it.
+            if (db.Database.IsRelational())
             {
-                var conn = db.Database.GetDbConnection();
-                if (conn.State != System.Data.ConnectionState.Open)
-                {
-                    await conn.OpenAsync();
-                }
-
-                static async Task<bool> TableExistsAsync(System.Data.Common.DbConnection c, string tableName)
-                {
-                    await using var cmd = c.CreateCommand();
-                    cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name LIMIT 1;";
-                    var p = cmd.CreateParameter();
-                    p.ParameterName = "$name";
-                    p.Value = tableName;
-                    cmd.Parameters.Add(p);
-                    return await cmd.ExecuteScalarAsync() is not null;
-                }
-
-                var hasServers = await TableExistsAsync(conn, "Servers");
-                var hasHistory = await TableExistsAsync(conn, "__EFMigrationsHistory");
-                if (hasServers && !hasHistory)
-                {
-                    await db.Database.ExecuteSqlRawAsync("""
-                        CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
-                            "MigrationId" TEXT NOT NULL CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY,
-                            "ProductVersion" TEXT NOT NULL
-                        );
-                        """);
-                    await db.Database.ExecuteSqlRawAsync(
-                        """INSERT OR IGNORE INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ({0}, {1});""",
-                        firstMigration,
-                        "10.0.0");
-                }
+                await db.Database.MigrateAsync();
             }
-
-            await db.Database.MigrateAsync();
+            else
+            {
+                await db.Database.EnsureCreatedAsync();
+            }
 
             // Ensure the first existing user is promoted to Admin if no Admin exists yet,
             // apply ADMIN_EMAILS promotions, and bind any unassigned legacy resources to that Admin.
@@ -338,10 +290,6 @@ public partial class Program
 
         return app;
     }
-
-    private static bool HasExistingDatabase(string directory) =>
-        File.Exists(Path.Combine(directory, "sindri.db")) ||
-        File.Exists(Path.Combine(directory, "devopstools.db"));
 
     private static void LoadDotEnvIfPresent(string directory)
     {

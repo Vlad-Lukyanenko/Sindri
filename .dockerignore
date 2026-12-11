@@ -6,13 +6,10 @@ Dockerfile
 docker-compose.yml
 docker-compose.production.yml
 
-# Local persistence & databases
+# Local persistence (keys, JWT secret)
 data/
 api/data/
 api/Sindri.Api/data/
-*.db
-*.db-shm
-*.db-wal
 
 # .NET build artifacts
 api/bin/

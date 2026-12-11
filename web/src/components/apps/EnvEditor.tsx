@@ -245,7 +245,7 @@ export function EnvEditor({
         </div>
       )}
       <p className="mt-1 text-[11px] text-muted">
-        Encrypted at rest in SQLite and written to the VM as <span className="font-mono">.env</span>{" "}
+        Encrypted at rest in the database and written to the VM as <span className="font-mono">.env</span>{" "}
         (chmod 600).
       </p>
       {envMode === "kv" && (

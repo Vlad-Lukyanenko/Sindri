@@ -25,16 +25,13 @@ public sealed class StartupTests
         using var client = panel.CreateClient();
         using var health = await client.GetAsync("/health");
         health.EnsureSuccessStatusCode();
-        Assert.True(File.Exists(Path.Combine(panel.DataPath, "sindri.db")));
         Assert.Equal(48, Convert.FromBase64String(await File.ReadAllTextAsync(
             Path.Combine(panel.DataPath, ".jwt_secret"))).Length);
 
         await using var scope = panel.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<AppDbContext>();
-        var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.NotEmpty(applied);
-        Assert.Equal(db.Database.GetMigrations().ToArray(), applied);
+        Assert.False(db.Database.IsRelational());
         Assert.False(await db.Users.AnyAsync());
 
         var actions = services.GetRequiredService<IActionDescriptorCollectionProvider>();

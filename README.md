@@ -19,7 +19,7 @@ cd Sindri
 ./scripts/start-docker.sh
 ```
 
-Open [http://localhost:8080](http://localhost:8080). The script creates `.env` on first run. You can also run `docker compose up -d --build` directly without an `.env` file. Docker stores the database and keys in `./data`.
+Open [http://localhost:8080](http://localhost:8080). The script creates `.env` on first run, generating a random `JWT_SECRET` and a random `POSTGRES_PASSWORD` for the bundled PostgreSQL container. You can also run `docker compose up -d --build` directly, but you must set `POSTGRES_PASSWORD` (and optionally `POSTGRES_DB`/`POSTGRES_USER`) in `.env` first. PostgreSQL data persists in the named volume `sindri_pgdata`; Data Protection keys and the JWT secret persist in `./data`.
 
 ### Option 2 — Run from Source (.NET 10 + Node.js)
 
@@ -29,7 +29,7 @@ Install the .NET 10 SDK and Node.js 22 with npm. From the repository root, run:
 ./scripts/start-local.sh
 ```
 
-The script builds the frontend and serves it from the API at [http://localhost:5080](http://localhost:5080).
+The script starts (or reuses) a local `postgres:17-alpine` container for the database, builds the frontend, and serves it from the API at [http://localhost:5080](http://localhost:5080). If Docker is unavailable, point `ConnectionStrings__DefaultConnection` at an existing PostgreSQL instance.
 
 For development with hot reload, run:
 
@@ -66,17 +66,19 @@ Local startup requires no manual configuration. Set an optional override in the 
 | --- | --- | --- |
 | `SINDRI_PORT` | Docker's published port on host loopback | `8080` |
 | `JWT_SECRET` | Override the generated startup secret | Backend generates and reuses `./data/.jwt_secret` when unset |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | PostgreSQL database credentials; `POSTGRES_PASSWORD` is randomized into `.env` on first Docker run | `sindri` / `sindri` / generated |
+| `ConnectionStrings__DefaultConnection` | Full PostgreSQL connection string override (e.g. `ConnectionStrings__DefaultConnection` env var) | `Host=postgres;Port=5432;Database=sindri;Username=sindri;Password=<generated>` (Docker) or `Host=localhost;Port=5432;...` (source) |
 | `SINDRI_PUBLIC_URL` | Public URL for integrations and email links | URL for the selected startup mode |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth credentials for sign-in and Drive integration | Unset |
 | `SINDRI_ALLOW_REGISTRATION` | Docker default for public registration until an administrator sets a preference | `true` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | Outbound email settings for Docker | SMTP port `587`, credentials unset |
 
-New installs use `./data/sindri.db` and persist ASP.NET Core Data Protection keys used for sign-in cookies and stored credentials in `./data/keys`. Existing source installations retain their database and keys in `api/Sindri.Api/data`. See [DEPLOY.md](DEPLOY.md) for a VPS deployment with Caddy and HTTPS.
+The PostgreSQL database stores panel state (servers, apps, users, settings, audit logs). `./data` persists ASP.NET Core Data Protection keys used for sign-in cookies and stored credentials. See [DEPLOY.md](DEPLOY.md) for a VPS deployment with Caddy and HTTPS.
 
 | Path | Contents |
 | --- | --- |
 | `api/Sindri.Core` | Domain entities, models, and interfaces |
-| `api/Sindri.Infrastructure` | SQLite and migrations, SSH, Docker integration, backups, and credential protection |
+| `api/Sindri.Infrastructure` | PostgreSQL/Npgsql and migrations, SSH, Docker integration, backups, and credential protection |
 | `api/Sindri.Application` | Use cases and background jobs |
 | `api/Sindri.Api` | ASP.NET Core endpoints, SignalR hubs, and startup |
 | `web/` | React, TypeScript, and Vite frontend |

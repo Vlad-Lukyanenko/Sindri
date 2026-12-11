@@ -24,6 +24,57 @@ if [[ ! -e .env ]]; then
     (umask 077; set -o noclobber; printf 'SINDRI_PORT=8080\n' > .env)
 fi
 
+# --- PostgreSQL for local development --------------------------------------
+# The API connects using ConnectionStrings__DefaultConnection. If the caller
+# supplied one, honour it. Otherwise provide a local postgres:17-alpine named
+# container (database/user/password = sindri) on 127.0.0.1:5432, or verify an
+# existing local PostgreSQL instance when Docker is unavailable.
+ensure_postgres() {
+    if [[ -n ${ConnectionStrings__DefaultConnection:-} ]]; then
+        return 0
+    fi
+
+    local name="sindrilab-local-postgres"
+    if command -v docker >/dev/null 2>&1; then
+        if ! docker ps -q -f "name=^${name}$" | grep -q .; then
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            docker run -d --name "$name" \
+                -e POSTGRES_DB=sindri \
+                -e POSTGRES_USER=sindri \
+                -e POSTGRES_PASSWORD=sindri \
+                -p 127.0.0.1:5432:5432 \
+                -v sindrilab_local_pgdata:/var/lib/postgresql/data \
+                postgres:17-alpine >/dev/null
+        else
+            docker start "$name" >/dev/null 2>&1 || true
+        fi
+        printf 'Waiting for local PostgreSQL (Docker)...\n'
+        for _ in $(seq 1 30); do
+            if docker exec "$name" pg_isready -U sindri -d sindri >/dev/null 2>&1; then
+                return 0
+            fi
+            sleep 1
+        done
+        printf '%s\n' 'PostgreSQL did not become ready in time.' >&2
+        exit 1
+    fi
+
+    # No Docker: expect a reachable local PostgreSQL on the default port.
+    if command -v pg_isready >/dev/null 2>&1; then
+        if pg_isready -h 127.0.0.1 -p 5432 -U sindri -d sindri >/dev/null 2>&1; then
+            return 0
+        fi
+    fi
+
+    printf '%s\n' \
+        'A local PostgreSQL database is required (database/user/password = sindri on 127.0.0.1:5432).' \
+        'Install PostgreSQL, or install Docker so this script can start postgres:17-alpine for you.' \
+        'Or set ConnectionStrings__DefaultConnection to point at an existing instance.' >&2
+    exit 1
+}
+
+ensure_postgres
+
 (cd web && npm ci)
 
 if [[ ${1:-} != --dev ]]; then

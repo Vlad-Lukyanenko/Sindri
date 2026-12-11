@@ -35,7 +35,7 @@ public class OverviewController(
         var userId = User.GetRequiredUserId();
         var userCacheKey = GetCacheKey(userId);
 
-        // none (default): SQLite cache only, no SSH. auto: SSH only for servers with AutoMetricsEnabled.
+        // none (default): database cache only, no SSH. auto: SSH only for servers with AutoMetricsEnabled.
         // all: SSH for every server. "true" is accepted as a legacy alias of "all".
         var mode = refresh?.ToLowerInvariant() switch
         {
@@ -309,7 +309,7 @@ public class OverviewController(
             AutoMetricsEnabled: server.AutoMetricsEnabled,
             MetricsUpdatedAt: ToOffset(server.MetricsUpdatedAt));
 
-    /// <summary>Builds a DTO from the SQLite snapshot without opening SSH.</summary>
+    /// <summary>Builds a DTO from the database snapshot without opening SSH.</summary>
     private static OverviewServerDto BuildCachedDto(Server server, int appsCount, int servicesCount)
     {
         ServerMetricsDto? m = null;

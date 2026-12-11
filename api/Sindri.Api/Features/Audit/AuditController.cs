@@ -72,8 +72,9 @@ public class AuditController(AppDbContext db) : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            // SQLite lower() folds ASCII only, which is sufficient for actions,
-            // emails, IPs and resource names; the parameter is normalized the same way.
+            // lower()-based contains is provider-neutral (PostgreSQL + InMemory) and
+            // folds actions, emails, IPs and resource names; the parameter is
+            // normalized the same way.
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(a =>
                 (a.UserEmail != null && a.UserEmail.ToLower().Contains(term)) ||

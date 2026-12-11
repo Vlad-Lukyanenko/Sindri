@@ -8,7 +8,7 @@ export interface UseInstalledAppsResult {
   apps: WebApp[];
   /** Update the selected server's application list (also invalidates in-flight refreshes). */
   setApps: Dispatch<SetStateAction<WebApp[]>>;
-  /** Fast SQLite list followed by a background live-status refresh. */
+  /** Fast database list followed by a background live-status refresh. */
   loadApps: (serverId: string) => Promise<void>;
   /** Drop the in-memory per-server cache (e.g. on logout). */
   clearApps: () => void;
@@ -88,7 +88,7 @@ export function useInstalledApps(selectedServerId: string | null): UseInstalledA
 
     const hasCache = appsByServerRef.current[serverId] !== undefined;
 
-    // Step 1 (instant render): fast SQLite list, only when we have no cached copy yet.
+    // Step 1 (instant render): fast database list, only when we have no cached copy yet.
     if (!hasCache) {
       try {
         const list = await appsApi.list(serverId, controller.signal);

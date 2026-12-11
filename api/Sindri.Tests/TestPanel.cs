@@ -4,6 +4,9 @@ using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,6 +14,7 @@ using Sindri.Core.Abstractions;
 using Sindri.Core.Entities;
 using Sindri.Core.Models;
 using Sindri.Infrastructure.Email;
+using Sindri.Infrastructure.Persistence;
 using Sindri.Infrastructure.Ssh;
 
 namespace Sindri.Tests;
@@ -18,6 +22,7 @@ namespace Sindri.Tests;
 internal sealed class TestPanel : IAsyncDisposable
 {
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("sindrilab-tests-");
+    private readonly string databaseName = Guid.NewGuid().ToString();
     private WebApplication? app;
 
     public IServiceProvider Services => app!.Services;
@@ -50,6 +55,29 @@ internal sealed class TestPanel : IAsyncDisposable
                 services.Replace(ServiceDescriptor.Singleton<ISshRunner>(Ssh));
                 services.Replace(ServiceDescriptor.Singleton<IEmailSender>(Email));
             }
+
+            // Swap the Npgsql DbContext for an isolated in-memory database so each
+            // test panel runs against its own schema without a PostgreSQL instance.
+            // Remove every EF Core registration the real app made (provider services
+            // and options configuration included) so only the InMemory provider remains.
+            services.RemoveAll<AppDbContext>();
+            services.RemoveAll<DbContextOptions<AppDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
+            foreach (var descriptor in services
+                .Where(d => d.ServiceType.FullName is { } n &&
+                    (n.StartsWith("Npgsql.", StringComparison.Ordinal) ||
+                     n.Equals("Microsoft.EntityFrameworkCore.Infrastructure.IProviderConfiguration", StringComparison.Ordinal)))
+                .ToList())
+            {
+                services.Remove(descriptor);
+            }
+
+            services.AddDbContext<AppDbContext>(options =>
+                options.UseInMemoryDatabase(databaseName)
+                    // InMemory has no real transactions; product code still issues
+                    // BeginTransactionAsync for PostgreSQL correctness, so ignore
+                    // the (default-throwing) "transaction ignored" warning in tests.
+                    .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
         });
         await app.StartAsync();
     }

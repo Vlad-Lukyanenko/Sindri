@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Sindri.Infrastructure.Email;
@@ -60,6 +61,9 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                   {{{sudo}}}cat -- "$work/.env" > "$state/panel.env"
                 else
                   cp -- "$state/new.env" "$state/panel.env"
+                fi
+                if ! grep -qE '^ConnectionStrings__DefaultConnection=' "$state/panel.env"; then
+                  grep -E '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|ConnectionStrings__DefaultConnection)=' "$state/new.env" >> "$state/panel.env"
                 fi
                 chmod 600 "$state/panel.env"
                 if {{{docker}}} inspect sindrilab-panel > /dev/null 2>"$state/inspect.err"; then
@@ -207,10 +211,20 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
         string publicUrl,
         SmtpOptions smtp)
     {
+        var dbName = "sindri";
+        var dbUser = "sindri";
+        var dbPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
         var updates = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["SINDRI_DOMAIN"] = domain,
             ["SINDRI_PUBLIC_URL"] = publicUrl,
+            ["POSTGRES_DB"] = dbName,
+            ["POSTGRES_USER"] = dbUser,
+            ["POSTGRES_PASSWORD"] = dbPassword,
+            ["ConnectionStrings__DefaultConnection"] =
+                $"Host=postgres;Port=5432;Database={dbName};Username={dbUser};Password={dbPassword}",
         };
 
         if (!string.IsNullOrWhiteSpace(smtp.FromEmail) || !string.IsNullOrWhiteSpace(smtp.Username))

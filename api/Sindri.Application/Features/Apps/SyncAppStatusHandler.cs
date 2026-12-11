@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Sindri.Application.Features.Apps;
 
 /// <summary>
-/// Caches the live Docker state of each installed application in SQLite so the app
-/// list can render instantly (Stale-While-Revalidate) and only a background call
+/// Caches the live Docker state of each installed application in the database so the
+/// app list can render instantly (Stale-While-Revalidate) and only a background call
 /// reaches out over SSH.
 /// </summary>
 public sealed class SyncAppStatusHandler(
@@ -21,7 +21,7 @@ public sealed class SyncAppStatusHandler(
 
     /// <summary>
     /// Runs a single lightweight <c>docker ps -a</c> against the VM, updates each
-    /// application's cached status, and saves it to SQLite. On SSH/Docker failure it
+    /// application's cached status, and saves it to the database. On SSH/Docker failure it
     /// rethrows so callers leave any previous cache intact.
     /// </summary>
     public async Task<IReadOnlyList<WebApp>> RefreshServerAsync(Server server, CancellationToken ct)

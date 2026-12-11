@@ -9,9 +9,6 @@ api/Sindri.Api/obj/
 api/Sindri.Api/data/
 api/Sindri.Core/bin/
 api/Sindri.Core/obj/
-*.db
-*.db-shm
-*.db-wal
 *.user
 *.suo
 
@@ -25,12 +22,9 @@ web/.vite/
 Thumbs.db
 .vscode/
 .idea/
-# .NET & SQLite
+# .NET
 bin/
 obj/
-*.db
-*.db-shm
-*.db-wal
 appsettings.Development.json
 
 # Frontend

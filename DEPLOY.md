@@ -1,6 +1,6 @@
 # Deploying SindriLab on Ubuntu VPS (Docker + Caddy HTTPS)
 
-This guide covers deploying **SindriLab** to `/opt/sindrilab` on an Ubuntu VPS (e.g. `77.216.223.7`) behind Caddy Auto-HTTPS (`panel.sindrilab.com`), with persistent SQLite storage and self-protection enabled.
+This guide covers deploying **SindriLab** to `/opt/sindrilab` on an Ubuntu VPS (e.g. `77.216.223.7`) behind Caddy Auto-HTTPS (`panel.sindrilab.com`), with persistent PostgreSQL storage and self-protection enabled.
 
 ---
 
@@ -13,7 +13,7 @@ This guide covers deploying **SindriLab** to `/opt/sindrilab` on an Ubuntu VPS (
 ### Backup/restore prerequisites
 
 - The SindriLab container image installs `rclone`; the **managed VMs** stream backups through a one-shot `rclone/rclone` container, so they need Docker and network egress to the chosen destination.
-- Managed VMs need GNU `tar` with `--zstd` (Ubuntu/Debian) and `zstd`. For `.env`/`.sqlite` dumps `sqlite3` is optional (best-effort); `rsync` is used for volume restore when available.
+- Managed VMs need GNU `tar` with `--zstd` (Ubuntu/Debian) and `zstd`. For `.env`/`.sqlite` dumps of *managed apps*, `sqlite3` is optional (best-effort); `rsync` is used for volume restore when available.
 - Google Drive backups need a Google OAuth Client ID/Secret (Settings → Authentication & Access) and the **redirect URI** registered in Google Cloud:
   `https://panel.sindrilab.com/api/backups/destinations/google/callback`
 
@@ -42,6 +42,8 @@ Optionally create `/opt/sindrilab/.env` to customize settings (defaults shown):
 ```env
 SINDRI_DOMAIN=panel.sindrilab.com
 SINDRI_PUBLIC_URL=https://panel.sindrilab.com
+# Required: random PostgreSQL password for the bundled database (OpenSSL works well):
+POSTGRES_PASSWORD=<random-secret>
 # Set to true only for initial account creation if starting with an empty DB
 SINDRI_ALLOW_REGISTRATION=false
 ```
@@ -50,19 +52,19 @@ SINDRI_ALLOW_REGISTRATION=false
 
 ## 3. Migrate an Existing Local SQLite Database (Optional)
 
-If you already configured servers and users locally, copy your local SQLite database into `/opt/sindrilab/data/sindri.db` before starting the container.
-
-> **Important:** Because SindriLab encrypts stored SSH private keys and passphrases with ASP.NET Core Data Protection, also copy your local data directory's `keys/` into `/opt/sindrilab/data/keys/` so existing secrets remain decryptable.
-
-From your local machine:
+This release moves the panel database from SQLite to PostgreSQL. The EF Core initial
+migration is recreated for PostgreSQL, so an existing SQLite database is **not**
+automatically migrated. If you previously configured servers and users locally and
+want to preserve them, export a blueprint before upgrading (Servers view → export) and
+import it into the new PostgreSQL-backed panel, or perform a one-time manual
+export/import. Because SindriLab encrypts stored SSH private keys and passphrases with
+ASP.NET Core Data Protection, also copy your local data directory's `keys/` into
+`/opt/sindrilab/data/keys/` so existing secrets remain decryptable: from your local
+machine:
 
 ```bash
-# Stop the local API first so SQLite WAL files are flushed cleanly.
-scp data/sindri.db root@77.216.223.7:/opt/sindrilab/data/sindri.db
 scp -r data/keys root@77.216.223.7:/opt/sindrilab/data/keys
 ```
-
-For an older source install, use `api/Sindri.Api/data/devopstools.db` and `api/Sindri.Api/data/keys` as the source paths.
 
 ---
 
@@ -129,7 +131,7 @@ Open `https://panel.sindrilab.com` in your browser.
 
 ## 6. Updating SindriLab
 
-To pull the latest changes and rebuild with zero data loss (SQLite DB and Data Protection keys persist in `/opt/sindrilab/data`):
+To pull the latest changes and rebuild with zero data loss (PostgreSQL data persists in the `sindri_pgdata` volume; Data Protection keys persist in `/opt/sindrilab/data`):
 
 ```bash
 cd /opt/sindrilab

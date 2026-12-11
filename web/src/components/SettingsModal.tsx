@@ -1080,7 +1080,7 @@ export function SettingsModal({
                         <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
                           sindrilab-panel
                         </code>{" "}
-                        container with persistent SQLite storage, and configures
+                        container with persistent PostgreSQL storage, and configures
                         Caddy Auto-HTTPS for your domain.
                       </p>
                       <p className="text-[11px] text-muted">

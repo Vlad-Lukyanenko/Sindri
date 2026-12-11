@@ -21,7 +21,7 @@ public class SystemSettings
 
     /// <summary>
     /// Google OAuth Client Secret, or null to inherit from GOOGLE_CLIENT_SECRET.
-    /// Stored encrypted via ASP.NET Core Data Protection (never plaintext in SQLite).
+    /// Stored encrypted via ASP.NET Core Data Protection (never plaintext in the database).
     /// </summary>
     public string? GoogleClientSecret { get; set; }
 

@@ -22,9 +22,9 @@ public static class DependencyInjection
         string keysDirectory)
     {
         services.AddDbContext<AppDbContext>(options =>
-            options.UseSqlite(
+            options.UseNpgsql(
                 connectionString,
-                sqlite => sqlite.MigrationsAssembly("Sindri.Infrastructure")));
+                npgsql => npgsql.MigrationsAssembly("Sindri.Infrastructure")));
 
         services.AddDataProtection()
             .PersistKeysToFileSystem(new DirectoryInfo(keysDirectory))

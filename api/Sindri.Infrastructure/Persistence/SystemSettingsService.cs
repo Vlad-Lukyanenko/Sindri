@@ -7,9 +7,9 @@ namespace Sindri.Infrastructure.Persistence;
 
 /// <summary>
 /// Effective panel settings with an explicit per-field flag describing whether the
-/// value was inherited from the environment (`.env`) because SQLite held no value.
-/// The Google client secret itself is never exposed through this snapshot — only a
-/// boolean describing whether one is configured.
+/// value was inherited from the environment (`.env`) because the database held no
+/// value. The Google client secret itself is never exposed through this snapshot —
+/// only a boolean describing whether one is configured.
 /// </summary>
 public sealed record SystemSettingsSnapshot(
     bool GoogleAuthEnabled,
@@ -22,7 +22,7 @@ public sealed record SystemSettingsSnapshot(
     bool? AllowRegistration);
 
 /// <summary>
-/// Reads and persists the global SystemSettings row, resolving SQLite → environment
+/// Reads and persists the global SystemSettings row, resolving database → environment
 /// fallback for the Google client id and admin email list.
 /// </summary>
 public sealed class SystemSettingsService(
@@ -58,7 +58,7 @@ public sealed class SystemSettingsService(
 
     /// <summary>
     /// Returns the effective Google OAuth Client ID and the decrypted Client Secret,
-    /// resolving SQLite (with Data Protection decryption) first and then the environment.
+    /// resolving the database (with Data Protection decryption) first and then the environment.
     /// </summary>
     public async Task<(string? ClientId, string? ClientSecret)> GetGoogleOAuthCredentialsAsync(CancellationToken ct)
     {

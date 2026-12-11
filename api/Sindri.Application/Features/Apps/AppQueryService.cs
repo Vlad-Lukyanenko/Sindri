@@ -19,8 +19,8 @@ public sealed class AppQueryService(
     {
         await AppValidationHelper.RequireOwnedServerAsync(db, serverId, userId, ct);
 
-        // Fast path: never open an SSH connection. Everything is served from SQLite
-        // (entity fields + cached live state + encrypted env vars).
+        // Fast path: never open an SSH connection. Everything is served from the
+        // database (entity fields + cached live state + encrypted env vars).
         var apps = await db.WebApps
             .AsNoTracking()
             .Where(a => a.ServerId == serverId)

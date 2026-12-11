@@ -6,7 +6,7 @@ global using Sindri.Core.Entities;
 global using Sindri.Core.Enums;
 global using Sindri.Core.Models;
 
-// Infrastructure layer types (SQLite/EF, SSH, Docker parsers/generators, security,
+// Infrastructure layer types (PostgreSQL/EF, SSH, Docker parsers/generators, security,
 // alerts, backups and networking) are available to feature code after the I/O was
 // moved out of the Api and Application projects into Sindri.Infrastructure.
 global using Sindri.Infrastructure.Alerts;

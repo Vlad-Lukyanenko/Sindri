@@ -427,7 +427,7 @@ export function SelfHostModal({
             <code className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">
               sindrilab-panel
             </code>{" "}
-            with persistent SQLite storage and Caddy Auto-HTTPS.
+            with persistent PostgreSQL storage and Caddy Auto-HTTPS.
           </div>
 
           <div>
