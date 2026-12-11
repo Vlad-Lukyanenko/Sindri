@@ -60,36 +60,31 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                 commit=$(git rev-parse HEAD)
                 printf '===SINDRI_COMMIT===%s\n' "$commit"
 
-                # original.env  -> byte-for-byte snapshot of the live .env (concurrency check)
-                # panel.env     -> merged content handed to `docker compose build/config`
-                # additions.env -> only the *missing* keys generated now (persisted into
-                #                  /opt/sindrilab/.env at activation, preserving user values)
-                if [ -f "$work/.env" ]; then
-                  {{{sudo}}}cat -- "$work/.env" > "$state/original.env"
-                else
-                  : > "$state/original.env"
-                fi
-                cp -- "$state/original.env" "$state/panel.env"
+                # Reconcile the live .env *before* snapshotting the reference, under the
+                # same flock activation uses, so the deploy's own additive change (missing
+                # keys + a generated POSTGRES_PASSWORD) can never trip the "changed during
+                # the build" check. Existing values — especially POSTGRES_PASSWORD — are
+                # never overwritten; only missing keys are appended.
+                exec 8<"$work" 2>/dev/null || exec 8</dev/null
+                flock -x 8
                 : > "$state/additions.env"
+                if [ -f "$work/.env" ]; then
+                  base_env="$work/.env"
+                else
+                  # First deploy: no live .env yet, so seed a fresh one from the template.
+                  base_env="$state/panel.env"
+                  : > "$state/panel.env"
+                fi
 
-                add_if_missing() {
-                  key="$1" value="$2"
-                  if grep -qE "^${key}=.+$" "$state/panel.env"; then
-                    return 0
-                  fi
-                  printf '%s=%s\n' "$key" "$value" >> "$state/panel.env"
-                  printf '%s=%s\n' "$key" "$value" >> "$state/additions.env"
-                }
-
-                # Append every non-secret key from the template that is still missing.
+                # Collect the keys that are still missing (template keys plus, when absent,
+                # a generated POSTGRES_PASSWORD).
                 while IFS= read -r line; do
                   key=${line%%=*}
                   case "$key" in
                     ''|'#'*) continue ;;
                     POSTGRES_PASSWORD) continue ;;
                   esac
-                  if [ -n "$key" ] && [ -n "${line#*=}" ] && ! grep -qE "^${key}=.+$" "$state/panel.env"; then
-                    printf '%s\n' "$line" >> "$state/panel.env"
+                  if [ -n "$key" ] && [ -n "${line#*=}" ] && ! {{{sudo}}}grep -qE "^${key}=.+$" "$base_env"; then
                     printf '%s\n' "$line" >> "$state/additions.env"
                   fi
                 done < "$state/new.env"
@@ -97,11 +92,27 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
                 # Guarantee a connection-ready PostgreSQL password for the build, without
                 # ever replacing an already-present one. Equivalent to `openssl rand -hex 24`
                 # (URL/connection-string safe: no ; = $ or quotes).
-                pg_pass=$(grep -E '^POSTGRES_PASSWORD=.+$' "$state/panel.env" | tail -n 1 | cut -d= -f2-)
+                pg_pass=$({{{sudo}}}grep -E '^POSTGRES_PASSWORD=.+$' "$base_env" | tail -n 1 | cut -d= -f2-)
                 if [ -z "$pg_pass" ]; then
                   newpg=$(openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-                  add_if_missing 'POSTGRES_PASSWORD' "$newpg"
+                  printf 'POSTGRES_PASSWORD=%s\n' "$newpg" >> "$state/additions.env"
                 fi
+
+                if [ "$base_env" = "$work/.env" ]; then
+                  # Apply the additions to the live env right now, before the snapshot.
+                  {{{sudo}}}tee -a -- "$work/.env" < "$state/additions.env" >/dev/null
+                  # original.env -> byte-for-byte snapshot of the reconciled live .env
+                  #                (the concurrency check); panel.env -> the same content
+                  #                handed to `docker compose build/config`.
+                  {{{sudo}}}cat -- "$work/.env" > "$state/original.env"
+                  cp -- "$state/original.env" "$state/panel.env"
+                else
+                  # panel.env is the full seed (template + generated password); activation
+                  # installs it into /opt/sindrilab/.env on first deploy.
+                  cp -- "$state/additions.env" "$state/panel.env"
+                  : > "$state/original.env"
+                fi
+                flock -u 8
 
                 chmod 600 "$state/panel.env" "$state/original.env" "$state/additions.env"
                 if {{{docker}}} inspect sindrilab-panel > /dev/null 2>"$state/inspect.err"; then
