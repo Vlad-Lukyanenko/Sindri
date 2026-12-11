@@ -2,9 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Sindri.Core.Abstractions;
 using Sindri.Infrastructure.Persistence;
 using Sindri.Infrastructure.Docker;
-using Sindri.Infrastructure.Ssh;
 
 namespace Sindri.Infrastructure.Docker;
 
@@ -202,7 +202,7 @@ internal static class OpenClawCatalog
         });
     }
 
-    internal static async Task<string> PrepareAsync(SshClientService ssh, Server server, WebApp app,
+    internal static async Task<string> PrepareAsync(ISshRunner ssh, Server server, WebApp app,
         IReadOnlyDictionary<string, string> values, CancellationToken ct)
     {
         var prefix = DockerCommandService.DockerPrefix(server);
@@ -294,7 +294,7 @@ internal static class OpenClawCatalog
     }
 
     internal static async Task<string> ReconfigureAsync(
-        SshClientService ssh,
+        ISshRunner ssh,
         Server server,
         WebApp app,
         string env,
@@ -461,7 +461,7 @@ internal static class OpenClawCatalog
     private static string WriteRootFile(string prefix, string path, string content) =>
         $"printf '%s' '{ToBase64(content)}' | base64 -d | {prefix}tee '{path}' >/dev/null";
 
-    private static async Task RunAsync(SshClientService ssh, Server server, string command, string error, CancellationToken ct)
+    private static async Task RunAsync(ISshRunner ssh, Server server, string command, string error, CancellationToken ct)
     {
         if ((await ssh.RunCommandAsync(server, command, ct)).ExitCode != 0)
             throw new InvalidOperationException(error);

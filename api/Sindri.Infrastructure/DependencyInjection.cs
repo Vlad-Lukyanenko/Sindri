@@ -49,6 +49,12 @@ public static class DependencyInjection
         services.AddSingleton<PanelProxySetup>();
         services.AddSingleton<TelegramNotificationService>();
         services.AddSingleton<AppStackInspector>();
+        services.AddSingleton<AppHostOperations>();
+        services.AddSingleton<Sindri.Core.Abstractions.IAppHostOperations>(
+            sp => sp.GetRequiredService<AppHostOperations>());
+        services.AddSingleton<MatrixHostOperations>();
+        services.AddSingleton<Sindri.Core.Abstractions.IMatrixHostOperations>(
+            sp => sp.GetRequiredService<MatrixHostOperations>());
 
         services.AddScoped<SystemSettingsService>();
         services.AddScoped<InitialSetupStore>();

@@ -32,10 +32,17 @@ public static class DependencyInjection
 
         // Apps feature.
         services.AddScoped<SyncAppStatusHandler>();
+        services.AddScoped<AppQueryService>();
         services.AddScoped<AppUpdateService>();
         services.AddScoped<GitAppDeployment>();
         services.AddScoped<DeployAppHandler>();
+        services.AddScoped<CreateAppHandler>();
         services.AddScoped<AppConfigHandler>();
+        services.AddScoped<ApplyAppConfigHandler>();
+        services.AddScoped<AdGuardWireGuardService>();
+        services.AddScoped<DeleteAppHandler>();
+        services.AddScoped<InstallCatalogAppHandler>();
+        services.AddScoped<MatrixManagementService>();
         services.AddSingleton<AppDeploymentLock>();
 
         // Servers feature.

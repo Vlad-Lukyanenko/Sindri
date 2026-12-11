@@ -1,5 +1,5 @@
+using Sindri.Core.Abstractions;
 using Sindri.Infrastructure.Persistence;
-using Sindri.Infrastructure.Ssh;
 
 namespace Sindri.Infrastructure.Docker;
 
@@ -12,7 +12,7 @@ internal static class ServerArchitecture
         _ => null
     };
 
-    internal static async Task<string?> DetectAsync(SshClientService ssh, Server server, CancellationToken ct)
+    internal static async Task<string?> DetectAsync(ISshRunner ssh, Server server, CancellationToken ct)
     {
         var result = await ssh.RunCommandAsync(server, "uname -m", ct);
         if (result.ExitCode != 0)

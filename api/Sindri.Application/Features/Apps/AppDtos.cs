@@ -239,3 +239,7 @@ public record DeploymentDetailDto(
     DateTime? FinishedAt,
     int? DurationSeconds,
     string Logs);
+
+public sealed record ApplyAppConfigResult(
+    WebAppSummaryDto App,
+    Guid? QueuedDeploymentId = null);
