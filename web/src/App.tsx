@@ -1237,7 +1237,13 @@ export default function App() {
   const isWaitingForRouteServer = route.kind === "server" && !serversLoaded;
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-app text-primary">
+    <div
+      className={`flex bg-app text-primary ${
+        showAudit
+          ? "min-h-[100dvh] overflow-visible md:h-[100dvh] md:overflow-hidden"
+          : "h-[100dvh] overflow-hidden"
+      }`}
+    >
       <Sidebar
         servers={servers}
         selectedServerId={selectedServerId}
@@ -1276,7 +1282,11 @@ export default function App() {
         onLogout={() => setLogoutConfirmOpen(true)}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main
+        className={`flex min-w-0 flex-1 flex-col ${
+          showAudit ? "overflow-visible md:overflow-hidden" : "overflow-hidden"
+        }`}
+      >
         {/* Sticky Mobile Top Header */}
         <header className="sticky top-0 z-30 flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-sidebar/95 px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur-sm lg:hidden">
           <div className="flex min-w-0 items-center gap-2">
