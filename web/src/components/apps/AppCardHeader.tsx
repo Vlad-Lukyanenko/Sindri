@@ -3,6 +3,7 @@ import {
   ArrowUpCircle,
   Cloud,
   ExternalLink,
+  Globe,
   GitBranch,
   Image,
   Layers,
@@ -252,15 +253,21 @@ export function AppCardHeader({ app, model, hasImageUpdate, hasWgEasyOnServer, s
 
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
         {model.appUrl ? (
-          <a
-            href={model.appUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex max-w-full items-center gap-1 break-all font-mono text-xs text-sky-400 hover:text-sky-300 hover:underline"
-          >
-            <span className="truncate">{model.appUrl}</span>
-            <ExternalLink className="h-3 w-3 shrink-0" />
-          </a>
+          <div className="inline-flex min-w-0 max-w-full items-center gap-x-2 rounded-lg border border-subtle bg-elevated/60 px-2.5 py-1.5">
+            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-secondary">
+              <Globe className="h-3 w-3 text-accent-text" />
+              Public URL
+            </span>
+            <a
+              href={model.appUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-w-0 items-center gap-1 font-mono text-xs text-accent-text hover:underline"
+            >
+              <span className="truncate">{model.appUrl}</span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          </div>
         ) : (
           <span className="font-mono text-xs text-muted">
             {model.isAdGuardHome
