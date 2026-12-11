@@ -331,6 +331,9 @@ public sealed class AppUpdateService(
                 throw new InvalidOperationException("Docker returned an invalid container image ID.");
 
             references.Add(fields[0]);
+            // Images built locally from a Git repo (sindri-app-*) are never published to a registry.
+            if (fields[0].StartsWith(AppComposeGenerator.GetAppImageName(string.Empty), StringComparison.Ordinal))
+                continue;
             if (AppImageRegistry.Parse(fields[0]) is { } registry)
                 candidates.Add((fields[0], fields[1], registry));
         }
