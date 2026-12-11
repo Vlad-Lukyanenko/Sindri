@@ -33,7 +33,9 @@ public record ServerDto(
     string Branch,
     string? CurrentCommitHash,
     int SortOrder,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    string? OsShort = null,
+    string DockerStatus = "Unknown")
 {
     public static ServerDto FromEntity(Server server, PanelSourceDto source) => new(
         server.Id,
@@ -55,7 +57,9 @@ public record ServerDto(
         source.Branch,
         source.CurrentCommitHash,
         server.SortOrder,
-        server.CreatedAt);
+        server.CreatedAt,
+        OsNameFormatter.Short(server.OsInfo),
+        server.DockerInstalled ? "Unknown" : "NotInstalled");
 }
 
 public record ReorderServersRequest(

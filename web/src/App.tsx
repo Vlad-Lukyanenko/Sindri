@@ -1270,6 +1270,7 @@ export default function App() {
             : "overview"
         }
         onlineStatus={onlineStatus}
+        dockerDownServerId={containersError && selectedServerId ? selectedServerId : null}
         userEmail={authStatus.email ?? ""}
         userRole={authStatus.role ?? null}
         loggingOut={loggingOut}

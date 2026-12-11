@@ -156,6 +156,8 @@ export interface Server extends PanelSource {
   caddyEnabled: boolean;
   isMonitoringEnabled: boolean;
   osInfo: string | null;
+  osShort?: string | null;
+  dockerStatus?: "Running" | "Stopped" | "NotInstalled" | "Unknown";
   architecture?: string | null;
   osCompatibility?: OsCompatibility | null;
   panelDomain?: string | null;

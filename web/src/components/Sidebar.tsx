@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Plus,
   Server as ServerIcon,
-  Container,
   GripVertical,
   LogOut,
   LayoutGrid,
@@ -14,6 +13,8 @@ import {
   Search,
   Settings,
   X,
+  AlertTriangle,
+  Terminal,
 } from "lucide-react";
 import { THEMES, type ThemeId } from "../themes/themes";
 import type { Server, UserRole } from "../types";
@@ -42,6 +43,7 @@ interface SidebarProps {
   usersCount?: number | null;
   onSelectUsers?: () => void;
   onlineStatus: Record<string, "online" | "offline" | "unknown">;
+  dockerDownServerId?: string | null;
   userEmail: string;
   userRole?: UserRole | null;
   loggingOut?: boolean;
@@ -64,6 +66,7 @@ export function Sidebar({
   selectedServerId,
   activeView,
   onlineStatus,
+  dockerDownServerId,
   userEmail,
   userRole,
   loggingOut,
@@ -496,16 +499,48 @@ export function Sidebar({
                       <span className="truncate font-mono text-[11px] text-secondary">
                         {server.username}@{server.host}
                       </span>
-                      {server.dockerInstalled ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 text-[10px] font-medium text-info ring-1 ring-info/30">
-                          <Container className="h-3 w-3" />
-                          Docker
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning ring-1 ring-warning/20">
-                          No Docker
-                        </span>
-                      )}
+                      {(() => {
+                        const os = server.osShort || server.osInfo;
+                        const dockerDown =
+                          status === "online" &&
+                          server.dockerInstalled &&
+                          (server.dockerStatus === "Stopped" || dockerDownServerId === server.id);
+                        const noDocker =
+                          status === "online" &&
+                          (server.dockerStatus === "NotInstalled" || !server.dockerInstalled);
+                        const dockerLabel = dockerDown
+                          ? "Docker down"
+                          : server.dockerInstalled
+                          ? "Docker active"
+                          : "Docker not installed";
+                        const tip = `${server.osInfo ?? "OS not detected"} · ${dockerLabel}`;
+                        const base = "inline-flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ring-1";
+                        if (dockerDown)
+                          return (
+                            <span title={tip} className={`${base} bg-danger/10 text-danger ring-danger/30`}>
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              <span className="truncate">Docker down</span>
+                            </span>
+                          );
+                        if (noDocker)
+                          return (
+                            <span title={tip} className={`${base} bg-warning/10 text-warning ring-warning/30`}>
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              <span className="truncate">No Docker</span>
+                            </span>
+                          );
+                        return (
+                          <span
+                            title={tip}
+                            className={`${base} ${
+                              os ? "bg-surface-2 text-secondary ring-subtle" : "bg-transparent text-muted ring-subtle"
+                            }`}
+                          >
+                            <Terminal className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{os ?? "Untested"}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </button>
