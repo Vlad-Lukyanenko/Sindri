@@ -22,15 +22,15 @@ const STEPS = [
 
 export function HowItWorks() {
   return (
-    <section id="how-it-works" className="scroll-mt-20 border-t border-subtle">
-      <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+    <section id="how-it-works" className="scroll-mt-28 lg:scroll-mt-20 border-t border-subtle">
+      <div className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
         <SectionHeading
           eyebrow="How It Works"
           title="From bare metal to running apps in three steps."
           description="No resident agents, no vendor-managed infrastructure. Everything runs on servers you already own."
         />
 
-        <ol className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <ol className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
           {STEPS.map((step) => (
             <li
               key={step.number}

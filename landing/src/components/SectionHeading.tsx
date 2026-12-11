@@ -14,7 +14,7 @@ export function SectionHeading({
   const alignment = align === "center" ? "text-center items-center" : "text-left items-start";
 
   return (
-    <div className={`flex max-w-2xl flex-col gap-3 ${alignment}`}>
+    <div className={`flex max-w-2xl flex-col ${align === "center" ? "mx-auto" : ""} gap-3 ${alignment}`}>
       <span className="text-xs font-semibold uppercase tracking-[0.18em] text-accent-text">
         {eyebrow}
       </span>

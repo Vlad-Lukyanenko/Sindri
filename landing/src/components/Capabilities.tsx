@@ -78,15 +78,15 @@ const CAPABILITIES: Capability[] = [
 
 export function Capabilities() {
   return (
-    <section id="features" className="scroll-mt-20">
-      <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+    <section id="features" className="scroll-mt-28 lg:scroll-mt-20">
+      <div className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
         <SectionHeading
           eyebrow="Core Capabilities"
           title="Provision, deploy and operate."
           description="Everything you need to run a self-hosted stack without assembling a separate toolchain for every VM."
         />
 
-        <div className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-6">
+        <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-6">
           {CAPABILITIES.map(({ icon: Icon, title, description, span, Illustration }) => (
             <article
               key={title}

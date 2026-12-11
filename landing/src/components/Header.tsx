@@ -47,6 +47,20 @@ export function Header() {
           </a>
         </div>
       </div>
+      <nav
+        aria-label="Primary mobile"
+        className="flex items-center justify-center gap-1 overflow-x-auto border-t border-subtle px-2 py-1 lg:hidden"
+      >
+        {NAV_LINKS.map((link) => (
+          <a
+            key={link.href}
+            href={link.href}
+            className="whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:bg-card-hover hover:text-primary"
+          >
+            {link.label}
+          </a>
+        ))}
+      </nav>
     </header>
   );
 }

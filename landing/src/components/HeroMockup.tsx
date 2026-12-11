@@ -25,11 +25,6 @@ function ServerRow({ name, ip }: { name: string; ip: string }) {
         <p className="truncate text-xs font-semibold text-primary">{name}</p>
         <p className="truncate text-[10px] text-muted">{ip}</p>
       </div>
-      <div className="hidden shrink-0 items-center gap-1 sm:flex">
-        {BADGES.map((badge) => (
-          <Badge key={badge} label={badge} />
-        ))}
-      </div>
     </div>
   );
 }
@@ -99,7 +94,7 @@ export function HeroMockup() {
         <div className="space-y-2">
           <ServerRow name="Production-EU" ip="185.199.108.44" />
           <ServerRow name="VPN-Node" ip="142.250.186.9" />
-          <div className="flex items-center gap-1 sm:hidden" aria-hidden="true">
+          <div className="flex flex-wrap items-center gap-1" aria-hidden="true">
             {BADGES.map((badge) => (
               <Badge key={badge} label={badge} />
             ))}
@@ -109,7 +104,7 @@ export function HeroMockup() {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <Metric label="CPU" value="4.2%" width="62%" />
-            <Metric label="RAM" value="220 MB / 2 GB" width="22%" />
+            <Metric label="RAM" value="220 MB" width="22%" />
           </div>
 
           <div className="terminal-surface rounded-lg border border-code-border bg-code p-3 font-mono text-[11px] leading-relaxed">
