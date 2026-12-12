@@ -34,9 +34,17 @@ public sealed class PrivateFileSystemXmlRepository(
             return;
         }
 
-        File.SetUnixFileMode(
-            keysDirectory,
-            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try
+        {
+            File.SetUnixFileMode(
+                keysDirectory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Ignore when host filesystem/bind-mount disallows chmod; permissions are handled by entrypoint.
+        }
+
         EnforceKeyFilePermissions(keysDirectory);
     }
 
@@ -49,7 +57,14 @@ public sealed class PrivateFileSystemXmlRepository(
 
         foreach (var file in Directory.EnumerateFiles(keysDirectory, "*.xml"))
         {
-            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            try
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Ignore when host filesystem/bind-mount disallows chmod.
+            }
         }
     }
 }

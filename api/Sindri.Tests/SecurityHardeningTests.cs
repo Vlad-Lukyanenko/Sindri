@@ -558,6 +558,27 @@ public sealed class SecurityHardeningTests
     }
 
     [Fact]
+    public async Task CsrfEndpointWorksWithoutForwardedHttpsAndSetsSecureWhenForwardedHttps()
+    {
+        await using var panel = new TestPanel();
+        await panel.StartAsync(extraConfig: new Dictionary<string, string?>
+        {
+            ["App:PublicBaseUrl"] = "https://panel.example.test"
+        });
+        using var httpRaw = panel.CreateRawClient();
+        using var httpCsrf = await httpRaw.GetAsync("/api/auth/csrf");
+        Assert.Equal(HttpStatusCode.OK, httpCsrf.StatusCode);
+
+        using var httpsRaw = panel.CreateRawClient();
+        using var httpsReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/csrf");
+        httpsReq.Headers.Add("X-Forwarded-Proto", "https");
+        using var httpsCsrf = await httpsRaw.SendAsync(httpsReq);
+        Assert.Equal(HttpStatusCode.OK, httpsCsrf.StatusCode);
+        var csrfCookie = Assert.Single(httpsCsrf.Headers.GetValues("Set-Cookie"));
+        Assert.Contains("; secure", csrfCookie, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ResourceAuthorizationServiceEnforcesOwnershipAndHostGuard()
     {
         await using var panel = new TestPanel();

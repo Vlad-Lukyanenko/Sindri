@@ -85,7 +85,19 @@ public partial class Program
 
             if (builder.Configuration.GetValue("ForwardedHeaders:TrustPrivateProxies", true))
             {
-                foreach (var cidr in new[] { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7" })
+                foreach (var cidr in new[]
+                {
+                    "10.0.0.0/8",
+                    "172.16.0.0/12",
+                    "192.168.0.0/16",
+                    "100.64.0.0/10",
+                    "fc00::/7",
+                    "::ffff:127.0.0.0/104",
+                    "::ffff:10.0.0.0/104",
+                    "::ffff:172.16.0.0/108",
+                    "::ffff:192.168.0.0/112",
+                    "::ffff:100.64.0.0/106"
+                })
                 {
                     options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
                 }
@@ -139,7 +151,7 @@ public partial class Program
             options.Cookie.Name = "sindri.csrf";
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Lax;
-            options.Cookie.SecurePolicy = cookieSecurePolicy;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         });
 
         var authPermitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:AuthPermitLimit", 10));
