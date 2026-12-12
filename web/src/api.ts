@@ -24,8 +24,13 @@ import type {
   AuditLogPage,
   AuditLogQuery,
   AuthConfig,
+  AuthLoginResult,
+  AuthMe,
   AuthSession,
   AuthStatus,
+  TwoFactorRecoveryCodesResponse,
+  TwoFactorSetupResponse,
+  TwoFactorVerifyLoginResponse,
   CatalogAppTemplate,
   CatalogService,
   ContainerAction,
@@ -335,8 +340,11 @@ export const authApi = {
           : "Public",
       hasUsers: Boolean(raw.hasUsers),
       theme: isValidThemeId(raw.theme) ? raw.theme : null,
+      isTwoFactorEnabled: Boolean(raw.isTwoFactorEnabled),
+      enforceTwoFactor: Boolean(raw.enforceTwoFactor),
     };
   },
+  me: () => request<AuthMe>("/api/auth/me", { cache: "no-store" }),
   updatePreferences: (theme: ThemeId) =>
     request<UserPreferences>("/api/auth/preferences", {
       method: "PUT",
@@ -362,7 +370,7 @@ export const authApi = {
       body: JSON.stringify({ email }),
     }),
   login: async (email: string, password: string) => {
-    const res = await request<AuthSession>("/api/auth/login", {
+    const res = await request<AuthLoginResult>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
@@ -370,13 +378,48 @@ export const authApi = {
     return res;
   },
   googleLogin: async (idToken: string, inviteToken?: string | null) => {
-    const res = await request<AuthSession>("/api/auth/google", {
+    const res = await request<AuthLoginResult>("/api/auth/google", {
       method: "POST",
       body: JSON.stringify({ idToken, inviteToken: inviteToken || undefined }),
     });
     clearCsrfToken();
     return res;
   },
+  verifyTwoFactorLogin: async (
+    challengeToken: string,
+    code: string,
+    isRecoveryCode = false
+  ) => {
+    const res = await request<TwoFactorVerifyLoginResponse>("/api/auth/2fa/verify-login", {
+      method: "POST",
+      body: JSON.stringify({ challengeToken, code, isRecoveryCode }),
+    });
+    clearCsrfToken();
+    return res;
+  },
+  setupTwoFactor: () =>
+    request<TwoFactorSetupResponse>("/api/auth/2fa/setup", {
+      method: "POST",
+    }),
+  confirmTwoFactor: (code: string) =>
+    request<TwoFactorRecoveryCodesResponse>("/api/auth/2fa/confirm", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  disableTwoFactor: (
+    password: string | null,
+    code: string,
+    isRecoveryCode = false
+  ) =>
+    request<{ message: string }>("/api/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ password, code, isRecoveryCode }),
+    }),
+  regenerateRecoveryCodes: (code: string) =>
+    request<TwoFactorRecoveryCodesResponse>("/api/auth/2fa/recovery-codes/regenerate", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
   logout: async () => {
     const res = await request<{ message: string }>("/api/auth/logout", {
       method: "POST",

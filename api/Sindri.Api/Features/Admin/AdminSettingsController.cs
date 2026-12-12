@@ -15,7 +15,8 @@ public sealed record SystemSettingsDto(
     bool HasGoogleClientSecret,
     bool GoogleClientSecretFromEnv,
     bool AllowRegistration,
-    string RegistrationMode);
+    string RegistrationMode,
+    bool EnforceTwoFactor = false);
 
 public sealed record UpdateSystemSettingsRequest(
     bool GoogleAuthEnabled,
@@ -24,7 +25,8 @@ public sealed record UpdateSystemSettingsRequest(
     string? GoogleClientSecret = null,
     bool ClearGoogleClientSecret = false,
     bool? AllowRegistration = null,
-    string? RegistrationMode = null);
+    string? RegistrationMode = null,
+    bool? EnforceTwoFactor = null);
 
 [Authorize]
 [ApiController]
@@ -143,6 +145,11 @@ public class AdminSettingsController(
             secretAuditNote = "GoogleClientSecret=updated";
         }
 
+        if (request.EnforceTwoFactor.HasValue)
+        {
+            row.EnforceTwoFactor = request.EnforceTwoFactor.Value;
+        }
+
         await db.SaveChangesAsync(ct);
 
         await audit.LogAsync(new AuditEvent(
@@ -151,7 +158,7 @@ public class AdminSettingsController(
             AuditTargetTypes.Application,
             TargetId: "system",
             TargetName: "SystemSettings",
-            $"GoogleAuthEnabled={request.GoogleAuthEnabled}; AdminEmails={adminEmails ?? "(none)"}; RegistrationMode={newMode ?? "unchanged"}; {secretAuditNote}",
+            $"GoogleAuthEnabled={request.GoogleAuthEnabled}; AdminEmails={adminEmails ?? "(none)"}; RegistrationMode={newMode ?? "unchanged"}; EnforceTwoFactor={row.EnforceTwoFactor}; {secretAuditNote}",
             UserId: userId,
             UserEmail: currentUser.Email));
 
@@ -165,7 +172,7 @@ public class AdminSettingsController(
     private SystemSettingsDto ToDto(SystemSettingsSnapshot s) =>
         new(s.GoogleAuthEnabled, s.GoogleClientId, s.AdminEmails, s.GoogleClientIdFromEnv, s.AdminEmailsFromEnv,
             s.HasGoogleClientSecret, s.GoogleClientSecretFromEnv, systemSettings.GetRegistrationMode(s) == RegistrationModes.Public,
-            systemSettings.GetRegistrationMode(s));
+            systemSettings.GetRegistrationMode(s), s.EnforceTwoFactor);
 
     private static string? NormalizeAdminEmails(string? raw)
     {

@@ -51,6 +51,7 @@ export function AuthenticationSettingsSection({
   const [googleClientSecretFromEnv, setGoogleClientSecretFromEnv] = useState(false);
   const [googleClientSecret, setGoogleClientSecret] = useState("");
   const [clearGoogleClientSecret, setClearGoogleClientSecret] = useState(false);
+  const [enforceTwoFactor, setEnforceTwoFactor] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{
@@ -72,6 +73,7 @@ export function AuthenticationSettingsSection({
     setGoogleClientSecretFromEnv(settings.googleClientSecretFromEnv ?? false);
     setGoogleClientSecret("");
     setClearGoogleClientSecret(false);
+    setEnforceTwoFactor(settings.enforceTwoFactor ?? false);
   }, []);
 
   const loadSettings = useCallback(async () => {
@@ -129,6 +131,7 @@ export function AuthenticationSettingsSection({
         adminEmails: adminEmails.trim() || null,
         googleClientSecret: clearGoogleClientSecret ? undefined : googleClientSecret.trim() || undefined,
         clearGoogleClientSecret,
+        enforceTwoFactor,
       });
       applySettingsToForm(updated);
       setSaveFeedback({
@@ -208,6 +211,59 @@ export function AuthenticationSettingsSection({
             );
           })}
         </div>
+      </div>
+
+      {/* Enforce Two-Factor Authentication */}
+      <div
+        className={`flex items-start justify-between gap-4 rounded-xl border p-3.5 transition ${
+          enforceTwoFactor
+            ? "border-accent/40 bg-accent/10"
+            : "border-subtle bg-app/50"
+        }`}
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-primary">
+              Require Two-Factor Authentication (2FA)
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                enforceTwoFactor
+                  ? "bg-success/15 text-success ring-1 ring-success/30"
+                  : "bg-elevated text-muted ring-1 ring-subtle"
+              }`}
+            >
+              {enforceTwoFactor ? "Enforced" : "Optional"}
+            </span>
+          </div>
+          <p className="text-xs leading-relaxed text-secondary">
+            Require all accounts to set up TOTP two-factor authentication in Settings → Security.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enforceTwoFactor}
+          aria-label="Require Two-Factor Authentication"
+          onClick={() => {
+            setEnforceTwoFactor((prev) => !prev);
+            setSaveFeedback(null);
+          }}
+          className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer ${
+            enforceTwoFactor
+              ? "border-accent bg-accent"
+              : "border-strong bg-elevated"
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 rounded-full shadow-xs transition-transform ${
+              enforceTwoFactor
+                ? "translate-x-[23px] bg-white"
+                : "translate-x-[3px] bg-secondary"
+            }`}
+          />
+        </button>
       </div>
 
       {/* Master switch */}

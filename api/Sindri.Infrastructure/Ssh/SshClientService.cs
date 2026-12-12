@@ -13,28 +13,80 @@ namespace Sindri.Infrastructure.Ssh;
 public class SshClientService(
     SecretProtector secretProtector,
     HostGuardService hostGuard,
-    IServiceScopeFactory scopeFactory) : ISshRunner
+    IServiceScopeFactory scopeFactory) : ISshRunner, IDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly SshClientPool _pool = new();
 
     internal SshClient CreateClient(Server server, TimeSpan? connectTimeout = null, string? hostOverride = null)
     {
         var privateKeyText = secretProtector.Unprotect(server.EncryptedPrivateKey);
         var passphrase = secretProtector.UnprotectOptional(server.EncryptedPassphrase);
+        return BuildClient(server, hostOverride ?? server.Host, connectTimeout, privateKeyText, passphrase);
+    }
 
+    private static SshClient BuildClient(
+        Server server,
+        string host,
+        TimeSpan? connectTimeout,
+        string privateKeyText,
+        string? passphrase)
+    {
         using var keyStream = new MemoryStream(Encoding.UTF8.GetBytes(privateKeyText));
         var keyFile = string.IsNullOrEmpty(passphrase)
             ? new PrivateKeyFile(keyStream)
             : new PrivateKeyFile(keyStream, passphrase);
 
         var authMethod = new PrivateKeyAuthenticationMethod(server.Username, keyFile);
-        var connectionInfo = new Renci.SshNet.ConnectionInfo(hostOverride ?? server.Host, server.Port, server.Username, authMethod)
+        var connectionInfo = new Renci.SshNet.ConnectionInfo(host, server.Port, server.Username, authMethod)
         {
             Timeout = connectTimeout ?? ConnectTimeout
         };
 
         return new SshClient(connectionInfo);
     }
+
+    /// <summary>
+    /// Resolves and validates the target host (preserving the host guard), then leases a
+    /// pooled connection for the resolved target. Reuses a healthy idle connection and
+    /// transparently reconnects when a connection has dropped.
+    /// </summary>
+    private async Task<SshClientLease> AcquireClientAsync(
+        Server server,
+        TimeSpan? connectTimeout,
+        CancellationToken ct)
+    {
+        var isAdmin = await ResolveIsAdminAsync(server, ct);
+        var pinnedIp = await hostGuard.ResolveAndValidateHostAsync(server.Host, isAdmin, ct);
+        var host = pinnedIp?.ToString() ?? server.Host;
+
+        var privateKeyText = secretProtector.Unprotect(server.EncryptedPrivateKey);
+        var passphrase = secretProtector.UnprotectOptional(server.EncryptedPassphrase);
+        var key = new SshPoolKey(
+            host,
+            server.Port,
+            server.Username,
+            SshPoolKey.ComputeFingerprint(privateKeyText, passphrase));
+
+        return await _pool.AcquireAsync(key, async connectCt =>
+        {
+            var client = BuildClient(server, host, connectTimeout, privateKeyText, passphrase);
+            try
+            {
+                await client.ConnectAsync(connectCt);
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+
+            return client;
+        }, ct);
+    }
+
+    public void Dispose() => _pool.Dispose();
 
     private async Task<SshClient> CreatePinnedClientAsync(
         Server server,
@@ -74,23 +126,30 @@ public class SshClientService(
         CancellationToken cancellationToken = default,
         TimeSpan? connectTimeout = null)
     {
-        using var client = await CreatePinnedClientAsync(server, connectTimeout, cancellationToken);
-        await client.ConnectAsync(cancellationToken);
+        using var lease = await AcquireClientAsync(server, connectTimeout, cancellationToken);
+        var client = lease.Client;
 
         using var cmd = client.CreateCommand(command);
         using var cancelReg = cancellationToken.Register(() =>
         {
             try { cmd.CancelAsync(); } catch { /* ignore */ }
-            try { if (client.IsConnected) client.Disconnect(); } catch { /* ignore */ }
         });
 
-        var result = await Task.Run(() =>
+        try
         {
-            var stdOut = cmd.Execute();
-            return new SshCommandResult(cmd.ExitStatus ?? -1, stdOut, cmd.Error);
-        }, cancellationToken).WaitAsync(cancellationToken);
-
-        return result;
+            return await Task.Run(() =>
+            {
+                var stdOut = cmd.Execute();
+                return new SshCommandResult(cmd.ExitStatus ?? -1, stdOut, cmd.Error);
+            }, cancellationToken).WaitAsync(cancellationToken);
+        }
+        catch
+        {
+            // Cancellation/timeout: the connection may hold an in-flight cancelled channel.
+            // Close it instead of returning a potentially-poisoned connection to the pool.
+            lease.Close();
+            throw;
+        }
     }
 
     public async Task<string?> ReadFileAsync(

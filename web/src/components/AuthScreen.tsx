@@ -9,7 +9,14 @@ import {
 } from "lucide-react";
 import { ApiError, authApi } from "../api";
 import { AuthCard } from "./AuthCard";
-import type { AuthConfig, AuthSession, AuthStatus } from "../types";
+import { TwoFactorLoginStep } from "./TwoFactorLoginStep";
+import {
+  isTwoFactorChallenge,
+  type AuthConfig,
+  type AuthLoginResult,
+  type AuthSession,
+  type AuthStatus,
+} from "../types";
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -137,7 +144,7 @@ function resolveView(
 interface GoogleSignInSectionProps {
   clientId: string;
   disabled?: boolean;
-  onSuccess: (session: AuthSession) => void;
+  onSuccess: (result: AuthLoginResult) => void;
   onError: (message: string) => void;
   onBusyChange?: (busy: boolean) => void;
   inviteToken?: string | null;
@@ -311,6 +318,16 @@ export function AuthScreen({
   const [loginFlash, setLoginFlash] = useState<string | null>(null);
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState<string | null>(null);
+
+  const handleAuthResult = (result: AuthLoginResult) => {
+    if (isTwoFactorChallenge(result)) {
+      setTwoFactorChallenge(result.challengeToken);
+      return;
+    }
+    setTwoFactorChallenge(null);
+    onAuthenticated(result);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -437,6 +454,24 @@ export function AuthScreen({
     );
   }
 
+  if (twoFactorChallenge) {
+    return (
+      <AuthCard>
+        <TwoFactorLoginStep
+          challengeToken={twoFactorChallenge}
+          onVerified={(session) => {
+            setTwoFactorChallenge(null);
+            onAuthenticated(session);
+          }}
+          onBack={() => {
+            setTwoFactorChallenge(null);
+            onNavigate("/login");
+          }}
+        />
+      </AuthCard>
+    );
+  }
+
   return (
     <AuthCard>
       {view === "login" && (
@@ -446,7 +481,7 @@ export function AuthScreen({
           flashMessage={loginFlash}
           onClearFlash={() => setLoginFlash(null)}
           onNavigate={onNavigate}
-          onAuthenticated={onAuthenticated}
+          onAuthenticated={handleAuthResult}
         />
       )}
 
@@ -462,7 +497,7 @@ export function AuthScreen({
             onNavigate("/login");
           }}
           onNavigate={onNavigate}
-          onAuthenticated={onAuthenticated}
+          onAuthenticated={handleAuthResult}
           onRefreshStatus={onRefreshStatus}
         />
       )}
@@ -503,7 +538,7 @@ interface LoginViewProps {
   flashMessage: string | null;
   onClearFlash: () => void;
   onNavigate: (path: string) => void;
-  onAuthenticated: (session: AuthSession) => void;
+  onAuthenticated: (result: AuthLoginResult) => void;
 }
 
 function LoginView({
@@ -708,7 +743,7 @@ interface RegisterViewProps {
   onRegistered: (email: string) => void;
   onBackToLogin: () => void;
   onNavigate: (path: string) => void;
-  onAuthenticated: (session: AuthSession) => void;
+  onAuthenticated: (result: AuthLoginResult) => void;
   onRefreshStatus: () => Promise<void>;
 }
 

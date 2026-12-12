@@ -43,7 +43,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.SortOrder).HasDefaultValue(0);
             entity.Property(s => s.CreatedAt).IsRequired();
 
-            entity.HasIndex(s => s.OwnerUserId);
+            entity.HasIndex(s => new { s.OwnerUserId, s.SortOrder });
 
             entity.HasOne(s => s.OwnerUser)
                 .WithMany()
@@ -152,6 +152,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(u => u.DisplayName).HasMaxLength(200);
             entity.Property(u => u.AuthProvider).IsRequired().HasMaxLength(16).HasDefaultValue(AuthProviders.Local);
             entity.Property(u => u.IsActive).HasDefaultValue(true);
+            entity.Property(u => u.IsTwoFactorEnabled).HasDefaultValue(false);
+            entity.Property(u => u.TwoFactorSecretEncrypted);
+            entity.Property(u => u.TwoFactorPendingSecretEncrypted);
+            entity.Property(u => u.RecoveryCodesHashesJson);
+            entity.Property(u => u.LastUsedTotpTimeStep);
 
             entity.HasOne(u => u.InvitedByInvite)
                 .WithMany()
@@ -226,6 +231,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(s => s.GoogleClientSecret);
             entity.Property(s => s.AdminEmails).HasMaxLength(2000);
             entity.Property(s => s.RegistrationMode).HasMaxLength(32);
+            entity.Property(s => s.EnforceTwoFactor).HasDefaultValue(false);
         });
 
         modelBuilder.Entity<InviteLink>(entity =>

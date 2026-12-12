@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddSingleton<SecretProtector>();
         services.AddSingleton<ISecretProtector>(
             sp => sp.GetRequiredService<SecretProtector>());
+        services.AddSingleton<ITotpService, TotpService>();
+        services.AddSingleton<ITwoFactorChallengeTokenService, TwoFactorChallengeTokenService>();
 
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();

@@ -37,23 +37,38 @@ internal sealed class AppUpdateBackgroundService(
                 .Select(server => server.Id).ToArrayAsync(ct);
         }
 
-        foreach (var serverId in serverIds)
-        {
-            using var scope = scopes.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var server = await db.Servers.FindAsync([serverId], ct);
-            if (server is null)
-                continue;
+        await Parallel.ForEachAsync(
+            serverIds,
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 6,
+                CancellationToken = ct
+            },
+            async (serverId, token) =>
+            {
+                using var scope = scopes.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var server = await db.Servers.FindAsync([serverId], token);
+                if (server is null)
+                    return;
 
-            try
-            {
-                var updates = scope.ServiceProvider.GetRequiredService<AppUpdateService>();
-                await updates.CheckAsync(server, scheduled: true, ct);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "Scheduled application image check failed on {ServerId}", serverId);
-            }
-        }
+                // One slow/unreachable server must never stall the rest of the fleet.
+                using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                serverCts.CancelAfter(TimeSpan.FromMinutes(5));
+
+                try
+                {
+                    var updates = scope.ServiceProvider.GetRequiredService<AppUpdateService>();
+                    await updates.CheckAsync(server, scheduled: true, serverCts.Token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Scheduled application image check failed on {ServerId}", serverId);
+                }
+            });
     }
 }

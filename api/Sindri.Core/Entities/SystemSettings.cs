@@ -33,4 +33,7 @@ public class SystemSettings
 
     /// <summary>Comma-separated admin emails, or null to inherit from ADMIN_EMAILS.</summary>
     public string? AdminEmails { get; set; }
+
+    /// <summary>When true, prompts/requires users to enable TOTP two-factor authentication.</summary>
+    public bool EnforceTwoFactor { get; set; }
 }

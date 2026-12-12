@@ -122,21 +122,15 @@ public sealed class BackupBackgroundService(
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var stale = await db.BackupSnapshots
+            // Bulk update in the database instead of loading every stale snapshot into memory.
+            await db.BackupSnapshots
                 .Where(s => s.Status == BackupSnapshotStatuses.Running)
-                .ToListAsync(ct);
-
-            foreach (var snapshot in stale)
-            {
-                snapshot.Status = BackupSnapshotStatuses.Failed;
-                snapshot.FinishedAt = DateTime.UtcNow;
-                snapshot.ErrorMessage ??= "Backup was interrupted before SindriLab recorded a result.";
-            }
-
-            if (stale.Count > 0)
-            {
-                await db.SaveChangesAsync(ct);
-            }
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(s => s.Status, BackupSnapshotStatuses.Failed)
+                    .SetProperty(s => s.FinishedAt, DateTime.UtcNow)
+                    .SetProperty(s => s.ErrorMessage,
+                        s => s.ErrorMessage ?? "Backup was interrupted before SindriLab recorded a result."),
+                    ct);
         }
         catch (Exception ex)
         {

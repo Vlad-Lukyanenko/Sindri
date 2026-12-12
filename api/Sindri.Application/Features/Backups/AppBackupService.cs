@@ -425,10 +425,13 @@ public sealed class AppBackupService(
 
     private async Task RotateAsync(Guid appId, Guid destinationId, int retention, CancellationToken ct)
     {
+        // Project only the columns needed for rotation instead of loading full entities.
         var snapshots = await db.BackupSnapshots
+            .AsNoTracking()
             .Where(s => s.AppId == appId && s.DestinationId == destinationId
                 && s.Status == BackupSnapshotStatuses.Success)
             .OrderByDescending(s => s.StartedAt)
+            .Select(s => new { s.Id, s.ArtifactPath })
             .ToListAsync(ct);
 
         var destination = await db.BackupDestinations.FirstOrDefaultAsync(d => d.Id == destinationId, ct);
@@ -438,6 +441,7 @@ public sealed class AppBackupService(
         }
 
         var toDelete = snapshots.Skip(retention).ToList();
+        var purgedIds = new List<Guid>(toDelete.Count);
         foreach (var snap in toDelete)
         {
             try
@@ -448,7 +452,7 @@ public sealed class AppBackupService(
                     await storage.PurgeDirectoryAsync(destination, dir, ct);
                 }
 
-                db.BackupSnapshots.Remove(snap);
+                purgedIds.Add(snap.Id);
             }
             catch (Exception ex)
             {
@@ -457,9 +461,11 @@ public sealed class AppBackupService(
             }
         }
 
-        if (toDelete.Count > 0)
+        if (purgedIds.Count > 0)
         {
-            await db.SaveChangesAsync(ct);
+            await db.BackupSnapshots
+                .Where(s => purgedIds.Contains(s.Id))
+                .ExecuteDeleteAsync(ct);
         }
     }
 

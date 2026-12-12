@@ -32,6 +32,13 @@ public static class DependencyInjection
         services.AddScoped<InitialSetupHandler>();
         services.AddScoped<InviteHandler>();
         services.AddScoped<UsersAdminHandler>();
+        services.AddScoped<SetupTwoFactorHandler>();
+        services.AddScoped<ConfirmTwoFactorHandler>();
+        services.AddScoped<DisableTwoFactorHandler>();
+        services.AddScoped<RegenerateRecoveryCodesHandler>();
+        services.AddScoped<LoginHandler>();
+        services.AddScoped<VerifyTwoFactorLoginHandler>();
+        services.AddScoped<ResetTwoFactorHandler>();
 
         // Apps feature.
         services.AddScoped<SyncAppStatusHandler>();

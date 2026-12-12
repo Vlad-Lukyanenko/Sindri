@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Lock,
   Palette,
   RefreshCw,
   Rocket,
@@ -24,10 +25,11 @@ import { alertsApi } from "../api";
 import { THEMES, type ThemeDefinition, type ThemeId } from "../themes/themes";
 import type { ActiveIncident, AlertSettings, UserRole } from "../types";
 import { AuthenticationSettingsSection } from "./AuthenticationSettingsSection";
+import { SecuritySettingsSection } from "./SecuritySettingsSection";
 import { BackupDestinationsSection } from "./backups/BackupDestinationsSection";
 import { DatabaseBackup } from "lucide-react";
 
-export type SettingsSectionId = "appearance" | "alerts" | "backups" | "self-host" | "authentication";
+export type SettingsSectionId = "appearance" | "security" | "alerts" | "backups" | "self-host" | "authentication";
 
 interface SettingsSection {
   id: SettingsSectionId;
@@ -43,6 +45,12 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Appearance",
     description: "Customize the color theme and visual style of SindriLab.",
     icon: Palette,
+  },
+  {
+    id: "security",
+    label: "Security",
+    description: "Manage two-factor authentication (2FA) and single-use recovery codes.",
+    icon: Lock,
   },
   {
     id: "alerts",
@@ -91,6 +99,7 @@ interface SettingsModalProps {
   onInstallPwa?: () => void;
   onOpenSelfHost: () => void;
   onManageUsers?: () => void;
+  onTwoFactorChanged?: () => void;
   onClose: () => void;
 }
 
@@ -152,6 +161,7 @@ export function SettingsModal({
   onInstallPwa,
   onOpenSelfHost,
   onManageUsers,
+  onTwoFactorChanged,
   onClose,
 }: SettingsModalProps) {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
@@ -577,6 +587,10 @@ export function SettingsModal({
                   </div>
                 </div>
               </div>
+            )}
+
+            {activeSection === "security" && (
+              <SecuritySettingsSection onTwoFactorChanged={onTwoFactorChanged} />
             )}
 
             {activeSection === "alerts" && (

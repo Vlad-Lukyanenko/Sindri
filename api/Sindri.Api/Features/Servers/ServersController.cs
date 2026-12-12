@@ -43,6 +43,7 @@ public partial class ServersController(
     {
         var userId = User.GetRequiredUserId();
         var servers = await db.Servers
+            .AsNoTracking()
             .Where(s => s.OwnerUserId == userId)
             .OrderBy(s => s.SortOrder)
             .ThenBy(s => s.Id)

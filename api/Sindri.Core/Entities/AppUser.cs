@@ -22,6 +22,12 @@ public class AppUser
     public bool IsActive { get; set; } = true;
     public Guid? InvitedByInviteId { get; set; }
     public InviteLink? InvitedByInvite { get; set; }
+
+    public bool IsTwoFactorEnabled { get; set; }
+    public string? TwoFactorSecretEncrypted { get; set; }
+    public string? TwoFactorPendingSecretEncrypted { get; set; }
+    public string? RecoveryCodesHashesJson { get; set; }
+    public long? LastUsedTotpTimeStep { get; set; }
 }
 
 public static class AuthProviders

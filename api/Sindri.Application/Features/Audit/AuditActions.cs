@@ -37,6 +37,13 @@ public static class AuditActions
     public const string AuthGoogleLogin = "auth.google_login";
     public const string AuthGoogleLink = "auth.google_link";
     public const string AuthGoogleRegister = "auth.google_register";
+    public const string AuthTwoFactorEnabled = "auth.2fa.enabled";
+    public const string AuthTwoFactorDisabled = "auth.2fa.disabled";
+    public const string AuthTwoFactorRecoveryRegenerated = "auth.2fa.recovery_regenerated";
+    public const string AuthTwoFactorLogin = "auth.2fa.login";
+    public const string AuthTwoFactorRecoveryLogin = "auth.2fa.recovery_login";
+    public const string AuthTwoFactorFailed = "auth.2fa.failed";
+    public const string AuthTwoFactorCliReset = "auth.2fa.cli_reset";
 
     // Applications
     public const string AppCreate = "app.create";

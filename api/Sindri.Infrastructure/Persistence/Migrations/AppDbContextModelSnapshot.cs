@@ -254,10 +254,21 @@ namespace Sindri.Infrastructure.Persistence
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsTwoFactorEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTimeOffset?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long?>("LastUsedTotpTimeStep")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("PasswordHash")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RecoveryCodesHashesJson")
                         .HasColumnType("text");
 
                     b.Property<string>("Role")
@@ -273,6 +284,12 @@ namespace Sindri.Infrastructure.Persistence
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasDefaultValue("midnight");
+
+                    b.Property<string>("TwoFactorPendingSecretEncrypted")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TwoFactorSecretEncrypted")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
@@ -748,7 +765,7 @@ namespace Sindri.Infrastructure.Persistence
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerUserId");
+                    b.HasIndex("OwnerUserId", "SortOrder");
 
                     b.ToTable("Servers");
                 });
@@ -767,6 +784,11 @@ namespace Sindri.Infrastructure.Persistence
 
                     b.Property<bool?>("AllowRegistration")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("EnforceTwoFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("GoogleAuthEnabled")
                         .ValueGeneratedOnAdd()

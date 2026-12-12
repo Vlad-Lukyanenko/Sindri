@@ -199,6 +199,14 @@ public sealed class ServerMonitoringBackgroundService(
             .Where(i => i.ServerId == server.Id && i.ResolvedAtUtc == null)
             .ToListAsync(stoppingToken);
 
+        // Release the Npgsql connection back to the pool before the (potentially slow)
+        // SSH probe below, so a hung VM never ties up a database connection. EF Core
+        // reopens the connection automatically when results are persisted afterwards.
+        if (db.Database.IsRelational())
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+
         var runtimeState = control.GetOrAddState(server.Id);
         var pendingNotifications = new List<string>();
 

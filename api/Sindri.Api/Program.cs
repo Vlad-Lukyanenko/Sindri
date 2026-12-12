@@ -18,17 +18,87 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
+using System.IO.Compression;
 using Sindri.Application;
 using Sindri.Infrastructure;
 using Sindri.Infrastructure.Security;
 
 await using var app = await Program.BuildAsync(new WebApplicationOptions { Args = args });
+if (Program.TryParseResetTwoFactorArg(args, out var resetEmail, out var argError))
+{
+    Environment.ExitCode = argError is not null
+        ? Program.WriteCliError(argError)
+        : await Program.RunResetTwoFactorAsync(app, resetEmail!);
+    return;
+}
 await app.RunAsync();
 
 public partial class Program
 {
+    internal static bool TryParseResetTwoFactorArg(string[] args, out string? email, out string? error)
+    {
+        email = null;
+        error = null;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (string.Equals(arg, "--reset-2fa", StringComparison.Ordinal))
+            {
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    error = "Usage: --reset-2fa <email>";
+                    return true;
+                }
+
+                email = args[i + 1].Trim();
+                return true;
+            }
+
+            if (arg.StartsWith("--reset-2fa=", StringComparison.Ordinal))
+            {
+                var value = arg["--reset-2fa=".Length..].Trim();
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    error = "Usage: --reset-2fa <email>";
+                    return true;
+                }
+
+                email = value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static int WriteCliError(string message)
+    {
+        Console.Error.WriteLine(message);
+        return 1;
+    }
+
+    internal static async Task<int> RunResetTwoFactorAsync(WebApplication app, string email)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+        var handler = scope.ServiceProvider.GetRequiredService<ResetTwoFactorHandler>();
+
+        var reset = await handler.ExecuteAsync(email, CancellationToken.None);
+        if (!reset)
+        {
+            logger.LogWarning("Emergency 2FA reset requested for unknown email {Email}.", email);
+            Console.Error.WriteLine($"No user found with email '{email}'.");
+            return 1;
+        }
+
+        logger.LogInformation("Emergency 2FA reset completed for {Email}.", email);
+        Console.WriteLine($"Two-factor authentication has been reset for {email}.");
+        return 0;
+    }
     internal static async Task<WebApplication> BuildAsync(
         WebApplicationOptions options,
         Action<WebApplicationBuilder>? configure = null,
@@ -142,6 +212,27 @@ public partial class Program
         builder.Services.AddTransient<TerminalHub>();
         builder.Services.AddTransient<SshShellHub>();
         builder.Services.AddSignalR();
+
+        // Compress JSON API responses and static frontend assets (Brotli preferred, Gzip fallback)
+        // to cut transfer size and latency for the self-hosted panel on low-bandwidth links.
+        builder.Services.AddResponseCompression(options =>
+        {
+            options.EnableForHttps = true;
+            options.Providers.Add<BrotliCompressionProvider>();
+            options.Providers.Add<GzipCompressionProvider>();
+            options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+            [
+                "application/json",
+                "text/json",
+                "application/javascript",
+                "text/javascript",
+                "application/manifest+json"
+            ]);
+        });
+        builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+            options.Level = CompressionLevel.Fastest);
+        builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+            options.Level = CompressionLevel.Fastest);
 
         var cookieSecurePolicy = ResolveCookieSecurePolicy(builder.Configuration);
 
@@ -353,6 +444,7 @@ public partial class Program
         staticFileContentTypeProvider.Mappings[".webmanifest"] = "application/manifest+json";
 
         app.UseForwardedHeaders();
+        app.UseResponseCompression();
         app.UseDefaultFiles();
         app.UseStaticFiles(new StaticFileOptions
         {

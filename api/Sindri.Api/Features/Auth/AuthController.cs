@@ -28,6 +28,13 @@ public class AuthController(
     InitialSetupHandler initialSetup,
     InviteHandler invites,
     GoogleTokenValidator googleTokenValidator,
+    SetupTwoFactorHandler setupTwoFactor,
+    ConfirmTwoFactorHandler confirmTwoFactor,
+    DisableTwoFactorHandler disableTwoFactor,
+    RegenerateRecoveryCodesHandler regenerateRecoveryCodes,
+    LoginHandler loginHandler,
+    VerifyTwoFactorLoginHandler verifyTwoFactorLogin,
+    ITwoFactorChallengeTokenService challengeTokens,
     IAntiforgery antiforgery,
     ILogger<AuthController> logger) : ControllerBase
 {
@@ -106,7 +113,8 @@ public class AuthController(
     public async Task<ActionResult<AuthStatusDto>> Status(CancellationToken ct)
     {
         var hasUsers = !await initialSetup.NeedsSetupAsync(ct);
-        var registrationMode = systemSettings.GetRegistrationMode(await GetSettingsAsync(ct));
+        var settings = await GetSettingsAsync(ct);
+        var registrationMode = systemSettings.GetRegistrationMode(settings);
         var registrationAllowed = hasUsers && registrationMode == RegistrationModes.Public;
 
         var isAuthenticated = false;
@@ -114,6 +122,7 @@ public class AuthController(
         string? theme = null;
         string? role = null;
         string? avatarUrl = null;
+        var isTwoFactorEnabled = false;
 
         if (User.Identity?.IsAuthenticated == true)
         {
@@ -127,6 +136,7 @@ public class AuthController(
                     theme = NormalizeTheme(user.Theme);
                     role = NormalizeRole(user.Role);
                     avatarUrl = user.AvatarUrl;
+                    isTwoFactorEnabled = user.IsTwoFactorEnabled;
                 }
                 else
                 {
@@ -147,7 +157,9 @@ public class AuthController(
             theme,
             role,
             avatarUrl,
-            registrationMode));
+            registrationMode,
+            isTwoFactorEnabled,
+            settings.EnforceTwoFactor));
     }
 
     [AllowAnonymous]
@@ -172,6 +184,7 @@ public class AuthController(
             return Unauthorized(new { error = "User not found." });
         }
 
+        var settings = await GetSettingsAsync(ct);
         return Ok(new AuthMeDto(
             user.Id,
             user.Email,
@@ -179,7 +192,10 @@ public class AuthController(
             user.AvatarUrl,
             NormalizeTheme(user.Theme),
             !string.IsNullOrEmpty(user.PasswordHash),
-            !string.IsNullOrEmpty(user.GoogleSub)));
+            !string.IsNullOrEmpty(user.GoogleSub),
+            user.IsTwoFactorEnabled,
+            TwoFactorRecoveryCodeStore.Count(user.RecoveryCodesHashesJson),
+            settings.EnforceTwoFactor));
     }
 
     [AllowAnonymous]
@@ -381,66 +397,40 @@ public class AuthController(
     [AllowAnonymous]
     [EnableRateLimiting("auth-strict")]
     [HttpPost("login")]
-    public async Task<ActionResult<AuthSessionDto>> Login([FromBody] LoginRequest request, CancellationToken ct)
+    public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
-        var normalizedEmail = NormalizeEmail(request.Email);
-        if (string.IsNullOrEmpty(normalizedEmail) || string.IsNullOrEmpty(request.Password))
-        {
-            return Unauthorized(new { error = "Invalid email or password." });
-        }
-
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
-        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
-        {
-            return Unauthorized(new { error = "Invalid email or password." });
-        }
-
-        var verifyResult = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
-        if (verifyResult == PasswordVerificationResult.Failed)
-        {
-            return Unauthorized(new { error = "Invalid email or password." });
-        }
-
-        if (!user.IsActive)
-        {
-            return AccountSuspended();
-        }
-
-        var userChanged = false;
-        if (verifyResult == PasswordVerificationResult.SuccessRehashNeeded)
-        {
-            user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
-            userChanged = true;
-        }
-
-        if (!user.IsEmailConfirmed)
-        {
-            if (userChanged)
-            {
-                await db.SaveChangesAsync(ct);
-            }
-
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new
-                {
-                    code = "EMAIL_NOT_CONFIRMED",
-                    error = "Please confirm your email address before signing in."
-                });
-        }
-
         var adminEmails = await GetAdminEmailsAsync(ct);
-        if (IsAdminEmailIn(adminEmails, user.Email) && !string.Equals(user.Role, UserRoles.Admin, StringComparison.Ordinal))
+        var result = await loginHandler.ExecuteAsync(
+            request,
+            adminEmails,
+            (u, hash, pwd) => passwordHasher.VerifyHashedPassword(u, hash, pwd) switch
+            {
+                PasswordVerificationResult.Success => PasswordCheckOutcome.Success,
+                PasswordVerificationResult.SuccessRehashNeeded => PasswordCheckOutcome.SuccessRehashNeeded,
+                _ => PasswordCheckOutcome.Failed
+            },
+            passwordHasher.HashPassword,
+            ct);
+
+        switch (result.Outcome)
         {
-            user.Role = UserRoles.Admin;
-            userChanged = true;
+            case LoginOutcome.InvalidCredentials:
+                return Unauthorized(new { error = "Invalid email or password." });
+            case LoginOutcome.AccountSuspended:
+                return AccountSuspended();
+            case LoginOutcome.EmailNotConfirmed:
+                return StatusCode(
+                    StatusCodes.Status403Forbidden,
+                    new
+                    {
+                        code = "EMAIL_NOT_CONFIRMED",
+                        error = "Please confirm your email address before signing in."
+                    });
+            case LoginOutcome.RequiresTwoFactor:
+                return Ok(new TwoFactorChallengeDto(true, result.ChallengeToken!));
         }
 
-        if (userChanged)
-        {
-            await db.SaveChangesAsync(ct);
-        }
-
+        var user = result.User!;
         await SignInUserAsync(user);
 
         await audit.LogAsync(new AuditEvent(
@@ -462,8 +452,148 @@ public class AuthController(
 
     [AllowAnonymous]
     [EnableRateLimiting("auth-strict")]
+    [HttpPost("2fa/verify-login")]
+    public async Task<IActionResult> VerifyTwoFactorLogin(
+        [FromBody] TwoFactorVerifyLoginRequest request,
+        CancellationToken ct)
+    {
+        var result = await verifyTwoFactorLogin.ExecuteAsync(request, ct);
+        switch (result.Outcome)
+        {
+            case VerifyTwoFactorLoginOutcome.TooManyAttempts:
+                return StatusCode(StatusCodes.Status429TooManyRequests, new
+                {
+                    code = result.Code,
+                    error = result.Error
+                });
+            case VerifyTwoFactorLoginOutcome.InvalidChallenge:
+            case VerifyTwoFactorLoginOutcome.InvalidCode:
+                return Unauthorized(new
+                {
+                    code = result.Code,
+                    error = result.Error,
+                    attemptsRemaining = result.AttemptsRemaining
+                });
+            case VerifyTwoFactorLoginOutcome.AccountSuspended:
+                return AccountSuspended();
+        }
+
+        var user = result.User!;
+        await SignInUserAsync(user);
+
+        return Ok(new TwoFactorLoginSessionDto(
+            user.Email,
+            NormalizeRole(user.Role),
+            user.AvatarUrl,
+            NormalizeTheme(user.Theme),
+            result.RemainingRecoveryCodes,
+            result.LowRecoveryCodesWarning));
+    }
+
+    [Authorize]
+    [HttpPost("2fa/setup")]
+    public async Task<ActionResult<TwoFactorSetupDto>> SetupTwoFactor(CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized(new { error = "Invalid session." });
+        }
+
+        try
+        {
+            return Ok(await setupTwoFactor.ExecuteAsync(userId, ct));
+        }
+        catch (NotFoundException ex)
+        {
+            return Unauthorized(new { error = ex.Message });
+        }
+    }
+
+    [Authorize]
+    [HttpPost("2fa/confirm")]
+    public async Task<ActionResult<TwoFactorRecoveryCodesDto>> ConfirmTwoFactor(
+        [FromBody] TwoFactorConfirmRequest request,
+        CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized(new { error = "Invalid session." });
+        }
+
+        try
+        {
+            return Ok(await confirmTwoFactor.ExecuteAsync(userId, request.Code, ct));
+        }
+        catch (BadRequestException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (NotFoundException ex)
+        {
+            return Unauthorized(new { error = ex.Message });
+        }
+    }
+
+    [Authorize]
+    [HttpPost("2fa/disable")]
+    public async Task<IActionResult> DisableTwoFactor(
+        [FromBody] TwoFactorDisableRequest request,
+        CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized(new { error = "Invalid session." });
+        }
+
+        try
+        {
+            await disableTwoFactor.ExecuteAsync(
+                userId,
+                request,
+                (u, pwd) => !string.IsNullOrEmpty(u.PasswordHash)
+                    && passwordHasher.VerifyHashedPassword(u, u.PasswordHash, pwd) != PasswordVerificationResult.Failed,
+                ct);
+            return Ok(new { message = "Two-factor authentication has been disabled." });
+        }
+        catch (BadRequestException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (NotFoundException ex)
+        {
+            return Unauthorized(new { error = ex.Message });
+        }
+    }
+
+    [Authorize]
+    [HttpPost("2fa/recovery-codes/regenerate")]
+    public async Task<ActionResult<TwoFactorRecoveryCodesDto>> RegenerateRecoveryCodes(
+        [FromBody] TwoFactorRegenerateRequest request,
+        CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized(new { error = "Invalid session." });
+        }
+
+        try
+        {
+            return Ok(await regenerateRecoveryCodes.ExecuteAsync(userId, request.Code, ct));
+        }
+        catch (BadRequestException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (NotFoundException ex)
+        {
+            return Unauthorized(new { error = ex.Message });
+        }
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("google")]
-    public async Task<ActionResult<AuthSessionDto>> GoogleLogin(
+    public async Task<IActionResult> GoogleLogin(
         [FromBody] GoogleLoginRequest request,
         CancellationToken ct)
     {
@@ -670,6 +800,11 @@ public class AuthController(
                 auditAction = AuditActions.AuthGoogleRegister;
                 auditDetails = $"Created account via Google Sign-In ({assignedRole})";
             }
+        }
+
+        if (user.IsTwoFactorEnabled)
+        {
+            return Ok(new TwoFactorChallengeDto(true, challengeTokens.CreateChallengeToken(user.Id)));
         }
 
         await SignInUserAsync(user);

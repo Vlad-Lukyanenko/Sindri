@@ -27,6 +27,7 @@ internal sealed class TestPanel : IAsyncDisposable
     private WebApplication? app;
 
     public IServiceProvider Services => app!.Services;
+    public Task<int> RunResetTwoFactorAsync(string email) => Program.RunResetTwoFactorAsync(app!, email);
     public string DataPath => Path.Combine(root.FullName, "data");
     public TestSshRunner Ssh { get; } = new();
     public TestEmailSender Email { get; } = new();

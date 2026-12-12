@@ -4,7 +4,6 @@ import { ApiError, adminApi, appCatalogApi, appsApi, authApi, catalogApi, contai
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import { useInstalledApps } from "./hooks/useInstalledApps";
 import { AuthScreen } from "./components/AuthScreen";
-import { SetupWizard } from "./components/SetupWizard";
 import { Sidebar } from "./components/Sidebar";
 import { OverviewPage } from "./components/OverviewPage";
 import {
@@ -52,6 +51,7 @@ import type {
 } from "./types";
 
 const DocsPage = lazy(() => import("./components/DocsPage").then(module => ({ default: module.DocsPage })));
+const SetupWizard = lazy(() => import("./components/SetupWizard").then(module => ({ default: module.SetupWizard })));
 const UsersPage = lazy(() => import("./components/UsersPage").then(module => ({ default: module.UsersPage })));
 const AuditLogPage = lazy(() => import("./components/AuditLogPage").then(module => ({ default: module.AuditLogPage })));
 const WebTerminal = lazy(() => import("./components/WebTerminal").then(module => ({ default: module.WebTerminal })));
@@ -513,14 +513,23 @@ export default function App() {
         registrationAllowed: prev?.registrationAllowed ?? true,
         registrationMode: prev?.registrationMode ?? "Public",
         hasUsers: true,
+        isTwoFactorEnabled: prev?.isTwoFactorEnabled,
+        enforceTwoFactor: prev?.enforceTwoFactor,
       }));
       void refreshAuthStatus();
+      if (session.lowRecoveryCodesWarning) {
+        const count = session.remainingRecoveryCodes ?? 0;
+        showToast(
+          `Only ${count} two-factor recovery ${count === 1 ? "code" : "codes"} remaining. Regenerate them in Settings → Security.`,
+          "error"
+        );
+      }
       const currentRoute = parseAppRoute(window.location.pathname);
       if (currentRoute.kind === "auth" || currentRoute.kind === "redirect") {
         navigate("/overview", true);
       }
     },
-    [navigate, refreshAuthStatus]
+    [navigate, refreshAuthStatus, showToast]
   );
 
   const handleSelectTheme = useCallback(async (nextTheme: ThemeId) => {
@@ -1194,10 +1203,21 @@ export default function App() {
 
   if (needsSetup) {
     return (
-      <SetupWizard
-        onCompleted={handleAuthenticated}
-        onRefreshStatus={refreshAuthStatus}
-      />
+      <Suspense
+        fallback={
+          <div className="flex h-[100dvh] items-center justify-center bg-app text-secondary">
+            <div className="flex items-center gap-2.5 text-sm">
+              <Loader2 className="h-5 w-5 animate-spin text-accent-text" />
+              <span>Loading setup…</span>
+            </div>
+          </div>
+        }
+      >
+        <SetupWizard
+          onCompleted={handleAuthenticated}
+          onRefreshStatus={refreshAuthStatus}
+        />
+      </Suspense>
     );
   }
 
@@ -1402,6 +1422,24 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {authStatus.enforceTwoFactor && !authStatus.isTwoFactorEnabled && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning">
+            <span>
+              Two-factor authentication is required by your administrator. Please configure 2FA to secure your account.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsInitialSection("security");
+                setSettingsOpen(true);
+              }}
+              className="rounded-md border border-warning/40 bg-warning/15 px-2.5 py-1 text-[11px] font-semibold text-warning transition hover:bg-warning/25 cursor-pointer"
+            >
+              Set up 2FA
+            </button>
+          </div>
+        )}
 
         {isWaitingForRouteServer ? (
           <div className="flex flex-1 items-center justify-center text-secondary">
@@ -1920,6 +1958,7 @@ export default function App() {
               setSettingsOpen(false);
               navigate("/users");
             }}
+            onTwoFactorChanged={() => void refreshAuthStatus()}
             onClose={() => setSettingsOpen(false)}
           />
         </Suspense>

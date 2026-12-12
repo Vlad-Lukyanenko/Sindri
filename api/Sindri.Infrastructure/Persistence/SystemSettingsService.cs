@@ -20,7 +20,8 @@ public sealed record SystemSettingsSnapshot(
     bool HasGoogleClientSecret,
     bool GoogleClientSecretFromEnv,
     bool? AllowRegistration,
-    string? RegistrationMode = null);
+    string? RegistrationMode = null,
+    bool EnforceTwoFactor = false);
 
 /// <summary>
 /// Reads and persists the global SystemSettings row, resolving database → environment
@@ -52,7 +53,8 @@ public sealed class SystemSettingsService(
             HasGoogleClientSecret: dbClientSecret is not null || envClientSecret is not null,
             GoogleClientSecretFromEnv: dbClientSecret is null && envClientSecret is not null,
             AllowRegistration: row?.AllowRegistration,
-            RegistrationMode: row?.RegistrationMode);
+            RegistrationMode: row?.RegistrationMode,
+            EnforceTwoFactor: row?.EnforceTwoFactor ?? false);
     }
 
     /// <summary>

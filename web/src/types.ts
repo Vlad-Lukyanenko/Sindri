@@ -47,6 +47,48 @@ export interface AuthSession {
   role: UserRole;
   avatarUrl?: string | null;
   theme?: ThemeId | null;
+  remainingRecoveryCodes?: number;
+  lowRecoveryCodesWarning?: boolean;
+}
+
+export interface TwoFactorChallengeResponse {
+  requiresTwoFactor: true;
+  challengeToken: string;
+}
+
+export type AuthLoginResult = AuthSession | TwoFactorChallengeResponse;
+
+export function isTwoFactorChallenge(
+  result: AuthLoginResult
+): result is TwoFactorChallengeResponse {
+  return "requiresTwoFactor" in result && result.requiresTwoFactor === true;
+}
+
+export interface AuthMe {
+  id: string;
+  email: string;
+  role: UserRole;
+  avatarUrl?: string | null;
+  theme: ThemeId;
+  hasPassword: boolean;
+  googleLinked: boolean;
+  isTwoFactorEnabled: boolean;
+  remainingRecoveryCodes: number;
+  enforceTwoFactor: boolean;
+}
+
+export interface TwoFactorSetupResponse {
+  secret: string;
+  otpauthUri: string;
+}
+
+export interface TwoFactorRecoveryCodesResponse {
+  recoveryCodes: string[];
+}
+
+export interface TwoFactorVerifyLoginResponse extends AuthSession {
+  remainingRecoveryCodes: number;
+  lowRecoveryCodesWarning: boolean;
 }
 
 export interface AuthStatus {
@@ -58,6 +100,8 @@ export interface AuthStatus {
   registrationMode: RegistrationMode;
   hasUsers: boolean;
   theme?: ThemeId | null;
+  isTwoFactorEnabled?: boolean;
+  enforceTwoFactor?: boolean;
 }
 
 export interface UserPreferences {
@@ -114,6 +158,7 @@ export interface SystemSettings {
   adminEmailsFromEnv: boolean;
   hasGoogleClientSecret: boolean;
   googleClientSecretFromEnv: boolean;
+  enforceTwoFactor?: boolean;
 }
 
 export interface UpdateSystemSettingsRequest {
@@ -124,6 +169,7 @@ export interface UpdateSystemSettingsRequest {
   adminEmails: string | null;
   googleClientSecret?: string | null;
   clearGoogleClientSecret?: boolean;
+  enforceTwoFactor?: boolean;
 }
 
 export interface DnsVerificationResult {
