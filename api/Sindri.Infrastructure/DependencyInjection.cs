@@ -62,6 +62,10 @@ public static class DependencyInjection
         services.AddScoped<GoogleDriveOAuthService>();
 
         services.AddHttpClient();
+        services.AddHttpClient(TelegramNotificationService.DeadManSwitchClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHttpClient(HostGuardService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(3);

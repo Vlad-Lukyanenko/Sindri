@@ -11,8 +11,11 @@ public record TelegramSendResult(bool Success, string? ErrorMessage = null);
 public class TelegramNotificationService(
     IHttpClientFactory httpClientFactory,
     SecretProtector secretProtector,
+    HostGuardService hostGuard,
     ILogger<TelegramNotificationService> logger)
 {
+    public const string DeadManSwitchClientName = "DeadManSwitch";
+
     private static readonly TimeSpan TelegramTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan DeadManSwitchTimeout = TimeSpan.FromSeconds(10);
 
@@ -148,7 +151,14 @@ public class TelegramNotificationService(
 
         try
         {
-            var client = httpClientFactory.CreateClient();
+            // Re-check the resolved host right before each GET so a hostname that was
+            // public at save time cannot later be re-pointed (DNS rebinding) at a
+            // private address such as 169.254.169.254 or host.docker.internal.
+            await hostGuard.EnsureAllowedHostAsync(uri.Host, isAdmin: false, cts.Token);
+
+            // Use a dedicated client with redirects disabled so a saved public URL
+            // cannot be bounced to a private address (169.254.169.254, host.docker.internal, ...).
+            var client = httpClientFactory.CreateClient(DeadManSwitchClientName);
             using var response = await client.GetAsync(uri, cts.Token);
             if (!response.IsSuccessStatusCode)
             {
@@ -160,6 +170,12 @@ public class TelegramNotificationService(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Shutting down
+        }
+        catch (Exception ex) when (ex is HostGuardException or HostResolutionException)
+        {
+            logger.LogWarning(
+                ex,
+                "Skipping Dead Man's Switch ping because its host is restricted or cannot be resolved.");
         }
         catch (Exception ex)
         {

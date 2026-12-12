@@ -2,6 +2,7 @@ using DevOpsTools.Api.Features.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Sindri.Infrastructure.Security;
 
 namespace DevOpsTools.Api.Features.Alerts;
 
@@ -11,7 +12,8 @@ namespace DevOpsTools.Api.Features.Alerts;
 public class AlertsController(
     AppDbContext db,
     TelegramNotificationService telegram,
-    MonitoringControlService monitoringControl) : ControllerBase
+    MonitoringControlService monitoringControl,
+    HostGuardService hostGuard) : ControllerBase
 {
     [HttpGet("settings")]
     public async Task<ActionResult<AlertSettingsDto>> GetSettings(CancellationToken ct)
@@ -38,6 +40,21 @@ public class AlertsController(
             }
 
             normalizedDeadManUrl = candidate;
+
+            // Block URLs that resolve to loopback, link-local, metadata (169.254.x.x),
+            // Docker bridge/gateway, host.docker.internal, or the panel's own public IP.
+            try
+            {
+                await hostGuard.EnsureAllowedHostAsync(parsedUri.Host, isAdmin: false, ct);
+            }
+            catch (HostGuardException)
+            {
+                return BadRequest(new { error = "Dead Man's Switch URL must not point at local or private addresses." });
+            }
+            catch (HostResolutionException)
+            {
+                return BadRequest(new { error = "Dead Man's Switch URL hostname could not be resolved." });
+            }
         }
 
         var settings = await ServerMonitoringBackgroundService.EnsureSettingsInitializedAsync(db, userId, ct);
