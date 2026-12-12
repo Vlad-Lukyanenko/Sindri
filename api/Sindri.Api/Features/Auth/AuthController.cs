@@ -4,11 +4,13 @@ using System.Security.Cryptography;
 using System.Text;
 using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Audit;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,6 +28,7 @@ public class AuthController(
     InitialSetupHandler initialSetup,
     InviteHandler invites,
     GoogleTokenValidator googleTokenValidator,
+    IAntiforgery antiforgery,
     ILogger<AuthController> logger) : ControllerBase
 {
     private const int MinPasswordLength = 8;
@@ -41,12 +44,22 @@ public class AuthController(
     private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromHours(1);
 
     [AllowAnonymous]
+    [HttpGet("csrf")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult Csrf()
+    {
+        var tokens = antiforgery.GetAndStoreTokens(HttpContext);
+        return Ok(new { token = tokens.RequestToken });
+    }
+
+    [AllowAnonymous]
     [HttpGet("setup-status")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> SetupStatus(CancellationToken ct) =>
         Ok(new { needsSetup = await initialSetup.NeedsSetupAsync(ct) });
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("setup")]
     public async Task<ActionResult<AuthSessionDto>> Setup(
         [FromBody] InitialSetupRequest request,
@@ -170,9 +183,12 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken ct)
     {
+        const string genericMessage = "If this email is eligible, a confirmation link has been sent. Please check your inbox.";
+
         if (await initialSetup.NeedsSetupAsync(ct))
         {
             return SetupRequired();
@@ -199,7 +215,7 @@ public class AuthController(
         var exists = await db.Users.AnyAsync(u => u.Email == normalizedEmail, ct);
         if (exists)
         {
-            return Conflict(new { error = "An account with this email already exists." });
+            return Ok(new { message = genericMessage });
         }
 
         var adminEmails = await GetAdminEmailsAsync(ct);
@@ -245,7 +261,7 @@ public class AuthController(
                 new { error = "Account created, but failed to send verification email. Please try resending it." });
         }
 
-        return Ok(new { message = "Account created. Please check your email to confirm your address." });
+        return Ok(new { message = "If this email is eligible, a confirmation link has been sent. Please check your inbox." });
     }
 
     /// <summary>
@@ -267,6 +283,7 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("verify-email")]
     public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request, CancellationToken ct)
     {
@@ -314,6 +331,7 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("resend-verification")]
     public async Task<IActionResult> ResendVerification([FromBody] EmailOnlyRequest request, CancellationToken ct)
     {
@@ -361,6 +379,7 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("login")]
     public async Task<ActionResult<AuthSessionDto>> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
@@ -442,6 +461,7 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("google")]
     public async Task<ActionResult<AuthSessionDto>> GoogleLogin(
         [FromBody] GoogleLoginRequest request,
@@ -712,6 +732,7 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword([FromBody] EmailOnlyRequest request, CancellationToken ct)
     {
@@ -759,6 +780,7 @@ public class AuthController(
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken ct)
     {

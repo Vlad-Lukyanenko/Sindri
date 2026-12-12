@@ -66,7 +66,7 @@ public sealed class SystemSettingsService(
             return settings.RegistrationMode!;
         }
 
-        var legacy = settings.AllowRegistration ?? configuration.GetValue("Auth:AllowRegistration", true);
+        var legacy = settings.AllowRegistration ?? configuration.GetValue("Auth:AllowRegistration", false);
         return legacy ? RegistrationModes.Public : RegistrationModes.Disabled;
     }
 

@@ -76,7 +76,8 @@ public sealed class SshShellService(
         CancellationToken ct)
     {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var client = ssh.CreateClient(server);
+        var pinnedIp = await hostGuard.ResolveAndValidateHostAsync(server.Host, isAdmin, cts.Token);
+        var client = ssh.CreateClient(server, hostOverride: pinnedIp?.ToString());
         await client.ConnectAsync(cts.Token);
 
         try

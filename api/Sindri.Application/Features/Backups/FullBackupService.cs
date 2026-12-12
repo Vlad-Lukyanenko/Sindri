@@ -145,8 +145,8 @@ public sealed class FullBackupService(
         }
 
         var finalDoc = document with { Servers = rebuiltServers };
-        var content = BlueprintService.EncryptDocument(
-            finalDoc, request.EncryptBlueprint ? request.Passphrase : null);
+        var passphrase = request.Passphrase!.Trim();
+        var content = BlueprintService.EncryptDocument(finalDoc, passphrase);
         var blueprintRemotePath = FullBackupPackage.RemotePath(
             destination, bundleName, FullBackupPackage.BlueprintFileName);
 
@@ -200,6 +200,7 @@ public sealed class FullBackupService(
                 request.IncludeDatabaseDumps,
                 request.IncludeVolumes,
                 isAdmin,
+                request.Passphrase!.Trim(),
                 ct);
             job.SetItemDone(entry.App.Id, size);
             succeeded.TryAdd((entry.Server.Id, entry.App.Id), 0);

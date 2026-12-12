@@ -1,7 +1,10 @@
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Sindri.Infrastructure.Alerts;
 using Sindri.Infrastructure.Backups;
 using Sindri.Infrastructure.Docker;
@@ -26,9 +29,29 @@ public static class DependencyInjection
                 connectionString,
                 npgsql => npgsql.MigrationsAssembly("Sindri.Infrastructure")));
 
-        services.AddDataProtection()
-            .PersistKeysToFileSystem(new DirectoryInfo(keysDirectory))
+        PrivateFileSystemXmlRepository.EnsureDirectoryAndKeyPermissions(keysDirectory);
+        var dataProtection = services.AddDataProtection()
             .SetApplicationName("DevOpsTools");
+
+        services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp =>
+            new ConfigureOptions<KeyManagementOptions>(options =>
+            {
+                options.XmlRepository = new PrivateFileSystemXmlRepository(
+                    new DirectoryInfo(keysDirectory),
+                    sp.GetRequiredService<ILoggerFactory>());
+            }));
+
+        var dpCertPath = configuration["SINDRI_DP_CERT_PATH"] ?? configuration["DataProtection:CertificatePath"];
+        if (!string.IsNullOrWhiteSpace(dpCertPath) && File.Exists(dpCertPath))
+        {
+            var dpCertPassword = configuration["SINDRI_DP_CERT_PASSWORD"] ?? configuration["DataProtection:CertificatePassword"];
+            var cert = X509CertificateLoader.LoadPkcs12FromFile(dpCertPath, dpCertPassword);
+            dataProtection.ProtectKeysWithCertificate(cert);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            dataProtection.ProtectKeysWithDpapi(protectToLocalMachine: true);
+        }
 
         services.AddSingleton<SecretProtector>();
         services.AddSingleton<ISecretProtector>(
@@ -65,7 +88,8 @@ public static class DependencyInjection
         services.AddHttpClient(TelegramNotificationService.DeadManSwitchClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        }).ConfigurePrimaryHttpMessageHandler(sp =>
+            SafeHttpHandlerFactory.Create(sp.GetRequiredService<HostGuardService>()));
         services.AddHttpClient(HostGuardService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(3);

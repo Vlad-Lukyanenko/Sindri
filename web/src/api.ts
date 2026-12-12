@@ -108,9 +108,90 @@ export class DuplicateServerError extends ApiError {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
+let cachedCsrfToken: string | null = null;
+let csrfTokenPromise: Promise<string | null> | null = null;
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
+}
+
+function clearCsrfToken() {
+  cachedCsrfToken = null;
+  csrfTokenPromise = null;
+}
+
+async function getCsrfToken(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh && cachedCsrfToken) {
+    return cachedCsrfToken;
+  }
+  if (!forceRefresh && csrfTokenPromise) {
+    return csrfTokenPromise;
+  }
+
+  csrfTokenPromise = (async () => {
+    try {
+      const res = await fetch("/api/auth/csrf", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const body = (await res.json()) as { token?: unknown };
+      const token = typeof body?.token === "string" && body.token ? body.token : null;
+      cachedCsrfToken = token;
+      return token;
+    } catch {
+      return null;
+    } finally {
+      csrfTokenPromise = null;
+    }
+  })();
+
+  return csrfTokenPromise;
+}
+
+function isMutatingMethod(method?: string): boolean {
+  const normalized = (method ?? "GET").toUpperCase();
+  return normalized === "POST" || normalized === "PUT" || normalized === "PATCH" || normalized === "DELETE";
+}
+
+async function fetchWithCsrf(url: string, init: RequestInit): Promise<Response> {
+  const mutating = isMutatingMethod(init.method);
+  const buildHeaders = async (forceRefresh: boolean): Promise<HeadersInit> => {
+    const baseHeaders: Record<string, string> = {
+      ...((init.headers as Record<string, string> | undefined) ?? {}),
+    };
+    if (mutating) {
+      const token = await getCsrfToken(forceRefresh);
+      if (token) {
+        baseHeaders["X-CSRF-TOKEN"] = token;
+      }
+    }
+    return baseHeaders;
+  };
+
+  let res = await fetch(url, {
+    credentials: "include",
+    ...init,
+    headers: await buildHeaders(false),
+  });
+
+  if (mutating && res.status === 400) {
+    try {
+      const cloned = await res.clone().json();
+      if (cloned?.code === "CSRF_INVALID") {
+        clearCsrfToken();
+        res = await fetch(url, {
+          credentials: "include",
+          ...init,
+          headers: await buildHeaders(true),
+        });
+      }
+    } catch {
+      // ignore parse failure
+    }
+  }
+
+  return res;
 }
 
 async function ensureSuccess(res: Response, url: string) {
@@ -155,8 +236,7 @@ async function ensureSuccess(res: Response, url: string) {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: "include",
+  const res = await fetchWithCsrf(url, {
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
@@ -178,9 +258,8 @@ async function streamOperation<T extends { step: string }>(
   signal?: AbortSignal,
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithCsrf(url, {
     method: "POST",
-    credentials: "include",
     signal,
     headers:
       body !== undefined ? { "Content-Type": "application/json" } : undefined,
@@ -213,17 +292,20 @@ async function streamOperation<T extends { step: string }>(
 export const authApi = {
   setupStatus: () =>
     request<{ needsSetup: boolean }>("/api/auth/setup-status", { cache: "no-store" }),
-  setup: (data: {
+  setup: async (data: {
     email: string;
     password: string;
     allowRegistration: boolean;
     googleClientId?: string;
     theme: ThemeId;
-  }) =>
-    request<AuthSession>("/api/auth/setup", {
+  }) => {
+    const res = await request<AuthSession>("/api/auth/setup", {
       method: "POST",
       body: JSON.stringify(data),
-    }),
+    });
+    clearCsrfToken();
+    return res;
+  },
   config: async (): Promise<AuthConfig> => {
     const raw = await request<Partial<AuthConfig>>("/api/auth/config", {
       cache: "no-store",
@@ -279,20 +361,29 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify({ email }),
     }),
-  login: (email: string, password: string) =>
-    request<AuthSession>("/api/auth/login", {
+  login: async (email: string, password: string) => {
+    const res = await request<AuthSession>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
-    }),
-  googleLogin: (idToken: string, inviteToken?: string | null) =>
-    request<AuthSession>("/api/auth/google", {
+    });
+    clearCsrfToken();
+    return res;
+  },
+  googleLogin: async (idToken: string, inviteToken?: string | null) => {
+    const res = await request<AuthSession>("/api/auth/google", {
       method: "POST",
       body: JSON.stringify({ idToken, inviteToken: inviteToken || undefined }),
-    }),
-  logout: () =>
-    request<{ message: string }>("/api/auth/logout", {
+    });
+    clearCsrfToken();
+    return res;
+  },
+  logout: async () => {
+    const res = await request<{ message: string }>("/api/auth/logout", {
       method: "POST",
-    }),
+    });
+    clearCsrfToken();
+    return res;
+  },
   forgotPassword: (email: string) =>
     request<{ message: string }>("/api/auth/forgot-password", {
       method: "POST",
@@ -666,9 +757,8 @@ export const auditApi = {
 };
 
 async function requestForm<T>(url: string, formData: FormData): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetchWithCsrf(url, {
     method: "POST",
-    credentials: "include",
     body: formData,
   });
   await ensureSuccess(res, url);
@@ -708,9 +798,8 @@ export const backupsApi = {
       body: JSON.stringify(data),
     }),
   exportDownload: async (data: ExportBlueprintRequest): Promise<Blob> => {
-    const res = await fetch("/api/backups/blueprint/export", {
+    const res = await fetchWithCsrf("/api/backups/blueprint/export", {
       method: "POST",
-      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });

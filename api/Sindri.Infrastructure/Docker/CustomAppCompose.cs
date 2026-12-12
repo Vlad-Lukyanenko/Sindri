@@ -71,7 +71,7 @@ internal static class CustomAppCompose
         }
     }
 
-    internal static string Quote(string value) => $"'{AppCatalogRegistry.EscapeSingleQuotes(value)}'";
+    internal static string Quote(string value) => Sindri.Infrastructure.Ssh.ShellQuote.Single(value);
 
     internal static string BuildPrefix(string dockerPrefix, WebApp app) =>
         $"{dockerPrefix}docker compose --progress plain -p {Quote(app.Name)}";

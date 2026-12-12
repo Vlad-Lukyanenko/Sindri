@@ -828,5 +828,5 @@ public static class AppCatalogRegistry
     }
 
     public static string EscapeSingleQuotes(string value) =>
-        value.Replace("'", "'\"'\"'");
+        Sindri.Infrastructure.Ssh.ShellQuote.EscapeSingleContent(value);
 }

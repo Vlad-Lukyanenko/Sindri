@@ -24,6 +24,7 @@ public static class DependencyInjection
 
         // Cross-cutting guards / context helpers.
         services.AddScoped<HostAccessGuard>();
+        services.AddScoped<ResourceAuthorizationService>();
 
         // Audit feature.
         services.AddScoped<AuditService>();

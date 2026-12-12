@@ -16,7 +16,6 @@ public class BackupDestinationsController(
     SecretProtector secretProtector,
     BackupStorageService storage,
     GoogleDriveOAuthService googleOAuth,
-    HostGuardService hostGuard,
     IConfiguration configuration,
     IAuditService audit) : ControllerBase
 {
@@ -131,7 +130,18 @@ public class BackupDestinationsController(
             return Conflict(new { error = "A destination with this name already exists." });
         }
 
-        await GuardHostsAsync(creds, User.IsAdmin(), ct);
+        try
+        {
+            await GuardHostsAsync(creds, User.IsAdmin(), ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (HostResolutionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
 
         var destination = new BackupDestination
         {
@@ -203,7 +213,18 @@ public class BackupDestinationsController(
             }
         }
 
-        await GuardHostsAsync(creds, User.IsAdmin(), ct);
+        try
+        {
+            await GuardHostsAsync(creds, User.IsAdmin(), ct);
+        }
+        catch (HostGuardException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (HostResolutionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
 
         destination.Name = name;
         destination.BasePath = basePath;
@@ -471,46 +492,8 @@ public class BackupDestinationsController(
         return (false, message, string.Empty, string.Empty, string.Empty, new { });
     }
 
-    private async Task GuardHostsAsync(object creds, bool isAdmin, CancellationToken ct)
-    {
-        if (isAdmin)
-        {
-            return;
-        }
-
-        switch (creds)
-        {
-            case SftpCredentials sftp:
-                await hostGuard.EnsureAllowedHostAsync(
-                    sftp.Host.Contains("://", StringComparison.Ordinal) ? ExtractHost(sftp.Host) : sftp.Host, isAdmin, ct);
-                break;
-            case WebDavCredentials webdav:
-                if (Uri.TryCreate(webdav.Url, UriKind.Absolute, out var wu))
-                {
-                    await hostGuard.EnsureAllowedHostAsync(wu.Host, isAdmin, ct);
-                }
-
-                break;
-            case S3Credentials s3 when !string.IsNullOrWhiteSpace(s3.Endpoint):
-                if (Uri.TryCreate(s3.Endpoint, UriKind.Absolute, out var su))
-                {
-                    await hostGuard.EnsureAllowedHostAsync(su.Host, isAdmin, ct);
-                }
-
-                break;
-        }
-    }
-
-    private static string ExtractHost(string hostAndPort)
-    {
-        var trimmed = hostAndPort.Trim().TrimStart('[');
-        if (Uri.TryCreate($"ssh://{trimmed}", UriKind.Absolute, out var uri))
-        {
-            return uri.Host;
-        }
-
-        return trimmed.Split(':')[0];
-    }
+    private Task GuardHostsAsync(object creds, bool isAdmin, CancellationToken ct) =>
+        storage.ValidateDestinationHostAsync(creds, isAdmin, ct);
 
     private BackupDestinationDto ToDto(BackupDestination d) =>
         new(

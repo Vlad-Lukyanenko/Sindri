@@ -23,6 +23,12 @@ public class BlueprintController(
         [FromBody] ExportBlueprintRequestDto request, CancellationToken ct)
     {
         var userId = CurrentUserId;
+        if (BlueprintCrypto.ValidatePassphrase(request.Passphrase) is { } passphraseError)
+        {
+            return BadRequest(new { error = passphraseError });
+        }
+
+        var passphrase = request.Passphrase!.Trim();
         var doc = await blueprint.BuildDocumentAsync(userId, User.IsAdmin(), ct);
 
         if (request.DestinationId is { } destinationId)
@@ -34,7 +40,7 @@ public class BlueprintController(
                 return NotFound(new { error = "Destination not found." });
             }
 
-            var content = BlueprintService.EncryptDocument(doc, request.Passphrase);
+            var content = BlueprintService.EncryptDocument(doc, passphrase);
             var rel = $"blueprints/sindri-blueprint-{DateTime.UtcNow:yyyy-MM-dd_HH-mm-ss}.json";
             await storage.UploadTextAsync(destination, rel, content, ct);
 
@@ -43,14 +49,14 @@ public class BlueprintController(
                 AuditActions.BlueprintExported,
                 AuditTargetTypes.Blueprint,
                 TargetName: "sindri-blueprint.json",
-                Details: $"Servers={doc.Servers.Count}; Destination={destination.Name}; Encrypted={(string.IsNullOrWhiteSpace(request.Passphrase) ? "no" : "yes")}",
+                Details: $"Servers={doc.Servers.Count}; Destination={destination.Name}; Encrypted=yes",
                 UserId: userId));
 
             return Ok(new BlueprintExportResultDto(
                 true, destination.Name, rel, doc.Servers.Count, doc.Servers.Sum(s => s.Apps.Count), []));
         }
 
-        var downloadContent = BlueprintService.EncryptDocument(doc, request.Passphrase);
+        var downloadContent = BlueprintService.EncryptDocument(doc, passphrase);
         var bytes = System.Text.Encoding.UTF8.GetBytes(downloadContent);
 
         await audit.LogAsync(new AuditEvent(
@@ -58,7 +64,7 @@ public class BlueprintController(
             AuditActions.BlueprintExported,
             AuditTargetTypes.Blueprint,
             TargetName: "sindri-blueprint.json",
-            Details: $"Servers={doc.Servers.Count}; Download; Encrypted={(string.IsNullOrWhiteSpace(request.Passphrase) ? "no" : "yes")}",
+            Details: $"Servers={doc.Servers.Count}; Download; Encrypted=yes",
             UserId: userId));
 
         Response.Headers.CacheControl = "no-store";

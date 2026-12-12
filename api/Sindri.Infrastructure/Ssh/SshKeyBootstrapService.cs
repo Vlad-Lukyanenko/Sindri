@@ -28,6 +28,9 @@ public sealed class SshKeyBootstrapService(HostGuardService hostGuard)
         Func<string, CancellationToken, Task> checkMachineId,
         CancellationToken ct = default)
     {
+        var pinnedIp = await hostGuard.ResolveAndValidateHostAsync(host, isAdmin, ct);
+        var connectHost = pinnedIp?.ToString() ?? host;
+
         var passwordAuth = new PasswordAuthenticationMethod(username, temporaryPassword);
         var kbdAuth = new KeyboardInteractiveAuthenticationMethod(username);
         kbdAuth.AuthenticationPrompt += (_, e) =>
@@ -38,7 +41,7 @@ public sealed class SshKeyBootstrapService(HostGuardService hostGuard)
             }
         };
 
-        var info = new Renci.SshNet.ConnectionInfo(host, port, username, passwordAuth, kbdAuth)
+        var info = new Renci.SshNet.ConnectionInfo(connectHost, port, username, passwordAuth, kbdAuth)
         {
             Timeout = TimeSpan.FromSeconds(15)
         };

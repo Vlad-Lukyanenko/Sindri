@@ -199,6 +199,7 @@ public sealed class AppBackupService(
         bool includeDatabaseDump,
         bool includeVolumes,
         bool isAdmin,
+        string? manifestPassphrase,
         CancellationToken ct)
     {
         if (!WebAppValidators.IsValidName(app.Name))
@@ -228,7 +229,7 @@ public sealed class AppBackupService(
         }
 
         var prepared = await PrepareAsync(server, app, includeDatabaseDump, includeVolumes, allowEmpty: true, ct);
-        await RunSingleAsync(server, app, destination, dataPath, manifestPath, prepared, ct);
+        await RunSingleAsync(server, app, destination, dataPath, manifestPath, prepared, ct, manifestPassphrase);
         return await storage.SizeAsync(destination, dataPath, ct);
     }
 
@@ -296,25 +297,26 @@ public sealed class AppBackupService(
         string dataPath,
         string manifestPath,
         PreparedAppBackup prepared,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? manifestPassphrase = null)
     {
         var inspection = prepared.Inspection;
         var runId = Guid.NewGuid().ToString("N");
-        var configDir = $"/opt/devopstools/.sindri-config-{runId}";
-        var dumpDir = $"/opt/devopstools/.sindri-dump-{runId}";
+        var configDir = $"{AppDeploymentPaths.BaseRoot}/.sindri-config-{runId}";
+        var dumpDir = $"{AppDeploymentPaths.BaseRoot}/.sindri-dump-{runId}";
         var rcloneName = $"sindri-rclone-{runId[..12]}";
 
         try
         {
-            var config = await storage.BuildConfigAsync(destination, "/sindri-config", ct);
+            var config = await storage.BuildConfigAsync(destination, "/sindri-keys", ct);
 
             var sudoPrefix = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
             await ssh.RunCommandAsync(server,
-                $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(configDir)} && {sudoPrefix}chmod 700 {CustomAppCompose.Quote(configDir)}", ct);
-            await ssh.WritePrivateFileAsync(server, $"{configDir}/rclone.conf", config.IniContent, ct);
+                $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote($"{configDir}/keys")} && {sudoPrefix}chmod 700 {CustomAppCompose.Quote(configDir)} {CustomAppCompose.Quote($"{configDir}/keys")}", ct);
+            await ssh.WritePrivateFileAsync(server, $"{configDir}/rclone.env", config.EnvFileContent, ct);
             foreach (var (name, content) in config.AuxiliaryFiles)
             {
-                await ssh.WritePrivateFileAsync(server, $"{configDir}/{name}", content, ct);
+                await ssh.WritePrivateFileAsync(server, $"{configDir}/keys/{name}", content, ct);
             }
 
             var script = RemoteBackupScriptFactory.BuildBackupScript(
@@ -339,9 +341,18 @@ public sealed class AppBackupService(
             }
 
             // Upload the manifest (built on the API host, streamed via local rclone).
-            var manifest = BuildManifest(server, app, dataPath, prepared.Dumps, prepared.ManifestMounts, inspection);
-            var manifestJson = JsonSerializer.Serialize(manifest, Json);
-            await storage.UploadTextAsync(destination, manifestPath, manifestJson, ct);
+            // Standalone/scheduled manifests omit plaintext .env secrets; full-backup bundles
+            // include them inside the passphrase-encrypted manifest envelope.
+            var hasPassphrase = !string.IsNullOrWhiteSpace(manifestPassphrase);
+            var manifest = BuildManifest(
+                server, app, dataPath, prepared.Dumps, prepared.ManifestMounts, inspection, includeEnvContent: hasPassphrase);
+            var manifestPayload = JsonSerializer.Serialize(manifest, Json);
+            if (hasPassphrase)
+            {
+                manifestPayload = BlueprintCrypto.Encrypt(manifestPayload, manifestPassphrase!.Trim());
+            }
+
+            await storage.UploadTextAsync(destination, manifestPath, manifestPayload, ct);
         }
         finally
         {
@@ -366,13 +377,14 @@ public sealed class AppBackupService(
         }
     }
 
-    private BackupManifestDocument BuildManifest(
+    public static BackupManifestDocument BuildManifest(
         Server server,
         WebApp app,
         string dataPath,
         IReadOnlyList<DbDumpScript> dumps,
         IReadOnlyList<BackupManifestMount> mounts,
-        AppStackInspection inspection)
+        AppStackInspection inspection,
+        bool includeEnvContent = false)
     {
         var dumpRecords = dumps.Select(d => new BackupManifestDbDump(
             d.Engine, $"db/{d.Engine.ToLowerInvariant()}.sql", d.Container, d.Service)).ToList();
@@ -393,7 +405,7 @@ public sealed class AppBackupService(
             inspection.EnvPath,
             inspection.RoutingOverridePath,
             inspection.ComposeContent,
-            inspection.EnvContent,
+            includeEnvContent ? inspection.EnvContent : null,
             inspection.RoutingOverrideContent,
             inspection.Containers.Select(c => new BackupManifestContainer(
                 c.Id, c.Name, c.ComposeService, c.Role, c.ImageReference, c.ImageId, c.RepoDigests)).ToList(),

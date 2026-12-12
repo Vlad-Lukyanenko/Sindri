@@ -14,6 +14,22 @@ public static class BlueprintCrypto
     public const string Format = "sindri-blueprint";
     public const int CurrentSchemaVersion = 1;
     public const string AssociatedData = "SindriLab.Blueprint.v1";
+    public const int MinPassphraseLength = 12;
+
+    public static string? ValidatePassphrase(string? passphrase)
+    {
+        if (string.IsNullOrWhiteSpace(passphrase))
+        {
+            return "A passphrase is required to encrypt exported secrets.";
+        }
+
+        if (passphrase.Trim().Length < MinPassphraseLength)
+        {
+            return $"Passphrase must be at least {MinPassphraseLength} characters long.";
+        }
+
+        return null;
+    }
     private const int SaltSize = 16;
     private const int NonceSize = 12;
     private const int Iterations = 210_000;

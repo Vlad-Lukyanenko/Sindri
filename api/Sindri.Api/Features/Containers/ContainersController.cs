@@ -13,28 +13,23 @@ namespace DevOpsTools.Api.Features.Containers;
 public class ContainersController(
     AppDbContext db,
     DockerCommandService docker,
-    SshClientService ssh,
-    HostGuardService hostGuard,
+    ResourceAuthorizationService authz,
     SyncAppStatusHandler appStatus,
     IAuditService audit) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ContainerDto>>> List(Guid serverId, CancellationToken ct)
     {
-        var userId = User.GetRequiredUserId();
-        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
-        if (server is null)
-        {
-            return NotFound(new { error = "Server not found." });
-        }
-
-        var isAdmin = User.IsAdmin();
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            var server = await authz.RequireOwnedServerAsync(
+                User.ToActorContext(HttpContext), serverId, checkHost: true, checkRemoteMachine: true, ct);
             var containers = await docker.ListContainersAsync(server, ct);
             return Ok(containers);
+        }
+        catch (NotFoundException)
+        {
+            return NotFound(new { error = "Server not found." });
         }
         catch (HostGuardException ex)
         {
@@ -58,22 +53,18 @@ public class ContainersController(
             return BadRequest(new { error = "Invalid container ID." });
         }
 
-        var userId = User.GetRequiredUserId();
-        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == serverId && s.OwnerUserId == userId, ct);
-        if (server is null)
-        {
-            return NotFound(new { error = "Server not found." });
-        }
-
-        var isAdmin = User.IsAdmin();
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            var server = await authz.RequireOwnedServerAsync(
+                User.ToActorContext(HttpContext), serverId, checkHost: true, checkRemoteMachine: true, ct);
             await docker.ExecuteActionAsync(server, containerId, actionName, ct);
             await LogContainerActionAsync(server, containerId, actionName);
             await RefreshAppStatusBestEffortAsync(server, ct);
             return Ok(new { success = true });
+        }
+        catch (NotFoundException)
+        {
+            return NotFound(new { error = "Server not found." });
         }
         catch (HostGuardException ex)
         {

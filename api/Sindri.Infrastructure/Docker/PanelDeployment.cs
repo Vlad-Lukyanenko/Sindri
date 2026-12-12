@@ -235,7 +235,7 @@ public sealed partial class PanelDeployment(SshClientService ssh, IOptions<SmtpO
         }
     }
 
-    internal static string Quote(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+    internal static string Quote(string value) => Sindri.Infrastructure.Ssh.ShellQuote.Single(value);
 
     private static string? ReadMarker(string output, string name) =>
         output.Split('\n').LastOrDefault(line => line.StartsWith($"===SINDRI_{name}===", StringComparison.Ordinal))

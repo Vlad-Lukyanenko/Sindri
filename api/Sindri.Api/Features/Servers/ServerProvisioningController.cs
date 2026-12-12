@@ -18,7 +18,7 @@ public class ServerProvisioningController(
     AppDbContext db,
     ServerProvisioningService provisioning,
     SshClientService ssh,
-    HostGuardService hostGuard,
+    ResourceAuthorizationService authz,
     IMemoryCache cache,
     IAuditService audit) : ControllerBase
 {
@@ -28,16 +28,16 @@ public class ServerProvisioningController(
     [HttpPost]
     public async Task<IActionResult> Init(Guid id, CancellationToken ct)
     {
-        var userId = User.GetRequiredUserId();
-        var server = await db.Servers.FirstOrDefaultAsync(s => s.Id == id && s.OwnerUserId == userId, ct);
-        if (server is null)
-            return NotFound(new { error = "Server not found." });
-
-        var isAdmin = User.IsAdmin();
+        var actor = User.ToActorContext(HttpContext);
+        var userId = actor.UserId;
+        Server server;
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            server = await authz.RequireOwnedServerAsync(actor, id, checkHost: true, checkRemoteMachine: true, ct);
+        }
+        catch (NotFoundException)
+        {
+            return NotFound(new { error = "Server not found." });
         }
         catch (HostGuardException ex)
         {

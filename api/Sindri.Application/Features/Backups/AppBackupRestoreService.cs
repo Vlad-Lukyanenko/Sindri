@@ -20,6 +20,7 @@ public sealed class AppBackupRestoreService(
     BackupStorageService storage,
     AppDeploymentLock deploymentLock,
     SyncAppStatusHandler appStatus,
+    SecretProtector secretProtector,
     IMemoryCache cache)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -67,7 +68,7 @@ public sealed class AppBackupRestoreService(
 
         var manifestRel = BackupStorageService.ParentDirectory(snapshot.ArtifactPath) is { } dir ? $"{dir}/manifest.json" : "manifest.json";
 
-        await RestoreCoreAsync(server, app, snapshot.Destination, snapshot.ArtifactPath, manifestRel, null, null, progress, ct);
+        await RestoreCoreAsync(server, app, snapshot.Destination, snapshot.ArtifactPath, manifestRel, null, null, null, progress, ct);
 
         app.LastDeployStatus = "Running";
         app.LastDeployedAt = DateTime.UtcNow;
@@ -103,6 +104,7 @@ public sealed class AppBackupRestoreService(
         string manifestPath,
         string? composeContentOverride,
         string? envContentOverride,
+        string? manifestPassphrase,
         CancellationToken ct)
     {
         if (!WebAppValidators.IsValidName(app.Name))
@@ -124,7 +126,7 @@ public sealed class AppBackupRestoreService(
         return await RestoreCoreAsync(
             server, app, destination, dataPath, manifestPath,
             string.IsNullOrWhiteSpace(composeContentOverride) ? null : composeContentOverride,
-            envContentOverride, null, ct);
+            envContentOverride, manifestPassphrase, null, ct);
     }
 
     private async Task<IReadOnlyList<string>> RestoreCoreAsync(
@@ -135,12 +137,22 @@ public sealed class AppBackupRestoreService(
         string manifestPath,
         string? composeContentOverride,
         string? envContentOverride,
+        string? manifestPassphrase,
         Func<BackupOperationEvent, Task>? progress,
         CancellationToken ct)
     {
         var warnings = new List<string>();
 
         var manifestJson = await storage.DownloadTextAsync(destination, manifestPath, ct);
+        if (BlueprintCrypto.LooksEncrypted(manifestJson))
+        {
+            if (string.IsNullOrWhiteSpace(manifestPassphrase))
+            {
+                throw new InvalidOperationException("This snapshot manifest is encrypted; provide its passphrase.");
+            }
+
+            manifestJson = BlueprintCrypto.Decrypt(manifestJson, manifestPassphrase.Trim());
+        }
         BackupManifestDocument manifest;
         try
         {
@@ -158,21 +170,21 @@ public sealed class AppBackupRestoreService(
         }
 
         var runId = Guid.NewGuid().ToString("N");
-        var configDir = $"/opt/devopstools/.sindri-restore-config-{runId}";
-        var extractDir = $"/opt/devopstools/.sindri-restore-{runId}";
+        var configDir = $"{AppDeploymentPaths.BaseRoot}/.sindri-restore-config-{runId}";
+        var extractDir = $"{AppDeploymentPaths.BaseRoot}/.sindri-restore-{runId}";
         var rcloneName = $"sindri-rclone-{runId[..12]}";
         var sudoPrefix = string.Equals(server.Username, "root", StringComparison.Ordinal) ? string.Empty : "sudo -n ";
         var docker = DockerCommandService.DockerPrefix(server);
         var composePath = AppDeploymentPaths.ComposePath(app);
         var workDir = AppDeploymentPaths.WorkingDirectory(app);
 
-        var config = await storage.BuildConfigAsync(destination, "/sindri-config", ct);
+        var config = await storage.BuildConfigAsync(destination, "/sindri-keys", ct);
         await ssh.RunCommandAsync(server,
-            $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote(configDir)} {CustomAppCompose.Quote(extractDir)} && {sudoPrefix}chmod 700 {CustomAppCompose.Quote(configDir)} {CustomAppCompose.Quote(extractDir)}", ct);
-        await ssh.WritePrivateFileAsync(server, $"{configDir}/rclone.conf", config.IniContent, ct);
+            $"{sudoPrefix}mkdir -p {CustomAppCompose.Quote($"{configDir}/keys")} {CustomAppCompose.Quote(extractDir)} && {sudoPrefix}chmod 700 {CustomAppCompose.Quote(configDir)} {CustomAppCompose.Quote($"{configDir}/keys")} {CustomAppCompose.Quote(extractDir)}", ct);
+        await ssh.WritePrivateFileAsync(server, $"{configDir}/rclone.env", config.EnvFileContent, ct);
         foreach (var (name, content) in config.AuxiliaryFiles)
         {
-            await ssh.WritePrivateFileAsync(server, $"{configDir}/{name}", content, ct);
+            await ssh.WritePrivateFileAsync(server, $"{configDir}/keys/{name}", content, ct);
         }
 
         try
@@ -283,11 +295,27 @@ public sealed class AppBackupRestoreService(
         }
 
         var envPath = AppDeploymentPaths.EnvPath(app);
-        await ssh.WritePrivateFileAsync(server, envPath, envContentOverride ?? manifest.EnvContent ?? string.Empty, ct);
-
-        if (!string.IsNullOrWhiteSpace(manifest.RoutingOverrideContent) && !string.IsNullOrWhiteSpace(manifest.RoutingOverridePath))
+        var effectiveEnv = envContentOverride
+            ?? manifest.EnvContent
+            ?? secretProtector.UnprotectOptional(app.EncryptedEnvVars);
+        if (effectiveEnv is not null)
         {
-            await ssh.WriteFileAsync(server, manifest.RoutingOverridePath, manifest.RoutingOverrideContent, ct);
+            await ssh.WritePrivateFileAsync(server, envPath, effectiveEnv, ct);
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.RoutingOverrideContent))
+        {
+            var expectedOverridePath = AppDeploymentPaths.RoutingOverridePath(app);
+            if (!string.IsNullOrWhiteSpace(manifest.RoutingOverridePath))
+            {
+                var validatedPath = AppDeploymentPaths.EnsurePathInsideApp(app, manifest.RoutingOverridePath);
+                if (!string.Equals(validatedPath, expectedOverridePath, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("Manifest routing override path escapes the app directory.");
+                }
+            }
+
+            await ssh.WriteFileAsync(server, expectedOverridePath, manifest.RoutingOverrideContent, ct);
         }
 
         await ssh.RunCommandAsync(server, AppComposeGenerator.BuildEnsureNetworkCommand(docker), ct);
@@ -344,6 +372,10 @@ public sealed class AppBackupRestoreService(
 
             var stagingPath = $"{extractDir}/volumes/{manifestMount.Index}";
             var stagingStat = await StatKindAsync(server, stagingPath, sudoPrefix, ct);
+            if (stagingStat == Kind.Symlink)
+            {
+                throw new InvalidDataException("Refusing to restore symbolic link from backup archive.");
+            }
             if (stagingStat == Kind.Missing)
             {
                 continue;
@@ -420,6 +452,13 @@ public sealed class AppBackupRestoreService(
 
         foreach (var dump in manifest.DatabaseDumps)
         {
+            if (!string.IsNullOrWhiteSpace(dump.ArchivePath)
+                && (!FullBackupPackage.IsValidRelativePath(dump.ArchivePath)
+                    || !dump.ArchivePath.StartsWith("db/", StringComparison.Ordinal)))
+            {
+                throw new InvalidDataException($"Manifest database dump path '{dump.ArchivePath}' is invalid.");
+            }
+
             var engine = dump.Engine.ToLowerInvariant();
             var container = ResolveDumpContainer(dump, dbContainers);
             if (string.IsNullOrWhiteSpace(container) || !ContainerNameValidator.IsValid(container))
@@ -475,9 +514,10 @@ public sealed class AppBackupRestoreService(
     private async Task<Kind> StatKindAsync(Server server, string path, string sudoPrefix, CancellationToken ct)
     {
         var res = await ssh.RunCommandAsync(server,
-            $"{sudoPrefix}sh -c 'if [ -f {CustomAppCompose.Quote(path)} ]; then echo file; elif [ -d {CustomAppCompose.Quote(path)} ]; then echo dir; else echo missing; fi'", ct);
+            $"{sudoPrefix}sh -c 'if [ -L {CustomAppCompose.Quote(path)} ]; then echo symlink; elif [ -f {CustomAppCompose.Quote(path)} ]; then echo file; elif [ -d {CustomAppCompose.Quote(path)} ]; then echo dir; else echo missing; fi'", ct);
         return res.StdOut.Trim() switch
         {
+            "symlink" => Kind.Symlink,
             "file" => Kind.File,
             "dir" => Kind.Dir,
             _ => Kind.Missing
@@ -578,6 +618,7 @@ public sealed class AppBackupRestoreService(
     {
         File,
         Dir,
+        Symlink,
         Missing
     }
 }

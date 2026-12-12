@@ -8,7 +8,7 @@ namespace Sindri.Application.Features.Backups;
 /// <see cref="AppBackupRestoreService"/> pipeline with ownership validation so the
 /// transport layer only streams progress events.
 /// </summary>
-public sealed class RestoreAppBackupHandler(AppDbContext db, AppBackupRestoreService restoreService)
+public sealed class RestoreAppBackupHandler(ResourceAuthorizationService authz, AppBackupRestoreService restoreService)
 {
     public async Task ExecuteAsync(
         Guid userId,
@@ -17,12 +17,7 @@ public sealed class RestoreAppBackupHandler(AppDbContext db, AppBackupRestoreSer
         Func<BackupOperationEvent, Task> progress,
         CancellationToken ct)
     {
-        var ownsApp = await db.WebApps.AnyAsync(a => a.Id == appId && a.Server.OwnerUserId == userId, ct);
-        if (!ownsApp)
-        {
-            throw new NotFoundException("Application not found.");
-        }
-
+        await authz.RequireOwnedAppAsync(new ActorContext(userId, null, null, null), appId, ct: ct);
         await restoreService.RestoreAsync(appId, snapshotId, userId, progress, ct);
     }
 }

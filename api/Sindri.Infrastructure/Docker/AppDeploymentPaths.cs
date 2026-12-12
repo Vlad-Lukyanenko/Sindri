@@ -1,3 +1,4 @@
+using Sindri.Core.Models;
 using Sindri.Infrastructure.Persistence;
 
 namespace Sindri.Infrastructure.Docker;
@@ -7,22 +8,54 @@ namespace Sindri.Infrastructure.Docker;
 /// file, working directory, .env and routing override. Used by backup/restore and the
 /// stack inspector, and kept in sync with the deployment flows.
 /// </summary>
-internal static class AppDeploymentPaths
+public static class AppDeploymentPaths
 {
-    public const string AppsRoot = "/opt/devopstools/apps";
+    public const string BaseRoot = "/opt/devopstools";
+    public const string AppsRoot = $"{BaseRoot}/apps";
 
-    public static string AppPath(WebApp app) => $"{AppsRoot}/{app.Name}";
+    public static void ValidateAppName(WebApp app)
+    {
+        if (!WebAppValidators.IsValidName(app.Name))
+        {
+            throw new InvalidDataException($"Invalid application name '{app.Name}'.");
+        }
+    }
+
+    public static string AppPath(WebApp app)
+    {
+        ValidateAppName(app);
+        return $"{AppsRoot}/{app.Name}";
+    }
+
+    /// <summary>
+    /// Ensures <paramref name="candidatePath"/> normalizes strictly inside <see cref="AppPath"/>
+    /// (preventing path traversal via <c>..</c>, backslashes, or arbitrary rooted paths).
+    /// </summary>
+    public static string EnsurePathInsideApp(WebApp app, string? candidatePath)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath) || candidatePath.Contains('\0', StringComparison.Ordinal) || candidatePath.Any(char.IsControl))
+        {
+            throw new InvalidDataException("Manifest path is invalid.");
+        }
+
+        var appRoot = Path.GetFullPath(AppPath(app)).TrimEnd(Path.DirectorySeparatorChar);
+        var normalizedCandidate = candidatePath.Replace('\\', '/');
+        var full = Path.GetFullPath(normalizedCandidate);
+        if (!full.StartsWith(appRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Path escapes the application directory.");
+        }
+
+        return full.Replace('\\', '/');
+    }
 
     /// <summary>Directory from which <c>docker compose ...</c> is invoked.</summary>
     public static string WorkingDirectory(WebApp app)
     {
         if (app.DeploymentMode == AppDeploymentMode.GitCompose)
         {
-            var relative = CustomAppCompose.NormalizePath(app.ComposeFilePath);
-            var relativeDir = Path.GetDirectoryName(relative.Replace('\\', '/'))?.Replace('\\', '/');
-            return string.IsNullOrEmpty(relativeDir)
-                ? $"{AppPath(app)}/repo"
-                : $"{AppPath(app)}/repo/{relativeDir}";
+            var compose = ComposePath(app);
+            return Path.GetDirectoryName(compose.Replace('\\', '/'))?.Replace('\\', '/') ?? $"{AppPath(app)}/repo";
         }
 
         return AppPath(app);
@@ -34,7 +67,13 @@ internal static class AppDeploymentPaths
         if (app.DeploymentMode == AppDeploymentMode.GitCompose)
         {
             var relative = CustomAppCompose.NormalizePath(app.ComposeFilePath);
-            return $"{AppPath(app)}/repo/{relative}";
+            var error = CustomAppCompose.Validate(AppDeploymentMode.GitCompose, relative, null, null, null);
+            if (error is not null)
+            {
+                throw new InvalidDataException(error);
+            }
+
+            return EnsurePathInsideApp(app, $"{AppPath(app)}/repo/{relative}");
         }
 
         if (app.SourceType == "Catalog" || app.DeploymentMode == AppDeploymentMode.InlineCompose)

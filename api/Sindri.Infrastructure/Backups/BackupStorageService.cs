@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Sindri.Core.Enums;
 using Sindri.Infrastructure.Persistence;
 using Sindri.Infrastructure.Security;
 
@@ -10,18 +13,20 @@ namespace Sindri.Infrastructure.Backups;
 public sealed record RcloneRemoteConfig(
     string IniContent,
     IReadOnlyDictionary<string, string> AuxiliaryFiles,
-    IReadOnlyDictionary<string, string> Environment);
+    IReadOnlyDictionary<string, string> Environment,
+    string EnvFileContent);
 
 /// <summary>
-/// rclone-backed storage abstraction. Credentials are decrypted in-memory only, obscubated
-/// where required, and passed to rclone via <c>RCLONE_CONFIG_SINDRI_*</c> environment
-/// variables (local operations) or a temporary read-only config file mounted into the
-/// one-shot <c>rclone/rclone</c> container (remote VM streaming). Secret values are never
-/// written to the VM disk outside a transient, mode-700 directory.
+/// rclone-backed storage abstraction. Credentials are decrypted in-memory only, obfuscated
+/// with <c>rclone obscure</c> where required by rclone (format obfuscation, not encryption),
+/// and passed to rclone via <c>RCLONE_CONFIG_SINDRI_*</c> environment variables. Secret
+/// values are never written to the VM disk outside a transient, mode-700 directory.
 /// </summary>
 public sealed class BackupStorageService(
     SecretProtector secretProtector,
     SystemSettingsService systemSettings,
+    HostGuardService hostGuard,
+    AppDbContext db,
     IConfiguration configuration)
 {
     private const string RemoteName = "SINDRI";
@@ -105,10 +110,70 @@ public sealed class BackupStorageService(
         return idx <= 0 ? null : remotePath[..idx];
     }
 
+    public async Task<IPAddress?> ValidateDestinationHostAsync(
+        object creds, bool isAdmin, CancellationToken ct)
+    {
+        if (isAdmin)
+        {
+            return null;
+        }
+
+        switch (creds)
+        {
+            case SftpCredentials sftp:
+                var sftpHost = sftp.Host.Contains("://", StringComparison.Ordinal)
+                    ? ExtractSftpHost(sftp.Host)
+                    : sftp.Host;
+                return await hostGuard.ResolveAndValidateHostAsync(sftpHost, isAdmin: false, ct);
+
+            case WebDavCredentials webdav when Uri.TryCreate(webdav.Url, UriKind.Absolute, out var wu):
+                return await hostGuard.ResolveAndValidateHostAsync(wu.Host, isAdmin: false, ct);
+
+            case S3Credentials s3 when !string.IsNullOrWhiteSpace(s3.Endpoint)
+                && Uri.TryCreate(s3.Endpoint, UriKind.Absolute, out var su):
+                return await hostGuard.ResolveAndValidateHostAsync(su.Host, isAdmin: false, ct);
+
+            default:
+                return null;
+        }
+    }
+
+    private async Task<bool> IsDestinationOwnerAdminAsync(BackupDestination destination, CancellationToken ct)
+    {
+        if (destination.OwnerUser is not null)
+        {
+            return string.Equals(destination.OwnerUser.Role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (destination.OwnerUserId == Guid.Empty)
+        {
+            return false;
+        }
+
+        var role = await db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == destination.OwnerUserId)
+            .Select(u => u.Role)
+            .FirstOrDefaultAsync(ct);
+        return string.Equals(role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ExtractSftpHost(string hostAndPort)
+    {
+        var trimmed = hostAndPort.Trim().TrimStart('[');
+        if (Uri.TryCreate($"ssh://{trimmed}", UriKind.Absolute, out var uri))
+        {
+            return uri.Host;
+        }
+
+        return trimmed.Split(':')[0];
+    }
+
     // -------------------------------------------------------------- rclone cfg
     public async Task<RcloneRemoteConfig> BuildConfigAsync(
         BackupDestination destination, string configDir, CancellationToken ct)
     {
+        var isAdmin = await IsDestinationOwnerAdminAsync(destination, ct);
         var remote = destination.ProviderType.ToLowerInvariant();
         var aux = new Dictionary<string, string>(StringComparer.Ordinal);
         var env = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -144,15 +209,14 @@ public sealed class BackupStorageService(
                 env[$"RCLONE_CONFIG_{RemoteName}_TOKEN"] = JsonSerializer.Serialize(token);
 
                 ini.AppendLine($"client_id = {clientId}");
-                ini.AppendLine($"client_secret = {clientSecret}");
                 ini.AppendLine("scope = drive.file");
-                ini.AppendLine($"token = {JsonSerializer.Serialize(token)}");
                 break;
             }
 
             case BackupProviderTypes.S3:
             {
                 var creds = DecryptCredentials<S3Credentials>(destination);
+                await ValidateDestinationHostAsync(creds, isAdmin, ct);
                 var obscured = await ObscureAsync(creds.SecretAccessKey, ct);
 
                 env[$"RCLONE_CONFIG_{RemoteName}_ACCESS_KEY_ID"] = creds.AccessKeyId;
@@ -183,11 +247,15 @@ public sealed class BackupStorageService(
             case BackupProviderTypes.Sftp:
             {
                 var creds = DecryptCredentials<SftpCredentials>(destination);
+                var pinnedIp = await ValidateDestinationHostAsync(creds, isAdmin, ct);
+                var effectiveHost = !isAdmin && string.IsNullOrWhiteSpace(creds.KnownHosts) && pinnedIp is not null
+                    ? pinnedIp.ToString()
+                    : creds.Host;
                 var port = creds.Port > 0 ? creds.Port : 22;
-                env[$"RCLONE_CONFIG_{RemoteName}_HOST"] = creds.Host;
+                env[$"RCLONE_CONFIG_{RemoteName}_HOST"] = effectiveHost;
                 env[$"RCLONE_CONFIG_{RemoteName}_PORT"] = port.ToString();
                 env[$"RCLONE_CONFIG_{RemoteName}_USER"] = creds.Username;
-                ini.AppendLine($"host = {creds.Host}");
+                ini.AppendLine($"host = {effectiveHost}");
                 ini.AppendLine($"port = {port}");
                 ini.AppendLine($"user = {creds.Username}");
 
@@ -202,6 +270,7 @@ public sealed class BackupStorageService(
                     if (!string.IsNullOrWhiteSpace(creds.Passphrase))
                     {
                         var obs = await ObscureAsync(creds.Passphrase, ct);
+                        env[$"RCLONE_CONFIG_{RemoteName}_KEY_PASS"] = obs;
                         ini.AppendLine($"key_pass = {obs}");
                     }
                 }
@@ -226,6 +295,7 @@ public sealed class BackupStorageService(
             case BackupProviderTypes.WebDav:
             {
                 var creds = DecryptCredentials<WebDavCredentials>(destination);
+                await ValidateDestinationHostAsync(creds, isAdmin, ct);
                 env[$"RCLONE_CONFIG_{RemoteName}_URL"] = creds.Url;
                 ini.AppendLine($"url = {creds.Url}");
                 if (!string.IsNullOrWhiteSpace(creds.Vendor))
@@ -237,7 +307,6 @@ public sealed class BackupStorageService(
                 if (!string.IsNullOrWhiteSpace(creds.BearerToken))
                 {
                     env[$"RCLONE_CONFIG_{RemoteName}_BEARER_TOKEN"] = creds.BearerToken;
-                    ini.AppendLine($"bearer_token = {creds.BearerToken}");
                 }
                 else
                 {
@@ -255,7 +324,23 @@ public sealed class BackupStorageService(
                 throw new InvalidOperationException($"Unsupported provider '{destination.ProviderType}'.");
         }
 
-        return new RcloneRemoteConfig(ini.ToString(), aux, env);
+        return new RcloneRemoteConfig(ini.ToString(), aux, env, BuildEnvFileContent(env));
+    }
+
+    private static string BuildEnvFileContent(IReadOnlyDictionary<string, string> env)
+    {
+        var sb = new StringBuilder();
+        foreach (var (key, value) in env)
+        {
+            if (key.IndexOfAny(['\r', '\n', '\0', '=']) >= 0 || value.IndexOfAny(['\r', '\n', '\0']) >= 0)
+            {
+                throw new InvalidOperationException($"Configuration value for '{key}' contains invalid control characters.");
+            }
+
+            sb.Append(key).Append('=').Append(value).Append('\n');
+        }
+
+        return sb.ToString();
     }
 
     private static string BackupProviderType(BackupDestination d) => d.ProviderType;
@@ -382,12 +467,26 @@ public sealed class BackupStorageService(
     {
         var extract = Path.Combine(Path.GetTempPath(), $"SindriBackup-{Guid.NewGuid():N}");
         Directory.CreateDirectory(extract);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(extract, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
         try
         {
             var config = await BuildConfigAsync(destination, extract, ct);
             foreach (var (name, content) in config.AuxiliaryFiles)
             {
-                File.WriteAllText(Path.Combine(extract, name), content);
+                var auxPath = Path.Combine(extract, name);
+                var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+                if (!OperatingSystem.IsWindows())
+                {
+                    options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                }
+
+                await using var stream = new FileStream(auxPath, options);
+                await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                await writer.WriteAsync(content.AsMemory(), ct);
             }
 
             var (exit, stdOut, stdErr) = await RunBinaryInnerAsync(config.Environment, args, stdin, ct);

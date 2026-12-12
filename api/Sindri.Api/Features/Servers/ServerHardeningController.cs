@@ -13,7 +13,7 @@ namespace DevOpsTools.Api.Features.Servers;
 public class ServerHardeningController(
     AppDbContext db,
     SshClientService ssh,
-    HostGuardService hostGuard,
+    HostAccessGuard hostAccessGuard,
     ServerSetupService setup,
     IAuditService auditService) : ControllerBase
 {
@@ -26,12 +26,8 @@ public class ServerHardeningController(
         return db.Servers.FirstOrDefaultAsync(s => s.Id == id && s.OwnerUserId == userId, ct);
     }
 
-    private async Task EnsureHostAllowedAsync(Server server, CancellationToken ct)
-    {
-        var isAdmin = User.IsAdmin();
-        await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-        await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
-    }
+    private Task EnsureHostAllowedAsync(Server server, CancellationToken ct) =>
+        hostAccessGuard.EnsureServerAllowedAsync(server, User.IsAdmin(), ct);
 
     [HttpGet("audit")]
     public async Task<ActionResult<ServerHardeningAuditDto>> Audit(Guid id, CancellationToken ct)

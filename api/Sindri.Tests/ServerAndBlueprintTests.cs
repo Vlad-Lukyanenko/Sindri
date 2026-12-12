@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Sindri.Core.Enums;
 using Sindri.Core.Models;
 using Sindri.Infrastructure.Persistence;
+using Sindri.Infrastructure.Security;
 
 namespace Sindri.Tests;
 
@@ -93,11 +94,16 @@ public sealed class ServerAndBlueprintTests
         Assert.Null(server.PanelRepoUrl);
         Assert.Null(server.PanelBranch);
 
-        using var response = await client.PostAsJsonAsync("/api/backups/blueprint/export", new { });
+        const string exportPassphrase = "super-secret-passphrase-123";
+        using var response = await client.PostAsJsonAsync("/api/backups/blueprint/export",
+            new { passphrase = exportPassphrase });
         response.EnsureSuccessStatusCode();
         Assert.Equal("sindri-blueprint.json", response.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
-        var doc = await response.Content.ReadFromJsonAsync<JsonElement>();
-        var exported = Assert.Single(doc.GetProperty("servers").EnumerateArray());
+        var encryptedText = await response.Content.ReadAsStringAsync();
+        Assert.True(BlueprintCrypto.LooksEncrypted(encryptedText));
+        var decryptedJson = BlueprintCrypto.Decrypt(encryptedText, exportPassphrase);
+        using var parsed = JsonDocument.Parse(decryptedJson);
+        var exported = Assert.Single(parsed.RootElement.GetProperty("servers").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, exported.GetProperty("panelRepoUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, exported.GetProperty("panelBranch").ValueKind);
     }

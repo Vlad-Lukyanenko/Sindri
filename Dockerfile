@@ -31,7 +31,11 @@ RUN apt-get update \
 
 COPY --from=api-build /app/publish ./
 COPY --from=web-build /app/web/dist ./wwwroot
-RUN mkdir -p /app/data
+RUN groupadd --gid 10001 sindri \
+    && useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin --no-create-home sindri \
+    && mkdir -p /app/data/keys \
+    && chown -R sindri:sindri /app \
+    && chmod 700 /app/data/keys
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_URLS=http://+:8080 \
@@ -41,5 +45,7 @@ EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/health || exit 1
+
+USER sindri
 
 ENTRYPOINT ["dotnet", "DevOpsTools.Api.dll"]

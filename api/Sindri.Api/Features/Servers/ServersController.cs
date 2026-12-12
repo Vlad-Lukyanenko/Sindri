@@ -20,6 +20,7 @@ public partial class ServersController(
     SecretProtector secretProtector,
     SshClientService ssh,
     HostGuardService hostGuard,
+    HostAccessGuard hostAccessGuard,
     SshKeyBootstrapService bootstrap,
     ServerSyncService syncService,
     ServerSetupService setup,
@@ -532,8 +533,7 @@ public partial class ServersController(
 
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            await hostAccessGuard.EnsureServerAllowedAsync(server, isAdmin, ct);
 
             server.Architecture = await ServerArchitecture.DetectAsync(ssh, server, ct);
             await db.SaveChangesAsync(ct);
@@ -567,8 +567,7 @@ public partial class ServersController(
         var isAdmin = User.IsAdmin();
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            await hostAccessGuard.EnsureServerAllowedAsync(server, isAdmin, ct);
             await setup.EnableCaddyAsync(server, ct);
             return Ok(ServerDto.FromEntity(server, await panelSources.DescribeAsync(server, ct)));
         }
@@ -612,8 +611,7 @@ public partial class ServersController(
         var isAdmin = User.IsAdmin();
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            await hostAccessGuard.EnsureServerAllowedAsync(server, isAdmin, ct);
             var collected = await ServerMetricsCollector.CollectAsync(ssh, server, ct);
             server.MetricsSnapshotJson = System.Text.Json.JsonSerializer.Serialize(collected.Metrics);
             server.MetricsUpdatedAt = DateTime.UtcNow;
@@ -693,8 +691,7 @@ public partial class ServersController(
         var isAdmin = User.IsAdmin();
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            await hostAccessGuard.EnsureServerAllowedAsync(server, isAdmin, ct);
             var result = await ssh.RunCommandAsync(server, pruneScript, ct);
             if (result.ExitCode != 0)
             {

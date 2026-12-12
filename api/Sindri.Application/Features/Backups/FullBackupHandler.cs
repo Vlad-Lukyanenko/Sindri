@@ -8,7 +8,7 @@ public sealed record FullBackupStartResult(Guid JobId);
 /// <summary>
 /// Starts and polls an infrastructure-wide full backup via the in-memory job registry.
 /// </summary>
-public sealed class FullBackupHandler(AppDbContext db, FullBackupJobRegistry jobs)
+public sealed class FullBackupHandler(ResourceAuthorizationService authz, FullBackupJobRegistry jobs)
 {
     public async Task<FullBackupStartResult> StartAsync(
         Guid userId,
@@ -17,17 +17,17 @@ public sealed class FullBackupHandler(AppDbContext db, FullBackupJobRegistry job
         StartFullBackupRequestDto request,
         CancellationToken ct)
     {
-        var destination = await db.BackupDestinations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(d => d.Id == request.DestinationId && d.OwnerUserId == userId, ct);
-        if (destination is null)
+        var actor = new ActorContext(userId, email, isAdmin ? Access.AdminRole : UserRoles.User, null);
+        await authz.RequireOwnedDestinationAsync(actor, request.DestinationId, ct);
+
+        if (!request.EncryptBlueprint)
         {
-            throw new NotFoundException("Destination not found.");
+            throw new BadRequestException("Full backups must encrypt the blueprint with a passphrase.");
         }
 
-        if (request.EncryptBlueprint && string.IsNullOrWhiteSpace(request.Passphrase))
+        if (BlueprintCrypto.ValidatePassphrase(request.Passphrase) is { } passphraseError)
         {
-            throw new BadRequestException("A passphrase is required when encrypting the blueprint.");
+            throw new BadRequestException(passphraseError);
         }
 
         if (!request.IncludeDatabaseDumps && !request.IncludeVolumes)

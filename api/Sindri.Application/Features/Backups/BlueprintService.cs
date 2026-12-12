@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Sindri.Application.Common;
 using Sindri.Application.Features.Apps;
 using Sindri.Application.Features.Auth;
 using Sindri.Application.Features.Servers;
@@ -168,8 +169,13 @@ public sealed class BlueprintService(
 
     public static string EncryptDocument(BlueprintDocument doc, string? passphrase)
     {
+        if (BlueprintCrypto.ValidatePassphrase(passphrase) is { } err)
+        {
+            throw new BadRequestException(err);
+        }
+
         var json = SerializeDocument(doc);
-        return string.IsNullOrWhiteSpace(passphrase) ? json : BlueprintCrypto.Encrypt(json, passphrase);
+        return BlueprintCrypto.Encrypt(json, passphrase!.Trim());
     }
 
     // --------------------------------------------------------------- parse helpers
@@ -261,7 +267,7 @@ public sealed class BlueprintService(
                     ? "Invalid app name"
                     : taken.Contains(app.Name) && existingApp is null
                         ? $"An app named '{app.Name}' already exists on this server"
-                        : null;
+                        : ValidateBlueprintAppFields(app);
 
                 apps.Add(new BlueprintAppPreviewDto(
                     appKey,
@@ -489,6 +495,57 @@ public sealed class BlueprintService(
                         ? mode
                         : AppDeploymentMode.Dockerfile;
 
+                var branch = string.IsNullOrWhiteSpace(a.Branch) ? "main" : a.Branch.Trim();
+                var targetService = CustomAppCompose.NormalizeTarget(a.TargetServiceName);
+                var dockerfilePath = isCatalog
+                    ? string.Empty
+                    : string.IsNullOrWhiteSpace(a.DockerfilePath) ? "Dockerfile" : a.DockerfilePath.Trim();
+                var composeFilePath = isCatalog || deploymentMode != AppDeploymentMode.GitCompose
+                    ? a.ComposeFilePath
+                    : CustomAppCompose.NormalizePath(a.ComposeFilePath);
+
+                if (!isCatalog)
+                {
+                    if (!WebAppValidators.IsValidBranch(branch))
+                    {
+                        warnings.Add($"Skipping app '{a.Name}' on '{server.Name}': invalid branch.");
+                        skippedApps++;
+                        continue;
+                    }
+
+                    if (!WebAppValidators.IsValidDomain(a.Domain))
+                    {
+                        warnings.Add($"Skipping app '{a.Name}' on '{server.Name}': invalid domain.");
+                        skippedApps++;
+                        continue;
+                    }
+
+                    if (targetService is not null && !WebAppValidators.IsValidContainerName(targetService))
+                    {
+                        warnings.Add($"Skipping app '{a.Name}' on '{server.Name}': invalid target service name.");
+                        skippedApps++;
+                        continue;
+                    }
+
+                    if (deploymentMode == AppDeploymentMode.Dockerfile && !WebAppValidators.IsValidDockerfilePath(dockerfilePath))
+                    {
+                        warnings.Add($"Skipping app '{a.Name}' on '{server.Name}': invalid Dockerfile path.");
+                        skippedApps++;
+                        continue;
+                    }
+
+                    if (deploymentMode == AppDeploymentMode.GitCompose)
+                    {
+                        var composeError = CustomAppCompose.Validate(AppDeploymentMode.GitCompose, composeFilePath!, null, targetService, null);
+                        if (composeError is not null)
+                        {
+                            warnings.Add($"Skipping app '{a.Name}' on '{server.Name}': {composeError}");
+                            skippedApps++;
+                            continue;
+                        }
+                    }
+                }
+
                 var app = new WebApp
                 {
                     Id = Guid.NewGuid(),
@@ -501,14 +558,13 @@ public sealed class BlueprintService(
                         ? AppCatalogRegistry.SerializeExtraPorts(a.ExtraPorts.Select(p => new AppExtraPortDto(p.HostPort, p.InternalPort, p.Protocol)).ToList())
                         : null,
                     RepoUrl = string.IsNullOrWhiteSpace(a.RepoUrl) ? string.Empty : a.RepoUrl,
-                    Branch = string.IsNullOrWhiteSpace(a.Branch) ? "main" : a.Branch,
+                    Branch = branch,
                     EncryptedGitToken = secretProtector.ProtectOptional(a.GitToken),
-                    DockerfilePath = isCatalog ? string.Empty
-                        : string.IsNullOrWhiteSpace(a.DockerfilePath) ? "Dockerfile" : a.DockerfilePath,
+                    DockerfilePath = dockerfilePath,
                     DeploymentMode = deploymentMode,
-                    ComposeFilePath = a.ComposeFilePath,
+                    ComposeFilePath = composeFilePath,
                     ComposeContent = a.ComposeContent,
-                    TargetServiceName = a.TargetServiceName,
+                    TargetServiceName = targetService,
                     InternalPort = a.InternalPort > 0 ? a.InternalPort : 8080,
                     Domain = a.Domain,
                     HostPort = a.HostPort,
@@ -589,7 +645,7 @@ public sealed class BlueprintService(
                 try
                 {
                     var restoreWarnings = await restoreService.RestoreImportedAppAsync(
-                        server, app, bundleDestination!, dataPath, manifestPath, composeContent, envContent, ct);
+                        server, app, bundleDestination!, dataPath, manifestPath, composeContent, envContent, passphrase, ct);
                     warnings.AddRange(restoreWarnings);
 
                     app.LastDeployStatus = "Running";
@@ -630,6 +686,48 @@ public sealed class BlueprintService(
         }
 
         return new BlueprintImportResultDto(createdServers, existingServers, createdApps, skippedApps, deployedApps, warnings, restoredApps);
+    }
+
+    private static string? ValidateBlueprintAppFields(BlueprintApp a)
+    {
+        if (a.SourceType == "Catalog")
+        {
+            return null;
+        }
+
+        var mode = Enum.TryParse<AppDeploymentMode>(a.DeploymentMode, true, out var parsed)
+            ? parsed
+            : AppDeploymentMode.Dockerfile;
+        var branch = string.IsNullOrWhiteSpace(a.Branch) ? "main" : a.Branch.Trim();
+        if (!WebAppValidators.IsValidBranch(branch))
+        {
+            return "Invalid branch name";
+        }
+
+        if (!WebAppValidators.IsValidDomain(a.Domain))
+        {
+            return "Invalid domain";
+        }
+
+        var target = CustomAppCompose.NormalizeTarget(a.TargetServiceName);
+        if (target is not null && !WebAppValidators.IsValidContainerName(target))
+        {
+            return "Invalid target service name";
+        }
+
+        var dockerfile = string.IsNullOrWhiteSpace(a.DockerfilePath) ? "Dockerfile" : a.DockerfilePath.Trim();
+        if (mode == AppDeploymentMode.Dockerfile && !WebAppValidators.IsValidDockerfilePath(dockerfile))
+        {
+            return "Invalid Dockerfile path";
+        }
+
+        if (mode == AppDeploymentMode.GitCompose)
+        {
+            var composePath = CustomAppCompose.NormalizePath(a.ComposeFilePath);
+            return CustomAppCompose.Validate(AppDeploymentMode.GitCompose, composePath, null, target, null);
+        }
+
+        return null;
     }
 
     private static Server? FindExistingServer(
@@ -681,8 +779,9 @@ public sealed class BlueprintService(
         var appPath = AppDeploymentPaths.AppPath(app);
         var composePath = AppDeploymentPaths.ComposePath(app);
         var envPath = AppDeploymentPaths.EnvPath(app);
+        var composeDir = Path.GetDirectoryName(composePath)?.Replace('\\', '/') ?? appPath;
 
-        await ssh.RunCommandAsync(server, $"mkdir -p '{appPath}'", ct);
+        await ssh.RunCommandAsync(server, $"mkdir -p {ShellQuote.Single(appPath)} {ShellQuote.Single(composeDir)}", ct);
         await ssh.WriteFileAsync(server, composePath, composeContent, ct);
         await ssh.WritePrivateFileAsync(server, envPath, string.IsNullOrWhiteSpace(envContent) ? string.Empty : envContent, ct);
 

@@ -1,9 +1,17 @@
 using System.Security.Claims;
+using Sindri.Application.Common;
 
 namespace DevOpsTools.Api.Features.Auth;
 
 public static class UserClaimsExtensions
 {
+    public static ActorContext ToActorContext(this ClaimsPrincipal? principal, HttpContext? httpContext = null) =>
+        new(
+            principal.GetRequiredUserId(),
+            principal?.FindFirstValue(ClaimTypes.Email),
+            principal.GetUserRole(),
+            httpContext?.Connection.RemoteIpAddress?.ToString());
+
     public static bool TryGetUserId(this ClaimsPrincipal? principal, out Guid userId)
     {
         var raw = principal?.FindFirstValue(ClaimTypes.NameIdentifier);

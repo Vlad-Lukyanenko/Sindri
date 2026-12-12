@@ -16,7 +16,7 @@ public class TerminalHub(
     AppDbContext db,
     SecretProtector secretProtector,
     SshClientService ssh,
-    HostGuardService hostGuard,
+    HostAccessGuard hostAccessGuard,
     DockerCommandService docker,
     AppDeploymentLock deploymentLock,
     SyncAppStatusHandler appStatus) : Hub
@@ -37,8 +37,7 @@ public class TerminalHub(
 
         try
         {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, ct);
-            await hostGuard.EnsureRemoteMachineAllowedAsync(ssh, server, isAdmin, ct);
+            await hostAccessGuard.EnsureServerAllowedAsync(server, isAdmin, ct);
             return null;
         }
         catch (HostGuardException ex)
@@ -584,7 +583,7 @@ public class TerminalHub(
             yield break;
         }
 
-        var installPath = $"/opt/devopstools/services/{normalizedInstance}";
+        var installPath = $"{AppDeploymentPaths.BaseRoot}/services/{normalizedInstance}";
         var composePath = $"{installPath}/docker-compose.yml";
 
         yield return new TerminalChunk(
@@ -605,13 +604,13 @@ public class TerminalHub(
             else
             {
                 var isRoot = string.Equals(server.Username, "root", StringComparison.Ordinal);
-                var safeUser = server.Username.Replace("'", "'\\''");
+                var safeUser = ShellQuote.Single(server.Username);
                 var dataPath = $"{installPath}/data";
                 var isMsSql = string.Equals(serviceType, "mssql", StringComparison.OrdinalIgnoreCase);
 
                 var mkdirCmd = isRoot
                     ? $"mkdir -p '{installPath}'"
-                    : $"sudo -n mkdir -p '{installPath}' && sudo -n chown -R '{safeUser}':'{safeUser}' '{installPath}'";
+                    : $"sudo -n mkdir -p '{installPath}' && sudo -n chown -R {safeUser}:{safeUser} '{installPath}'";
 
                 if (isMsSql)
                 {
@@ -780,7 +779,7 @@ public class TerminalHub(
         var server = app.Server;
         var prefix = DockerCommandService.DockerPrefix(server);
         var imageName = AppComposeGenerator.GetAppImageName(app.Name);
-        var appPath = $"/opt/devopstools/apps/{app.Name}";
+        var appPath = AppDeploymentPaths.AppPath(app);
         var envPath = $"{appPath}/.env";
         var composePath = $"{appPath}/docker-compose.devopstools.yml";
 

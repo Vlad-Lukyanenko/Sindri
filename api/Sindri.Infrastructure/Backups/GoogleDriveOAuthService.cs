@@ -133,7 +133,24 @@ public sealed class GoogleDriveOAuthService(
             var body = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Google token exchange failed: {Body}", body);
+                string? oauthError = null;
+                try
+                {
+                    using var errDoc = JsonDocument.Parse(body);
+                    if (errDoc.RootElement.TryGetProperty("error", out var errProp) && errProp.ValueKind == JsonValueKind.String)
+                    {
+                        oauthError = errProp.GetString();
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed error body; never log raw OAuth response bodies.
+                }
+
+                logger.LogWarning(
+                    "Google token exchange failed with HTTP {StatusCode} ({ErrorCode}).",
+                    (int)response.StatusCode,
+                    oauthError ?? "unknown");
                 return (false, null, "Google rejected the authorization code.");
             }
 

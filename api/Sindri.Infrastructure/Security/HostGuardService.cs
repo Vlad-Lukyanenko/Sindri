@@ -65,11 +65,19 @@ public sealed class HostGuardService
         }
     }
 
-    public async Task EnsureAllowedHostAsync(string? rawHost, bool isAdmin, CancellationToken ct = default)
+    public async Task EnsureAllowedHostAsync(string? rawHost, bool isAdmin, CancellationToken ct = default) =>
+        await ResolveAndValidateHostAsync(rawHost, isAdmin, ct);
+
+    /// <summary>
+    /// Resolves <paramref name="rawHost"/> once, validates every returned IP against the
+    /// prohibited-network blocklist for non-admins, and returns the pinned IP to connect to
+    /// (or <c>null</c> for administrators, who are permitted to reach private/local hosts).
+    /// </summary>
+    public async Task<IPAddress?> ResolveAndValidateHostAsync(string? rawHost, bool isAdmin, CancellationToken ct = default)
     {
         if (isAdmin)
         {
-            return;
+            return null;
         }
 
         var cleanHost = NormalizeHostInput(rawHost);
@@ -120,6 +128,9 @@ public sealed class HostGuardService
                 throw new HostGuardException();
             }
         }
+
+        return resolvedAddresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork)
+            ?? resolvedAddresses[0];
     }
 
     public async Task EnsureRemoteMachineAllowedAsync(
@@ -275,11 +286,21 @@ public sealed class HostGuardService
         {
             var bytes = ip.GetAddressBytes();
             // 0.0.0.0/8 ("this network" — routes to loopback on Linux)
+            // 10.0.0.0/8 (RFC1918 private)
+            // 100.64.0.0/10 (CGNAT / shared address space & Docker pools)
             // 127.0.0.0/8 (loopback)
             // 169.254.0.0/16 (IPv4 link-local & cloud instance metadata)
+            // 172.16.0.0/12 (RFC1918 private & Docker bridges)
+            // 192.168.0.0/16 (RFC1918 private)
+            // 224.0.0.0/4 & 240.0.0.0/4 (multicast / reserved / broadcast)
             if (bytes[0] == 0
+                || bytes[0] == 10
+                || (bytes[0] == 100 && (bytes[1] & 0xC0) == 64)
                 || bytes[0] == 127
-                || (bytes[0] == 169 && bytes[1] == 254))
+                || (bytes[0] == 169 && bytes[1] == 254)
+                || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || bytes[0] >= 224)
             {
                 return true;
             }
@@ -300,10 +321,35 @@ public sealed class HostGuardService
         else if (ip.AddressFamily == AddressFamily.InterNetworkV6)
         {
             var bytes = ip.GetAddressBytes();
-            // fe80::/10 (IPv6 link-local)
-            if (ip.IsIPv6LinkLocal || (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80))
+            // fc00::/7 (IPv6 ULA), fe80::/10 (link-local), ff00::/8 (multicast)
+            if ((bytes[0] & 0xFE) == 0xFC
+                || ip.IsIPv6LinkLocal
+                || (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80)
+                || bytes[0] == 0xFF)
             {
                 return true;
+            }
+
+            // 64:ff9b::/96 (NAT64 well-known prefix embedding IPv4 in bytes 12..15)
+            if (bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xFF && bytes[3] == 0x9B
+                && bytes[4] == 0 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0
+                && bytes[8] == 0 && bytes[9] == 0 && bytes[10] == 0 && bytes[11] == 0)
+            {
+                var embedded = new IPAddress(bytes[12..16]);
+                if (IsProhibitedIp(embedded, local, publicIps))
+                {
+                    return true;
+                }
+            }
+
+            // 2002::/16 (6to4 embedding IPv4 in bytes 2..5)
+            if (bytes[0] == 0x20 && bytes[1] == 0x02)
+            {
+                var embedded = new IPAddress(bytes[2..6]);
+                if (IsProhibitedIp(embedded, local, publicIps))
+                {
+                    return true;
+                }
             }
         }
 

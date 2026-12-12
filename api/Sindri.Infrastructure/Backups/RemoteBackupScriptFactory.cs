@@ -36,8 +36,8 @@ public static class RemoteBackupScriptFactory
         sb.AppendLine("export LC_ALL=C");
         sb.AppendLine($"DUMPDIR={CustomAppCompose.Quote(dumpDir)}");
         sb.AppendLine($"CONFIGDIR={CustomAppCompose.Quote(configDir)}");
-        sb.AppendLine($"{sudo}mkdir -p \"$DUMPDIR/db\"");
-        sb.AppendLine($"{sudo}chmod 700 \"$DUMPDIR\"");
+        sb.AppendLine($"{sudo}mkdir -p \"$DUMPDIR/db\" \"$CONFIGDIR/keys\"");
+        sb.AppendLine($"{sudo}chmod 700 \"$DUMPDIR\" \"$CONFIGDIR\" \"$CONFIGDIR/keys\"");
         sb.AppendLine($"cleanup() {{ {sudo}rm -rf \"$CONFIGDIR\" \"$DUMPDIR\" 2>/dev/null || true; {docker}docker rm -f {rcloneContainerName} >/dev/null 2>&1 || true; }}");
         sb.AppendLine("trap cleanup EXIT");
 
@@ -77,7 +77,7 @@ public static class RemoteBackupScriptFactory
         }
 
         sb.AppendLine($"{sudo}tar {tarArgs.ToString().TrimEnd()} | {docker}docker run --rm -i --name {rcloneContainerName} " +
-            $"-v \"$CONFIGDIR:/sindri-config:ro\" -e RCLONE_CONFIG=/sindri-config/rclone.conf " +
+            "--env-file \"$CONFIGDIR/rclone.env\" -v \"$CONFIGDIR/keys:/sindri-keys:ro\" " +
             $"rclone/rclone rcat --non-interactive {CustomAppCompose.Quote($"SINDRI:{remotePath}")}");
 
         return sb.ToString();
@@ -96,14 +96,19 @@ public static class RemoteBackupScriptFactory
         return string.Join('\n',
             "set -euo pipefail",
             "export LC_ALL=C",
+            "umask 077",
             $"CONFIGDIR={CustomAppCompose.Quote(configDir)}",
             $"EXTRACT={CustomAppCompose.Quote(extractDir)}",
-            $"{sudo}mkdir -p \"$EXTRACT\" \"$CONFIGDIR\"",
-            $"cleanup() {{ {sudo}rm -rf \"$CONFIGDIR\" 2>/dev/null || true; {docker}docker rm -f {rcloneContainerName} >/dev/null 2>&1 || true; }}",
+            "ARCHIVE=\"$EXTRACT.tar.zst\"",
+            $"{sudo}mkdir -p \"$EXTRACT\" \"$CONFIGDIR/keys\"",
+            $"{sudo}chmod 700 \"$EXTRACT\" \"$CONFIGDIR\" \"$CONFIGDIR/keys\"",
+            $"cleanup() {{ {sudo}rm -rf \"$CONFIGDIR\" \"$ARCHIVE\" 2>/dev/null || true; {docker}docker rm -f {rcloneContainerName} >/dev/null 2>&1 || true; }}",
             "trap cleanup EXIT",
             $"{docker}docker run --rm -i --name {rcloneContainerName} " +
-            $"-v \"$CONFIGDIR:/sindri-config:ro\" -e RCLONE_CONFIG=/sindri-config/rclone.conf " +
-            $"rclone/rclone cat --non-interactive {CustomAppCompose.Quote($"SINDRI:{remotePath}")} | " +
-            $"{sudo}tar --zstd --extract --file=- --directory=\"$EXTRACT\"");
+            "--env-file \"$CONFIGDIR/rclone.env\" -v \"$CONFIGDIR/keys:/sindri-keys:ro\" " +
+            $"rclone/rclone cat --non-interactive {CustomAppCompose.Quote($"SINDRI:{remotePath}")} > \"$ARCHIVE\"",
+            "if ! tar --zstd -tvf \"$ARCHIVE\" | awk '$1 !~ /^[-d]/ { exit 1 } { p = $6; for (i = 7; i <= NF; i++) p = p \" \" $i; sub(/^\\.\\//, \"\", p); if (p ~ /^\\// || p ~ /(^|\\/)\\.\\.(\\/|$)/) exit 1; if (p != \"\" && p !~ /^(db|volumes)(\\/|$)/) exit 1 }'; then echo 'Unsafe archive entry detected.' >&2; exit 1; fi",
+            $"{sudo}tar --zstd --extract --no-overwrite-dir --no-same-owner --no-same-permissions --file=\"$ARCHIVE\" --directory=\"$EXTRACT\"",
+            "rm -f \"$ARCHIVE\"");
     }
 }

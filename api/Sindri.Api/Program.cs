@@ -1,4 +1,6 @@
+using System.Net;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 using DevOpsTools.Api;
 using DevOpsTools.Api.Features.Admin;
 using DevOpsTools.Api.Features.Alerts;
@@ -10,9 +12,12 @@ using DevOpsTools.Api.Features.Containers;
 using DevOpsTools.Api.Features.Servers;
 using DevOpsTools.Api.Features.Services;
 using DevOpsTools.Api.Hubs;
+using DevOpsTools.Api.Middleware;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Sindri.Application;
@@ -65,7 +70,7 @@ public partial class Program
 
         var keysDir = Path.Combine(dataDir, "keys");
         Directory.CreateDirectory(dataDir);
-        Directory.CreateDirectory(keysDir);
+        PrivateFileSystemXmlRepository.EnsureDirectoryAndKeyPermissions(keysDir);
         if (string.IsNullOrWhiteSpace(builder.Configuration["JWT_SECRET"]))
         {
             builder.Configuration["JWT_SECRET"] = StartupSecret.LoadOrCreate(dataDir);
@@ -76,8 +81,39 @@ public partial class Program
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
                 | ForwardedHeaders.XForwardedProto
                 | ForwardedHeaders.XForwardedHost;
-            options.KnownIPNetworks.Clear();
-            options.KnownProxies.Clear();
+            options.ForwardLimit = builder.Configuration.GetValue("ForwardedHeaders:ForwardLimit", 2);
+
+            if (builder.Configuration.GetValue("ForwardedHeaders:TrustPrivateProxies", true))
+            {
+                foreach (var cidr in new[] { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7" })
+                {
+                    options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+                }
+            }
+
+            var rawNetworks = builder.Configuration["ForwardedHeaders:KnownNetworks"];
+            if (!string.IsNullOrWhiteSpace(rawNetworks))
+            {
+                foreach (var part in rawNetworks.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (System.Net.IPNetwork.TryParse(part, out var network))
+                    {
+                        options.KnownIPNetworks.Add(network);
+                    }
+                }
+            }
+
+            var rawProxies = builder.Configuration["ForwardedHeaders:KnownProxies"];
+            if (!string.IsNullOrWhiteSpace(rawProxies))
+            {
+                foreach (var part in rawProxies.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (IPAddress.TryParse(part, out var proxyIp))
+                    {
+                        options.KnownProxies.Add(proxyIp);
+                    }
+                }
+            }
         });
 
         var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -95,6 +131,42 @@ public partial class Program
         builder.Services.AddTransient<SshShellHub>();
         builder.Services.AddSignalR();
 
+        var cookieSecurePolicy = ResolveCookieSecurePolicy(builder.Configuration);
+
+        builder.Services.AddAntiforgery(options =>
+        {
+            options.HeaderName = "X-CSRF-TOKEN";
+            options.Cookie.Name = "sindri.csrf";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.Cookie.SecurePolicy = cookieSecurePolicy;
+        });
+
+        var authPermitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:AuthPermitLimit", 10));
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (ctx, ct) =>
+            {
+                ctx.HttpContext.Response.ContentType = "application/json";
+                await ctx.HttpContext.Response.WriteAsJsonAsync(
+                    new { error = "Too many requests. Please try again later." },
+                    ct);
+            };
+
+            options.AddPolicy("auth-strict", httpContext =>
+            {
+                var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = authPermitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+            });
+        });
+
         builder.Services
             .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
@@ -102,7 +174,7 @@ public partial class Program
                 options.Cookie.Name = "sindri.auth";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Lax;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                options.Cookie.SecurePolicy = cookieSecurePolicy;
                 options.ExpireTimeSpan = TimeSpan.FromDays(7);
                 options.SlidingExpiration = true;
                 options.Events = new CookieAuthenticationEvents
@@ -157,7 +229,12 @@ public partial class Program
                     }
                 };
             });
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options =>
+        {
+            options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .Build();
+        });
 
         builder.Services.AddCors(options =>
         {
@@ -281,14 +358,37 @@ public partial class Program
         app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseRateLimiter();
+        app.UseMiddleware<CsrfProtectionMiddleware>();
+        app.UseMiddleware<SignalROriginMiddleware>();
         var bootId = Guid.NewGuid().ToString("N");
-        app.MapGet("/health", () => Results.Ok(new { status = "ok", bootId }));
+        app.MapGet("/health", () => Results.Ok(new { status = "ok", bootId })).AllowAnonymous();
         app.MapControllers();
         app.MapHub<TerminalHub>("/hubs/terminal");
         app.MapHub<SshShellHub>("/hubs/shell");
-        app.MapFallbackToFile("index.html");
+        app.MapFallbackToFile("index.html").AllowAnonymous();
 
         return app;
+    }
+
+    private static CookieSecurePolicy ResolveCookieSecurePolicy(IConfiguration configuration)
+    {
+        var explicitSetting = configuration.GetValue<bool?>("Auth:RequireSecureCookie")
+            ?? configuration.GetValue<bool?>("SINDRI_REQUIRE_SECURE_COOKIE");
+        if (explicitSetting.HasValue)
+        {
+            return explicitSetting.Value ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+        }
+
+        var publicUrl = configuration["App:PublicBaseUrl"] ?? configuration["SINDRI_PUBLIC_URL"];
+        if (!string.IsNullOrWhiteSpace(publicUrl)
+            && Uri.TryCreate(publicUrl.Trim(), UriKind.Absolute, out var uri)
+            && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return CookieSecurePolicy.Always;
+        }
+
+        return CookieSecurePolicy.SameAsRequest;
     }
 
     private static void LoadDotEnvIfPresent(string directory)

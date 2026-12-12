@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -30,7 +31,9 @@ internal sealed class TestPanel : IAsyncDisposable
     public TestSshRunner Ssh { get; } = new();
     public TestEmailSender Email { get; } = new();
 
-    public async Task StartAsync(bool replaceExternalServices = true)
+    public async Task StartAsync(
+        bool replaceExternalServices = true,
+        Dictionary<string, string?>? extraConfig = null)
     {
         app = await Program.BuildAsync(new WebApplicationOptions
         {
@@ -41,12 +44,21 @@ internal sealed class TestPanel : IAsyncDisposable
         {
             builder.Configuration.Sources.Clear();
             builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            var configValues = new Dictionary<string, string?>
             {
                 ["Storage:DataDirectory"] = DataPath,
                 ["SINDRI_HOST_IP"] = "192.0.2.254",
                 ["Logging:LogLevel:Default"] = "Warning"
-            });
+            };
+            if (extraConfig is not null)
+            {
+                foreach (var kv in extraConfig)
+                {
+                    configValues[kv.Key] = kv.Value;
+                }
+            }
+
+            builder.Configuration.AddInMemoryCollection(configValues);
             builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         }, services =>
         {
@@ -82,7 +94,23 @@ internal sealed class TestPanel : IAsyncDisposable
         await app.StartAsync();
     }
 
-    public HttpClient CreateClient() => new(new HttpClientHandler
+    public HttpClient CreateClient()
+    {
+        var cookies = new CookieContainer();
+        var inner = new HttpClientHandler
+        {
+            CookieContainer = cookies,
+            AllowAutoRedirect = false,
+            UseProxy = false
+        };
+        return new HttpClient(new CsrfTestHandler(cookies, inner))
+        {
+            BaseAddress = new Uri(Assert.Single(app!.Urls)),
+            Timeout = TimeSpan.FromSeconds(15)
+        };
+    }
+
+    public HttpClient CreateRawClient() => new(new HttpClientHandler
     {
         AllowAutoRedirect = false,
         UseProxy = false
@@ -91,6 +119,50 @@ internal sealed class TestPanel : IAsyncDisposable
         BaseAddress = new Uri(Assert.Single(app!.Urls)),
         Timeout = TimeSpan.FromSeconds(15)
     };
+
+    private sealed class CsrfTestHandler(CookieContainer cookies, HttpMessageHandler innerHandler)
+        : DelegatingHandler(innerHandler)
+    {
+        private string? _cachedAuthCookie;
+        private string? _cachedCsrfToken;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var isMutating = request.Method == HttpMethod.Post
+                || request.Method == HttpMethod.Put
+                || request.Method == HttpMethod.Patch
+                || request.Method == HttpMethod.Delete;
+
+            if (isMutating && request.RequestUri is not null && !request.Headers.Contains("X-CSRF-TOKEN"))
+            {
+                var authCookie = cookies.GetCookies(request.RequestUri)["sindri.auth"]?.Value;
+                if (!string.IsNullOrEmpty(authCookie))
+                {
+                    if (_cachedCsrfToken is null || !string.Equals(_cachedAuthCookie, authCookie, StringComparison.Ordinal))
+                    {
+                        var csrfUri = new Uri(request.RequestUri, "/api/auth/csrf");
+                        using var csrfReq = new HttpRequestMessage(HttpMethod.Get, csrfUri);
+                        using var csrfRes = await base.SendAsync(csrfReq, cancellationToken);
+                        csrfRes.EnsureSuccessStatusCode();
+                        using var doc = await JsonDocument.ParseAsync(
+                            await csrfRes.Content.ReadAsStreamAsync(cancellationToken),
+                            cancellationToken: cancellationToken);
+                        _cachedCsrfToken = doc.RootElement.GetProperty("token").GetString();
+                        _cachedAuthCookie = authCookie;
+                    }
+
+                    if (!string.IsNullOrEmpty(_cachedCsrfToken))
+                    {
+                        request.Headers.Add("X-CSRF-TOKEN", _cachedCsrfToken);
+                    }
+                }
+            }
+
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
 
     public static object Credentials(string email = "admin@example.test") =>
         new { email, password = "test-password-123", allowRegistration = true };

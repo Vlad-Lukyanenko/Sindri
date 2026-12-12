@@ -11,9 +11,8 @@ namespace DevOpsTools.Api.Hubs;
 
 [Authorize]
 public class SshShellHub(
-    AppDbContext db,
     SshShellService shell,
-    HostGuardService hostGuard,
+    ResourceAuthorizationService authz,
     IHubContext<SshShellHub> hubContext,
     IAuditService audit) : Hub
 {
@@ -26,23 +25,21 @@ public class SshShellHub(
             throw new HubException("Invalid container name.");
         }
 
-        var userId = Context.User.GetRequiredUserId();
-        var isAdmin = Context.User.IsAdmin();
+        var actor = Context.User.ToActorContext();
+        var isAdmin = actor.IsAdmin;
         var connectionId = Context.ConnectionId;
         CleanupSession(connectionId);
 
-        var server = await db.Servers.FirstOrDefaultAsync(
-            s => s.Id == serverId && s.OwnerUserId == userId,
-            Context.ConnectionAborted);
-        if (server is null)
+        Server server;
+        try
+        {
+            server = await authz.RequireOwnedServerAsync(
+                actor, serverId, checkHost: true, checkRemoteMachine: false, Context.ConnectionAborted);
+        }
+        catch (NotFoundException)
         {
             await Clients.Caller.SendAsync("ShellClosed", "Server not found.");
             return;
-        }
-
-        try
-        {
-            await hostGuard.EnsureAllowedHostAsync(server.Host, isAdmin, Context.ConnectionAborted);
         }
         catch (HostGuardException ex)
         {

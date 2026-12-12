@@ -128,11 +128,18 @@ export function BackupDestinationsSection() {
     }
   };
 
+  const minPassphraseLength = 12;
+  const passphraseValid = passphrase.trim().length >= minPassphraseLength;
+
   const handleDownload = async () => {
+    if (!passphraseValid) {
+      setExportFeedback({ type: "error", message: `Enter an encryption passphrase (at least ${minPassphraseLength} characters).` });
+      return;
+    }
     setExportFeedback(null);
     setExporting(true);
     try {
-      const blob = await backupsApi.exportDownload({ passphrase: passphrase.trim() || null });
+      const blob = await backupsApi.exportDownload({ passphrase: passphrase.trim() });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -154,11 +161,15 @@ export function BackupDestinationsSection() {
       setExportFeedback({ type: "error", message: "Select a destination first." });
       return;
     }
+    if (!passphraseValid) {
+      setExportFeedback({ type: "error", message: `Enter an encryption passphrase (at least ${minPassphraseLength} characters).` });
+      return;
+    }
     setExportFeedback(null);
     setExporting(true);
     try {
       const result = await backupsApi.exportToDestination({
-        passphrase: passphrase.trim() || null,
+        passphrase: passphrase.trim(),
         destinationId: exportDestination,
       });
       setExportFeedback({
@@ -177,14 +188,18 @@ export function BackupDestinationsSection() {
       setExportFeedback({ type: "error", message: "Select a destination for the full backup." });
       return;
     }
+    if (!passphraseValid) {
+      setExportFeedback({ type: "error", message: `Enter an encryption passphrase (at least ${minPassphraseLength} characters).` });
+      return;
+    }
     setExportFeedback(null);
     setExporting(true);
     setFullJob(null);
     try {
       const { jobId } = await backupsApi.startFullBackup({
         destinationId: exportDestination,
-        encryptBlueprint: Boolean(passphrase.trim()),
-        passphrase: passphrase.trim() || null,
+        encryptBlueprint: true,
+        passphrase: passphrase.trim(),
         includeDatabaseDumps: true,
         includeVolumes: true,
       });
@@ -285,8 +300,8 @@ export function BackupDestinationsSection() {
 
         <div className="mt-3 space-y-3">
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-secondary">Passphrase (optional, AES-256-GCM)</label>
-            <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="Leave empty for plaintext export" className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none" />
+            <label className="mb-1 block text-[11px] font-medium text-secondary">Encryption passphrase (required, min 12 chars, AES-256-GCM)</label>
+            <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="Enter passphrase (min 12 characters)" className="w-full rounded-lg border border-strong bg-input px-3 py-2 font-mono text-xs text-primary placeholder-muted focus:border-accent focus:outline-none" />
           </div>
 
           <label className="inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
@@ -330,15 +345,15 @@ export function BackupDestinationsSection() {
             </select>
           </div>
 
-          {!passphrase.trim() && (
+          {!passphraseValid && (
             <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                The blueprint will contain private SSH keys, Git tokens and <code className="font-mono">.env</code> secrets
-                in plaintext. Add a passphrase to encrypt it. {includeAppData && (
-                  <>Note: the passphrase encrypts only <code className="font-mono">sindri-blueprint.json</code>; the per-app{" "}
-                  <code className="font-mono">data.tar.zst</code> and <code className="font-mono">manifest.json</code> files
-                  (which include <code className="font-mono">.env</code> content) are stored unencrypted.</>
+                Blueprint exports contain private SSH keys, Git tokens, and <code className="font-mono">.env</code> secrets.
+                An encryption passphrase of at least {minPassphraseLength} characters is required and cannot be recovered if lost.
+                {includeAppData && (
+                  <> The passphrase encrypts <code className="font-mono">sindri-blueprint.json</code> and each app's{" "}
+                  <code className="font-mono">manifest.json</code> (including <code className="font-mono">.env</code>).</>
                 )}
               </span>
             </div>
@@ -416,7 +431,7 @@ export function BackupDestinationsSection() {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={handleExport}
-              disabled={exporting || (includeAppData && !exportDestination)}
+              disabled={exporting || !passphraseValid || (includeAppData && !exportDestination)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
             >
               {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : includeAppData ? <Database className="h-3.5 w-3.5" /> : exportDestination ? <Upload className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}

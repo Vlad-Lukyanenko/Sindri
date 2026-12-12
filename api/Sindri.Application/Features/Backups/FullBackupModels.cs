@@ -10,7 +10,7 @@ namespace Sindri.Application.Features.Backups;
 
 public sealed record StartFullBackupRequestDto(
     Guid DestinationId,
-    bool EncryptBlueprint = false,
+    bool EncryptBlueprint = true,
     string? Passphrase = null,
     bool IncludeDatabaseDumps = true,
     bool IncludeVolumes = true);

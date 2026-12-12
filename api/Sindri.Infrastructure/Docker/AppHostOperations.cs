@@ -149,12 +149,25 @@ public sealed class AppHostOperations(ISshRunner ssh) : IAppHostOperations
         CancellationToken ct = default)
     {
         var prefix = DockerCommandService.DockerPrefix(server);
-        var cli = $"{prefix}docker compose --env-file '{envPath}' -f '{composePath}' exec -T -u git '{name}' forgejo admin user";
+        var cli = new Ssh.ShellCommandBuilder()
+            .Add($"{prefix}docker compose")
+            .Flag("--env-file", envPath)
+            .Flag("-f", composePath)
+            .Add("exec -T -u git")
+            .Arg(name)
+            .Add("forgejo admin user")
+            .Build();
         var username = AppCatalogRegistry.GetEnvVar(envContent, DeveloperToolsCatalog.ForgejoAdminUsername)!;
         var password = AppCatalogRegistry.GetEnvVar(envContent, DeveloperToolsCatalog.ForgejoAdminPassword)!;
-        var create = await ssh.RunCommandAsync(server,
-            $"{cli} create --username '{username}' --password '{AppCatalogRegistry.EscapeSingleQuotes(password)}' " +
-            $"--email '{AppCatalogRegistry.EscapeSingleQuotes(email)}' --admin --must-change-password=false", ct);
+        var createCmd = new Ssh.ShellCommandBuilder()
+            .Add(cli)
+            .Add("create")
+            .Flag("--username", username)
+            .Flag("--password", password)
+            .Flag("--email", email)
+            .Add("--admin --must-change-password=false")
+            .Build();
+        var create = await ssh.RunCommandAsync(server, createCmd, ct);
         if (create.ExitCode == 0)
             return;
 
